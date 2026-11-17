@@ -1,19 +1,18 @@
 # Oeconomicae architecture
 
-# Design plan (2026-09-30)
+# Design plan
 
 This plan sets out:
 - the Cargo workspace,
 - the rules that keep the engine independent of the UI,
 - the interfaces a UI has to implement,
-- how the PSD, compositing, history and automation parts fit together.
 
 ---
 
 ## 1. Goals and principles
 
 **Goals**
-- A native, portable (macOS / Windows / Linux), fully open-source layered image editor, roughly matching Photoshop's feature surface over time.
+- A native, portable (macOS / Windows / Linux), fully open-source.
 - **The UI can be swapped** without touching the core: egui today, maybe Slint, Qt or something else later.
 - **The core compiles to `wasm32`,** which keeps a browser demo possible.
 - PSD read and write lives in its **own crate that can be published separately.**
@@ -34,85 +33,88 @@ This plan sets out:
 ## 2. Workspace layout
 
 ```text
-photocraft/
-├─ Cargo.toml                  # [workspace], shared deps, lints, profiles
-├─ crates/
-│  │  ── foundation (no_std-friendly where practical, wasm-safe) ──
-│  ├─ geom/                    photocraft-geom      points, rects, affine/perspective, tile coords, bezier (kurbo)
-│  ├─ color/                   photocraft-color     pixel formats, color spaces, blend-mode math (scalar reference); conversions via cms
-│  ├─ raster/                  photocraft-raster    tiled COW surfaces, masks, mip pyramids, damage regions, pixel iterators
-│  │  ── document ──
-│  ├─ doc/                     photocraft-doc       document model: layer tree, masks, effects, channels, paths, guides, metadata (pure data + serde)
-│  ├─ ops/                     photocraft-ops       reversible operations on a doc + transactions + history/undo
-│  │  ── algorithms (CPU reference impls, rayon, wasm-safe) ──
-│  ├─ algo/                    photocraft-algo      adjustments, filters, selection, inpaint/heal, warp/transform, resampling
-│  ├─ paint/                   photocraft-paint     brush engine: dabs, dynamics, stroke smoothing, brush presets (.abr import later)
-│  ├─ text/                    photocraft-text      font DB trait, shaping + layout (parley/skrifa/harfrust), text-layer rasterization
-│  ├─ vector/                  photocraft-vector    shapes, paths, strokes → coverage (vello_cpu / kurbo)
-│  │  ── rendering ──
-│  ├─ compose/                 photocraft-compose   layer tree → DrawOp plan; CPU compositor (reference + export + wasm fallback)
-│  ├─ gpu/                     photocraft-gpu       wgpu backend for the DrawOp plan + GPU kernels (WGSL), residency cache, memory budget
-│  ├─ viewport/                photocraft-viewport  camera (zoom/pan/rotate), visible tiles/mips, renders a doc into a wgpu texture; toolkit-agnostic
-│  │  ── I/O ──
-│  ├─ psd/                     craft-psd       PSD/PSB read + write; its OWN format-level model; depends on nothing in this workspace
-│  ├─ adobe-assets/            photocraft-adobe-assets  .abr .asl .aco/.ase .grd .pat .csh .atn .cube/.3dl, ACR .xmp presets (standalone, like psd)
-│  ├─ codecs/                  photocraft-codecs    flat raster decode/encode at format-supported depths; AVIF encode only (feature `avif`), HEIF/HEIC decode only (feature `heif`); no JPEG XL
-│  ├─ affinity/                craft-affinity       bounded native Affinity reader: archive, object stream, layers, vectors, text, pixels (shared in craft-libs)
-│  ├─ raw/                     photocraft-raw       clean-room camera RAW decode (DNG, CR2, TIFF/EP) + develop pipeline (standalone, like psd)
-│  ├─ format/                  photocraft-format    native document format (.pcraft bundle): manifest + content-addressed tiles
-│  ├─ io/                      photocraft-io        import/export orchestration; doc ⇄ PSD mapping; PDF/SVG import (features)
-│  │  ── intelligence ──
-│  ├─ ml/                      photocraft-ml        model registry + InferenceBackend trait (ort native / burn|candle web); SAM2, matting, depth, sky
-│  ├─ plugins/                 photocraft-plugins   sandboxed WebAssembly filter plug-ins (wasmi host, limits, ABI v1, registry)
-│  │  ── the façade every frontend talks to ──
-│  ├─ tools/                   photocraft-tools     tool state machines (move, marquee, lasso, brush, clone, gradient, crop, transform, pen, text…)
-│  ├─ engine/                  photocraft-engine    Session: open docs, command registry + dispatch, jobs, events, view-models, preferences
-│  │  ── platform + frontends ──
-│  ├─ platform/                photocraft-platform  traits: file dialogs, clipboard, fonts, tablet input, menus, storage; native + web impls
-│  ├─ ui-egui/                 photocraft-ui-egui   the (first) GUI shell: panels, dialogs, canvas widget, theme
-│  ├─ automation/              photocraft-automation  MCP server (rmcp) + JSON-RPC over the command registry
-│  └─ testkit/                 photocraft-testkit   golden images, perceptual diff, fixtures, PSD corpus helpers
-├─ apps/
-│  ├─ photocraft/              desktop binary (winit + wgpu + ui-egui + platform-native)
-│  ├─ photocraft-cli/          headless batch CLI (open → commands → export), also hosts `mcp` subcommand
-│  ├─ photocraft-web/          wasm32 binary (ui-egui + platform-web), demo
-│  └─ photocraft-web-boot/     wasm32 binary that starts the packaged web app from parts of its wasm
-├─ shaders/                    (or inside gpu/) WGSL, with generated struct headers
-├─ assets/                     icons, bundled fonts, default brushes/swatches/presets
-├─ fuzz/                       cargo-fuzz targets (psd, codecs, format)
-├─ xtask/                      build tasks: layer-check, shader-gen, corpus fetch, release
-└─ plan/                       this directory
+oeconomicae/
+├─ README.md                            # Documentação principal, guia de arquitetura
+├─ package.json / Cargo.toml            # [workspace], dependências compartilhadas e configurações globais
+├─ modules/                             # (ou crates/ / packages/ dependendo da sua linguagem)
+│
+│  ── foundation (primitivos e utilitários base, sem dependências externas) ──
+│
+├─ money/         oeconomicae-money         matemática financeira segura (centavos/inteiros), câmbio, formatação
+├─ time/          oeconomicae-time          manipulação de datas, fusos horários, regras de recorrência e dias úteis
+│
+│  ── document (modelo de dados puro e controle de estado) ──
+│
+├─ model/         oeconomicae-model         estruturas core: Account, Transaction, Category, Budget (partidas dobradas)
+├─ ops/           finaoeconomicaence-ops           operações como comandos (Command pattern), mutations reversíveis, log e undo/redo
+│
+│  ── algorithms (regras de negócio pesadas e cálculos) ──
+│
+├─ analytics/     oeconomicae-analytics     cálculo de patrimônio líquido (net worth), execução orçamentária e balanços
+├─ forecast/      oeconomicae-forecast      motor de projeção de saldo futuro baseado em despesas fixas e médias
+├─ reconcile/     oeconomicae-reconcile     algoritmo de conciliação (match automático entre extrato bancário e input manual)
+│
+│  ── rendering / view (preparação de dados para UI, agnóstico de framework) ──
+│
+├─ viewmodels/    oeconomicae-viewmodels    agregação e transformação do `model` puro para o formato consumido pelas telas
+├─ charting/      oeconomicae-charting      conversão dos resultados do `analytics` para dados de gráficos (linhas, barras, pizza)
+│
+│  ── I/O (persistência, bordas do sistema e arquivos) ──
+│
+├─ storage/       oeconomicae-storage       adaptadores de banco de dados (SQLite/Postgres), queries SQL e repositórios
+├─ importers/     oeconomicae-importers     parsers para formatos externos (OFX, QIF, CSV de bancos e da sua planilha antiga)
+├─ exporters/     oeconomicae-exporters     geração de relatórios em PDF, exportação de segurança e backups (JSON/CSV)
+│
+│  ── intelligence (automação e tarefas de background) ──
+│
+├─ autocat/       oeconomicae-autocat       motor de regras e heurísticas para auto-categorização pelo nome do estabelecimento
+├─ triggers/      oeconomicae-triggers      avaliadores de limites de orçamento e geradores de alertas de vencimento```
 ```
 
-**What exists today.** This layout is the target design. Built so far: `geom`, `cms`, `color`, `raster`, `psd`, `codecs`, `doc`, `ops`, `algo`, `paint`, `text`, `vector`, `compose`, `gpu`, `format`, `raw`, `io`, `plugins`, `engine`, `ui-egui`, `automation`, `testkit`, and the three apps. Not yet split out: `viewport` and `tools` live inside `ui-egui` and `engine`; `platform` services are function hooks injected by each app (`ui_egui::Services`); `adobe-assets` and `ml` are not started.
+**What exists today.** This layout is the target design. Built so far: money, time, model, ops, importers (focused on reading the current spreadsheet), and the main app. Not yet split out: viewmodels and charting currently live inside the UI layer; storage logic is still coupled to the app. autocat, reconcile, and forecast are not started.
 
-**Crate granularity:** start with the crates above. Split `algo` into `-adjust`, `-filters`, `-select`, `-inpaint` and `-warp` once any module passes about 10k lines, or once compile times hurt. Its internal module boundaries should already follow those lines.
+**Crate granularity**: start with the crates above. Split importers into -csv, -ofx, and -pdf, or split analytics into -budget and -networth once any module passes about 10k lines, or once compile times hurt. Its internal module boundaries should already follow those lines.
 
-**Naming:** directories are short and packages are prefixed `photocraft-`. `craft-psd` gets a neutral, publishable name (such as `psd-rw`) if we release it to crates.io.
+Naming: directories are short and packages are prefixed oeconomicae-. More generic modules, like the OFX parser in oeconomicae-importers, get a neutral, publishable name (such as ofx-reader) if we release them to package registries (like crates.io or npm) in the future.
 
 ---
 
-## 3. Dependency layering (enforced)
+### 3. Dependency layering (enforced)
+
+To guarantee the financial engine remains completely independent of the UI and the database implementation, we enforce a strict, one-way dependency graph. 
+
+The rule is simple: **Inner layers cannot depend on outer layers.**
 
 ```text
- L7  apps/*                         (binaries: wire everything together)
- L6  ui-egui · automation · platform
- L5  engine
- L4  tools · viewport · io · ml · plugins
- L3  compose · gpu · format
- L2  ops · algo · paint · text · vector
- L1  doc
- L0  geom · cms · color · raster           psd, codecs, raw, adobe-assets (standalone, no workspace deps)
+1. **`foundation`** (`money`, `time`) depends on nothing. It is purely mathematical and logical.
+2. **`document`** (`model`, `ops`) depends only on `foundation`. It defines the shape of the data and the allowed state mutations.
+3. **`algorithms`** (`analytics`, `forecast`, `reconcile`) depends on `document` and `foundation`. It calculates results (e.g., net worth, projections) but does not draw them or save them to a disk.
+4. **`I/O`** (`storage`, `importers`) depends on `document`. It translates external data (SQL rows, CSV files, bank APIs) into our pure domain models. It does *not* depend on `algorithms`.
+5. **`rendering / view`** (`viewmodels`, `charting`) depends on `algorithms` and `document`. It shapes the data specifically for the screen.
+6. **The App / UI** (e.g., React, Vue, CLI, Mobile) sits at the very top. It depends on everything above, wires the screen buttons to the `ops` commands, and binds the visual components to the `viewmodels`.
 ```
 
-**Rules** (checked by `cargo xtask layers` in CI, which parses `cargo metadata`):
+**The Golden Rule:**
+The core modules (`money`, `model`, `ops`, `analytics`) **must never** depend on a database driver (like `sqlx`, `prisma`, or `typeorm`), an HTTP client, or a UI framework. 
 
-1. A crate may depend only on crates in **lower** layers. No cycles and no sideways dependencies, except where listed.
-2. **Nothing below L6 may depend on any UI toolkit, winit, or a `platform` implementation.** Platform services reach the engine through traits defined in `engine` (or in `platform`'s trait-only core), and are injected at startup.
-3. **`craft-psd` depends on no workspace crate.** The doc ⇄ PSD mapping lives in `io`. This keeps the PSD crate publishable and reusable by other projects. The same holds for every standalone crate; `STANDALONE_EXCEPTIONS` in `xtask/src/layers.rs` is empty since HEIF decoding moved to craft-libs' `craft-heif`.
-4. **wasm gate:** every crate in L0–L5 (except feature-gated native backends) must build for `wasm32-unknown-unknown`. CI runs `cargo build -p photocraft-engine --target wasm32-unknown-unknown --no-default-features --features web`.
-5. `gpu` is optional for `engine`. Engine features are `gpu` (default on) and `cpu-only`, and `cpu-only` builds are what the headless CLI and CI tests use.
-6. **C dependencies** (optional LibRaw) only behind features, only in `codecs`, `raw` or `io`, and never on by default for the web target.
+**Dependency Inversion:**
+If the core engine needs to fetch data to run a calculation, it does not call the database directly. Instead, the core exposes a `Repository` trait/interface. The `I/O` layer implements this interface, and the App layer wires them together at startup. 
+
+This strict separation is enforced by the package manager. It ensures that we can throw away the web interface and build a CLI, a mobile app, or swap the database tomorrow without touching a single line of our core financial logic.
+
+**Rules** (checked by cargo xtask layers in CI, which parses cargo metadata):
+
+A crate may depend only on crates in lower layers. No cycles and no sideways dependencies, except where listed.
+
+Nothing below the App/UI layer may depend on any UI toolkit, web framework, or a platform implementation. Platform services (like database connections or OS file access) reach the engine through traits defined in the core layers, and are injected at startup.
+
+oeconomicae-ofx (and other parsers) depends on no workspace crate. The raw format ⇄ domain model mapping lives in importers. This keeps the parser crates publishable and reusable by other projects. The same holds for every standalone utility crate.
+
+wasm gate: every crate from Foundation to Algorithms (except feature-gated native database backends) must build for wasm32-unknown-unknown. CI runs cargo build -p oeconomicae-core --target wasm32-unknown-unknown --no-default-features.
+
+Database is optional for the core. Core engine features should allow an in-memory mode. The in-memory builds are what the headless CLI, CI tests, and pure-logic algorithms use to run blazingly fast without I/O overhead.
+
+Native/C dependencies (like SQLite C bindings or OpenSSL) are only permitted behind features, restricted to the storage or io layers, and never on by default for the web/wasm target.
 
 ---
 
@@ -123,7 +125,7 @@ A frontend needs exactly five things from the core. Keeping these small and data
 ### 4.1 `Session`: commands in, events out
 
 ```rust
-// photocraft-engine
+// oeconomicae-engine
 pub struct Session { /* docs, registry, job pool, prefs, services */ }
 
 impl Session {
@@ -150,13 +152,13 @@ Each command registers the following:
 **Consumers:**
 - The GUI builds the menu bar, the ⌘F palette and the shortcut editor from it.
 - `automation` exposes the registry as MCP tools.
-- `photocraft-cli` exposes `photocraft-cli run in.psd --cmd filter.blur.gaussianBlur --params '{"radius":4}' --out out.png`.
+- `oeconomicae-cli` exposes `oeconomicae-cli run in.psd --cmd filter.blur.gaussianBlur --params '{"radius":4}' --out out.png`.
 - Action recording is simply `Vec<CommandInvocation>`.
 
 ### 4.3 Tools: pointer events in, ops and overlays out
 
 ```rust
-// photocraft-tools
+// oeconomicae-tools
 pub struct PointerEvent { pub pos_doc: Point, pub pressure: f32, pub tilt: Vector, pub twist: f32,
                           pub time_us: u64, pub buttons: Buttons, pub mods: Modifiers, pub kind: PointerKind /* mouse|pen|eraser|touch */ }
 
@@ -179,7 +181,7 @@ Coalesced high-rate pen samples come from `platform` and are handed to tools as 
 ### 4.4 Viewport: document to pixels
 
 ```rust
-// photocraft-viewport
+// oeconomicae-viewport
 pub struct Viewport { pub camera: Camera /* zoom, pan, rotation, dpr */, /* tile/mip cache */ }
 impl Viewport {
     pub fn render_gpu(&mut self, snap: &DocSnapshot, gpu: &GpuContext, target: &wgpu::TextureView, damage: &Region);

@@ -1,0 +1,12 @@
+[package]
+name = "oeconomicae-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oeconomicae-money = { path = "../money" }
+oeconomicae-time = { path = "../time" }
+
+[lints]
+workspace = true

@@ -1,0 +1,4 @@
+[toolchain]
+channel = "stable"
+# Additional targets for cross-compilation / CI:
+# targets = ["x86_64-pc-windows-msvc", "i686-pc-windows-msvc", "wasm32-unknown-unknown"]

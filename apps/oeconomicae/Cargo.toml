@@ -1,0 +1,13 @@
+[package]
+name = "oeconomicae"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+oeconomicae-ui-egui = { path = "../../crates/ui-egui" }
+
+[lints]
+workspace = true

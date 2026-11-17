@@ -1,2 +1,2 @@
 # msousa-finance
-my spreadsheet in a software
+my finance spreadsheet in a software

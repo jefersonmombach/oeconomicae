@@ -20,7 +20,7 @@ This plan sets out:
 * **Determinism.** Given the same sequence of ledger operations, exchange-rate tables, and explicit clock timestamps, `analytics`, `reconcile`, and `forecast` produce the exact same bit-for-bit output across all platforms, thread counts, and targets (native vs. `wasm32`). Timezone math never reads the host OS clock implicitly.
 * **Pure Rust by default.** C/C++ dependencies are allowed only behind Cargo features in I/O-edge crates (for example, optional bundled `libsqlite3-sys` or native OS keychain bindings).
 
-**Goals.** A native, portable (macOS / Windows / Linux), fully open-source personal finance and wealth management system in pure Rust. The UI can be swapped without touching the core: `egui` today, maybe Slint, Tauri, or a native mobile shell later. The core compiles to `wasm32-unknown-unknown`, keeping a local-first browser build possible.
+**Goals.** A native, portable (Linux, Windows 64-bit `x86_64` & 32-bit `i686`, and Web via `wasm32-unknown-unknown`), fully open-source personal finance and wealth management system in pure Rust with `egui`/`eframe`, backed by **Supabase** (PostgreSQL database, Auth, and Storage) and local offline caching. No Tauri, Electron, or handwritten JS/TS shells.
 
 ---
 
@@ -63,7 +63,7 @@ oeconomicae/
 │
 │  ── L4: I/O & external boundaries (persistence, importers, exporters) ──
 │
-├─ storage/       oeconomicae-storage    StorageBackend trait, SQLite/WAL adapter, in-memory store, encrypted backup vaults
+├─ storage/       oeconomicae-storage    StorageBackend trait, Supabase (Auth, PostgREST sync, Storage), SQLite/WAL & OPFS cache
 ├─ importers/     oeconomicae-importers  maps `ofx`, `csv-table`, QIF, and legacy Excel/ODS spreadsheets into `model` ops
 ├─ exporters/     oeconomicae-exporters  PDF financial statements, CSV/JSON dumps, and Beancount/Ledger plain-text export
 │
@@ -190,11 +190,15 @@ Every state change to a `LedgerDocument` is an `Op`:
 
 ---
 
-## 9. Native Format & Storage (`format`, `storage`)
+## 9. Native Format, Local Cache & Supabase Sync (`format`, `storage`)
 
-* **Two persistence modes:**
-  1. **Live SQLite Database (`.oecdb`):** WAL-mode SQLite database managed by `oeconomicae-storage` for instant transactional durability on every committed `Op`.
-  2. **Portable Bundle (`.oec`):** Managed by `oeconomicae-format`. A deterministic, Zstd-compressed archive containing a JSON schema manifest, canonical ledger partitions, and content-addressed attachments.
+* **Cloud backend (Supabase):**
+  1. **Supabase Auth:** Email/password, magic-link, and OAuth user authentication with JWT refresh; session tokens are stored via `SecretStore` (OS keyring on Linux/Windows, browser storage on `wasm32`).
+  2. **Supabase PostgreSQL (PostgREST + RLS):** Multi-device ledger sync (`ledgers`, `accounts`, `categories`, `transactions`, `splits`, `budgets`) protected by Row-Level Security per `user_id`, with an offline mutation queue when disconnected.
+  3. **Supabase Storage:** Receipt attachments and `.oec` encrypted snapshots stored in private user buckets behind the `BlobStore` trait.
+* **Two local persistence modes:**
+  1. **Live SQLite Cache (`.oecdb`):** WAL-mode SQLite database managed by `oeconomicae-storage` on Linux and Windows (64-bit/32-bit) for instant local durability and offline work.
+  2. **Portable Bundle (`.oec`):** Managed by `oeconomicae-format`. A deterministic, Zstd-compressed archive containing a JSON schema manifest, canonical ledger partitions, and content-addressed attachments (also used with browser OPFS/IndexedDB on `wasm32`).
 * **Compile-time completeness check.** `oeconomicae-format` deliberately fails to compile if a struct in `oeconomicae-model` gains a field without being mapped in `crates/format/src/convert.rs` (using exhaustive struct destructuring). Nothing is ever silently dropped when saving or exporting a backup.
 
 ---
@@ -207,6 +211,7 @@ Every state change to a `LedgerDocument` is an `Op`:
   * `FileSystem` (native OS filesystem / Web File System Access API / in-memory for tests)
   * `SecretStore` (OS Keychain for encrypted database keys / mock in tests)
   * `Clock` (explicit `CivilDate` provider; frozen in tests for deterministic forecasting)
+  * `HttpTransport` (abstracted HTTP client for Supabase Auth, PostgREST, and Storage across Linux, Windows 64/32-bit, and `wasm32`)
   * `Clipboard` & `Notifier`
 
 ---
@@ -226,4 +231,4 @@ Every state change to a `LedgerDocument` is an `Op`:
 | **Engine** | Command-level replay tests: load fixture $\rightarrow$ dispatch command script $\rightarrow$ assert zero-sum invariant & balances |
 | **UI** | Headless `egui_kittest` harness for register entry, budget tables, and keyboard navigation |
 | **Perf** | `criterion` benchmarks + CI budget gates (open 100k-split ledger $< 50\,\text{ms}$, incremental month recompute $< 1\,\text{ms}$) |
-| **Portability** | CI matrix: Linux x64, macOS arm64, Windows x64, and `wasm32-unknown-unknown` build gate |
+| **Portability** | CI matrix: Linux `x86_64`, Windows 64-bit (`x86_64`), Windows 32-bit (`i686`), and `wasm32-unknown-unknown` build gate |

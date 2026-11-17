@@ -53,43 +53,42 @@ Dependencies and assets use SPDX identifiers. An expression is allowed when ever
 
 # AGENTS.md: guide for AI agents and contributors
 
-Oeconomicae is my finance spreadsheet that was transformed in an open-source, native written in **Rust only** (no JavaScript or TypeScript) using the same architectury of [PhotoCraft](https://github.com/storytold/photocraft). **No Tauri, Electron or webview shells:** the desktop app is native egui/eframe on wgpu, and the web build is the same Rust compiled to WebAssembly (trunk + wasm-bindgen). Never add Tauri (or any webview/JS UI framework) as a dependency, build step or packaging target. The product name is always written **Oeconomicae** (`{Function}Oeconomicae` in PascalCase in user-facing text: UI, window titles, About, installers, release names, docs prose. Machine names stay lowercase: crates (`oeconomicae-*`), binaries, file names, ids (`ai.storyteller.oeconomicae`). Shared Rust components live in [storytold/craft-libs](https://github.com/storytold/craft-libs) and are pinned by immutable git revision. UI libraries stay at L6. The goal is a application that do the same of the finanças_2026.xlsx in then `docs/`.
+Oeconomicae is my finance spreadsheet (`finanças_2026.xlsx`) transformed into an open-source, native application written in **Rust only** (no JavaScript or TypeScript) using the architecture of [PhotoCraft](https://github.com/storytold/photocraft). **No Tauri, Electron or webview shells:** the desktop app is native `egui`/`eframe` on `wgpu` targeting **Linux** and **Windows (64-bit `x86_64` and 32-bit `i686`)**, and the web build is the same Rust compiled to **WebAssembly** (`trunk` + `wasm-bindgen`). Never add Tauri (or any webview/JS UI framework) as a dependency, build step or packaging target. Backend persistence, user authentication, and attachment/backup storage use **Supabase** (PostgreSQL/PostgREST, Auth, Storage) alongside local/offline caching. The product name is always written **Oeconomicae** (`{Function}Oeconomicae` in PascalCase in user-facing text: UI, window titles, About, installers, release names, docs prose. Machine names stay lowercase: crates (`oeconomicae-*`), binaries, file names, ids (`ai.storyteller.oeconomicae`). Shared Rust components live in [storytold/craft-libs](https://github.com/storytold/craft-libs) and are pinned by immutable git revision. UI libraries stay at L6. The goal is an application with full parity to `finanças_2026.xlsx` in `docs/`.
 
 ## 1. Orientation (5 minutes)
 
 | Read | Why |
 |---|---|
-| `docs/architecture.md` | Crate map, dependency layers, the engine/UI seam, document model |
+| `docs/architecture.md` | Crate map, dependency layers, the engine/UI seam, document model, Supabase sync |
 | `docs/development.md` | Build, test, run, drive the app programmatically, debug tricks |
 | `docs/contributing.md` | Rules: clean-room, tests, layering, style, commits; the "add a command" checklist |
-| `docs/ui-design.md` | Design tokens, themes, widgets, and how to match Photoshop's look |
-| `ROADMAP.md` | One-page summary: stage, the two parity numbers, every dimension, languages, what's next |
+| `docs/ui-design.md` | Design tokens, themes, widgets, financial tables, charts, and Supabase sync states |
+| `ROADMAP.md` | One-page summary: stage, platform targets, Supabase scope, parity with `finanças_2026.xlsx`, what's next |
 | `crates/<name>/README.md` (where present) | Public API of that crate |
 
 ## 2. Workspace map
 
 ```text
 crates/
-  money  time                      L0 foundation (exact fixed-point money math, FX rates, dates, recurrence rules, COW partitions)
+  money  time                      L0 foundation (exact fixed-point money math, FX rates, dates, recurrence rules)
   ofx  csv-table                   L0 standalone format crates (no workspace deps; publishable bank & spreadsheet parsers)
   model                            L1 document model (accounts, double-entry transactions, splits, categories, budgets: pure data)
   ops  analytics  forecast         L2 reversible history/undo, financial aggregations (oracle + prefix-sum), cash-flow projections
-  reconcile                        L2 automated bank statement <-> ledger transaction matching engine
-  viewmodels  charting  format     L3 UI-ready data projections, chart series builders, .oecon native bundle format
-  storage  importers  exporters    L4 SQLite/in-memory repositories, document <-> OFX/CSV/legacy-xlsx mapping, PDF/JSON export
-  autocat  triggers                L4 rule/heuristic auto-categorizer and budget/due-date alert evaluators
+  reconcile  autocat  triggers     L2 bank statement matching, rule/Bayesian auto-categorizer, budget/due-date alerts
+  viewmodels  charting  format     L3 UI-ready data projections, chart series builders, .oec native bundle format
+  storage  importers  exporters    L4 Supabase (Auth/DB/Storage) & local SQLite/OPFS repos, OFX/CSV/xlsx mapping, PDF/JSON export
   engine                           L5 Session + command registry (every user or agent action is a command)
   ui-egui  automation              L6 egui shell (thin: all actions go through the engine); MCP server
   testkit                          test helpers, deterministic ledger generators, and oracle assertions
 apps/
-  oeconomicae                      desktop app (eframe/wgpu), TCP control server
+  oeconomicae                      desktop app (eframe/wgpu for Linux & Windows 64/32-bit), TCP control server
   oeconomicae-cli                  headless CLI (import/migrate/report/reconcile/run/batch/commands/mcp)
   oeconomicae-web                  the same app in the browser (trunk + wasm-bindgen)
   oeconomicae-web-boot             starts the packaged browser app from compressed parts of its wasm (no file over a host's size cap)
 xtask/                             cargo xtask layers | wasm | ci | stats | corpus | test-corpus | parity | perf | scorecard
 ```
 
-**Layering is enforced** by `cargo xtask layers`. A crate may depend only on lower layers. `psd` and `codecs` depend on nothing in the workspace. Nothing below `ui-egui` may use egui, eframe, winit or rfd. A new crate must be registered in `xtask/src/layers.rs`.
+**Layering is enforced** by `cargo xtask layers`. A crate may depend only on lower layers. `ofx` and `csv-table` depend on nothing in the workspace. Nothing below `ui-egui` may use `egui`, `eframe`, `winit` or `rfd`. A new crate must be registered in `xtask/src/layers.rs`.
 
 ## 3. Golden rules
 
@@ -98,7 +97,7 @@ xtask/                             cargo xtask layers | wasm | ci | stats | corp
 A malformed file, a bad command or MCP param, a corrupt settings file, an odd keystroke or a full disk must produce an error the user or agent can act on, never a panic. Don't ship a feature by adding a panic path; fix a crash before building on top of it.
 
 - **Non-test code never panics.** No `unwrap()`, `expect()`, `panic!`, `unreachable!`, `todo!` or `unimplemented!`. Return the crate's error type and propagate with `?`; use `ok_or(..)?`, `let .. else { return Err(..) }`, `if let`, or `unwrap_or*` where a fallback is truly correct (never one that silently corrupts a document). Unfinished features return an "unsupported" error. The only exception is a provably infallible literal: `#[allow(clippy::expect_used)]` plus `.expect("why it can't fail")`.
-- **No `unsafe`.** The workspace sets `unsafe_code = "forbid"`. The one exception is the isolated helper crate `oeconomicae-tablet` (`crates/tablet`): winit drops pen tablet data, and reading it on macOS needs an AppKit event monitor (Objective-C interop) and on Windows a pointer message hook (`GetPointerPenInfo`). Only its `src/macos.rs` and `src/windows.rs` allow `unsafe` (`unsafe_code = "deny"` crate-wide, every block has a `SAFETY:` comment, tested against real `NSEvent`s and pointer messages); its X11 path and all mapping code are safe. Don't add `unsafe` anywhere else.
+- **No `unsafe`.** The workspace sets `unsafe_code = "forbid"`. Don't add `unsafe` anywhere in the workspace.
 - **Input-derived numbers are hostile.** Use `get()` rather than `[i]`/`[a..b]` for indices from files, params, selections or arithmetic on them; slice strings only at char boundaries; use `checked_*`/`saturating_*` for lengths, offsets and counts; guard division by zero and NaN/inf casts; cap allocations sized by input.
 - **Bound recursion** with depth limits or seen-sets (documents can be deep or cyclic).
 - **Don't cascade.** Handle lock poisoning (`lock().unwrap_or_else(PoisonError::into_inner)`) and treat thread joins as `Result`s.
@@ -107,13 +106,13 @@ A malformed file, a bad command or MCP param, a corrupt settings file, an odd ke
 - **Enforced by clippy.** `clippy.toml` allows `unwrap`/`expect`/`panic` in tests only. Clean production crate roots carry `#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]`; every new workspace crate must also include `[lints] workspace = true` in `Cargo.toml` to inherit `[workspace.lints]`.
 
 1. **Everything is a command.** New user-visible behaviour = a command in the engine (`crates/engine/src/*_cmds.rs`, registered in `commands.rs`) with id, label, menu path, shortcut, params doc, `enabled` and `run`, plus tests. The UI, CLI, control channel and MCP all dispatch commands by id. Use the **exact id from `crates/ui-egui/src/menu_catalog.rs`** and the menu item goes live automatically. Only pure view/window state (zoom, panels, screen mode) belongs to the shell (`menus.rs` `UI_COMMANDS`).
-2. **No format or colour assumptions.** Bit depth (8/16/32f) and colour model (RGB/Gray/CMYK/Lab…) are runtime data. Never introduce a `u8`-only pixel path in public APIs. Never assume sRGB: colour conversions go through `oeconomicae-cms` (`Transform`, `transform::cached`). Test at several depths.
-3. **Clean-room.** We studied Photoshop and other proprietary editors for *behaviour and look only*. Never copy their code, shaders, profiles or assets. Implement from public specs (Adobe PSD spec, ICC, ISO 32000 blend modes, papers) and observation. Third-party assets must be permissively licensed, keep their license file next to them, and get a row in `ATTRIBUTION.md` (path, title, author, source, license) in the same change; so do original assets. The ArtCraft logos in `docs/brand/` are not open source (`docs/brand/LICENSE-brand.txt`) don't use it. **Never commit font files:** fonts live in [storytold/craft-fonts](https://github.com/storytold/craft-fonts). Oeconomicae uses it through the optional build input `CRAFT_FONTS_DIR=<craft-fonts checkout>` (read by `crates/text/build.rs`, exposed as `photocraft_text::CRAFT_FONTS`; empty without it, and everything must still work). Build with it: `CRAFT_FONTS_DIR="$PWD/../craft-fonts" cargo build`; details in `docs/development.md` › Fonts.
-4. **Tests are the gate.** Every change comes with tests. Format crates use round-trip, synthetic-generator, oracle and fuzz tests. Keep the PSD corpus results and the parity floor (`crates/ui-egui/src/parity.rs`) from regressing.
+2. **Zero floating-point money & no currency assumptions.** Monetary amounts use fixed-point `MinorUnits` (`i64`/`i128`) in `oeconomicae-money` (never `f32`/`f64`, and never `usize`/`isize` so 32-bit Windows and `wasm32` behave identically). Currency (`CurrencyCode`, decimal scale, rounding mode) is runtime data—never hardcode `BRL` or `USD` or assume 2 decimal places. Multi-currency operations go through `oeconomicae_money::FxTable`. Test across several decimal scales (0, 2, 4, 8).
+3. **Clean-room & financial privacy.** Implement formats and calculations from public specs (OFX 1.x/2.x, RFC 4180 CSV, ISO 4217, standard double-entry accounting) and observed spreadsheet workflows. Never commit real bank account numbers, CPF/CNPJ/SSN strings, or unredacted statements. Third-party assets must be permissively licensed, keep their license file next to them, and get a row in `ATTRIBUTION.md` (path, title, author, source, license) in the same change; so do original assets. **Never commit font files:** fonts live in [storytold/craft-fonts](https://github.com/storytold/craft-fonts).
+4. **Tests are the gate.** Every change comes with tests. Format and importer crates use round-trip, synthetic-generator, oracle and fuzz tests. Keep the corpus results and the parity floor (`crates/ui-egui/src/parity.rs`) from regressing.
 5. **The UI is thin and data-driven.** UI state lives in `ui-egui/src/state.rs` (serde), so the control channel can read and drive it. Colours and radii come from `theme::Tokens`, never hard-coded.
-6. **Verify UI changes visually.** Render offscreen with `cargo run -p oeconomicae-ui-egui --example snapshot` (no window, no focus stealing), or launch with `--control` and take `ui.screenshot`. Look at the PNG. **Screenshots that show a PR's change (before/after evidence) go in the PR description, never in the repo:** `docs/images/` holds only images the README or a doc displays (a doc's own before/after comparison included), so a PR adds an image there only together with the doc that shows it. Demo images must be public-domain art, never personal photos. When fetching assets, never put a person's name, email or other personal details in requests (User-Agent, headers, URLs); use a generic `Oeconomicae-dev` User-Agent.
-7. **Never break wasm.** L0–L6 must `cargo check --target wasm32-unknown-unknown` (run `cargo xtask wasm`). File-system code is `cfg(not(target_arch = "wasm32"))` or goes through the platform services.
-8. **Performance is a feature.** Benchmark heavy operations on a 24–36 MP image in release. Work per tile in parallel (rayon), skip empty tiles, never scan a full surface per frame (cache per revision), and record before/after timings in the dev log.
+6. **Verify UI changes visually.** Render offscreen with `cargo run -p oeconomicae-ui-egui --example snapshot` (no window, no focus stealing), or launch with `--control` and take `ui.screenshot`. Look at the PNG. **Screenshots that show a PR's change (before/after evidence) go in the PR description, never in the repo:** `docs/images/` holds only images the README or a doc displays (a doc's own before/after comparison included), so a PR adds an image there only together with the doc that shows it. Demo data must be synthetic (`--demo`), never real personal financial data. When fetching assets, never put a person's name, email or other personal details in requests (User-Agent, headers, URLs); use a generic `Oeconomicae-dev` User-Agent.
+7. **Never break wasm or 32-bit Windows.** L0–L5 must `cargo check --target wasm32-unknown-unknown` (run `cargo xtask wasm`) and stay portable across Linux, Windows 64-bit (`x86_64`), and Windows 32-bit (`i686`). File-system, keyring, and HTTP/Supabase I/O go through platform-abstracted traits.
+8. **Performance is a feature.** Benchmark heavy operations on a 100k-split ledger in release. Use incremental `YearMonth` partition caching, never scan a full ledger per frame (cache per revision), and record before/after timings in the dev log.
 
 9. **Never panic on input** (see *Never crash* above). A command's `run` closure and anything it calls must return `Err`, never panic, for *any* params or document state: validate params, check bounds before indexing or dividing, and reject absurd sizes before allocating. The `panic_hunt` integration test fuzzes every command with adversarial params and must stay green.
 
@@ -130,7 +129,7 @@ Priorities: important infrastructure first, then low-hanging parity, then the lo
    the performance scenarios that are over budget or not measurable yet, and the count of
    settings that do nothing. Its numbers are measured; prefer them to estimates.
 2. `docs/roadmap.md` → **Current focus**.
-3. `cargo xtask parity` → `docs/parity-checklist.md` lists every missing menu item, grouped by menu. Low-hanging fruit is usually a missing command whose algorithm already exists in `algo`, `paint`, `vector` or `text`.
+3. `cargo xtask parity` → `docs/parity-checklist.md` lists every missing menu item, grouped by menu. Low-hanging fruit is usually a missing command whose algorithm already exists in `money`, `time`, `ops`, `analytics`, `forecast` or `reconcile`.
 4. `log/devlog.md` → the "Still open" bullets of recent entries.
 
 When parity rises, raise `FLOOR` in `crates/ui-egui/src/parity.rs` (never lower it).
@@ -149,7 +148,7 @@ cargo xtask scorecard       # if you moved a number: flip the checklist row in s
                             # corpus floor, fix a dead preference, or meet a budget (then set enforce = true
                             # in perf/budgets.toml); commit the regenerated docs/scorecard.md (CI checks it)
 cargo xtask perf --quick    # if you touched a hot path; `cargo xtask perf --update-baseline` publishes a full run
-cargo xtask test-corpus     # if you touched psd, io, codecs, compose, gpu, text or format (or: --changed decides)
+cargo xtask test-corpus     # if you touched ofx, csv-table, importers, exporters, format, storage or analytics (or: --changed decides)
 ```
 
 While iterating, run less and keep the full commands above as the final gate: `cargo test -p <crate> --lib --tests` skips the examples and doctests plain `cargo test` builds every time (ui-egui has 11 examples), and `cargo test -p <crate> --test <file>` runs one integration-test file. `cargo nextest run` runs tests in parallel across binaries; see `docs/development.md` › Faster test loops.
@@ -170,8 +169,8 @@ Then append a terse entry to `log/devlog.md` (what landed, numbers, what's still
 
 
 - `docs/roadmap.md`: milestones M0–M12, status and the current focus.
-- `ROADMAP.md`, `docs/target-app-parity.md`, `docs/gaps.md` and the `docs/*-parity.md` checklists: where we stand against Photoshop.
-- `docs/parity-checklist.md`: generated Photoshop menu coverage.
+- `ROADMAP.md`, `docs/target-app-parity.md`, `docs/gaps.md` and the `docs/*-parity.md` checklists: where we stand against `finanças_2026.xlsx`.
+- `docs/parity-checklist.md`: generated command & menu coverage.
 - `docs/scorecard.md`: generated scorecard (sources: `scorecard/*.toml`, `perf/budgets.toml`, `perf/baseline.json`, corpus floors, prefs audit).
 - `docs/releasing.md`: cutting a release (`cargo xtask version`, the `release` branch), signing secrets, packaging scripts in `packaging/`.
 - `plan/` is an optional gitignored notebook (research, parity notes, estimates). Do not ask for it and do not stop when it is absent.

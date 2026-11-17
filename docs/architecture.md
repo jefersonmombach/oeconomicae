@@ -1,527 +1,113 @@
-# Oeconomicae architecture
+# Oeconomicae Architecture
 
-# Design plan
-
-This plan sets out:
-- the Cargo workspace,
-- the rules that keep the engine independent of the UI,
-- the interfaces a UI has to implement,
+Oeconomicae is a personal financial management system designed with an **engine-first, headless-first** philosophy. Moving away from a fragile spreadsheet paradigm, it treats your financial history as a deterministic, auditable, and strictly-typed ledger that can be driven by a desktop UI, a web app (WASM), or a headless CLI.
 
 ---
 
-## 1. Goals and principles
+## 1. Design Principles
 
-**Goals**
-- A native, portable (macOS / Windows / Linux), fully open-source.
-- **The UI can be swapped** without touching the core: egui today, maybe Slint, Qt or something else later.
-- **The core compiles to `wasm32`,** which keeps a browser demo possible.
-- PSD read and write lives in its **own crate that can be published separately.**
-
-**Principles**
-
-1. **Engine-first, headless-first.** Every feature is reachable without a GUI: from tests, the CLI and MCP. The GUI is one client of the engine.
-2. **Everything is a command.** Each user-visible action has a stable `CommandId` (such as `filter.blur.gaussianBlur`) with typed, serializable parameters. The menu, command palette, shortcuts, recorded actions/macros, CLI, MCP and plugins all dispatch the same commands.
-3. **Data describes the UI; toolkits draw it.** Tools produce *overlay primitives* (lines, handles, marching-ants paths) as data. Filter and adjustment dialogs are generated from *parameter schemas*. A new toolkit implements one renderer for each, not about 150 bespoke dialogs.
-4. **One algorithm, one parameter struct.** Every algorithm has a CPU reference implementation (Rust + rayon, deterministic). Some also get a GPU implementation (WGSL). Both read the same `#[repr(C)]` `bytemuck::Pod` parameter struct. We never keep hand-synced copies of an algorithm in several languages.
-5. **Immutable snapshots, copy-on-write tiles.** Pixel data is stored in `Arc`-shared 256² tiles. Taking a document snapshot is O(layers), which makes undo, background jobs, autosave and UI reads cheap and lock-free. Every other large payload in `oeconomicae-doc` is `Arc`-shared too (the XMP packet, EXIF, raw PSD resources and blocks, a layer's or Duotone's raw PSD data, an unsupported adjustment's bytes), so a snapshot never copies one; a new field that can hold a large payload follows the same rule (#4535).
-6. **Determinism.** The same input gives the same output across CPU and GPU (within tolerance), across thread counts, and between preview and export. Noise is hashed from document coordinates.
-7. **Pure Rust by default.** C/C++ dependencies are allowed only behind Cargo features, in I/O-edge crates (for example an optional LibRaw).
-8. **Clean-room.** We study other editors' *behaviour* only, and we must **not copy proprietary source** (Rust, WGSL, C++ or JS), even where it ships as readable source. Specs come from public format docs (Adobe PSD spec, ISO/ICC), academic papers (PatchMatch, Poisson blending, ARAP) and observed behaviour. Never paste code from another product.
+1. **Engine-first, Headless-first:** Every financial calculation, import routine, and state mutation works without a screen or a live database connection. The UI is strictly a skin over the core engine.
+2. **Zero Floating-Point Money:** Floating-point (`f32`/`f64`) is strictly banned for monetary values. All currency arithmetic uses fixed-point integers (cents/minor units) or exact decimal representations in `oeconomicae-money`.
+3. **Double-Entry & Event-Sourced:** Money never appears or disappears; it moves between accounts. Every mutation to the ledger goes through an explicit operation (`ops`), giving us a full audit log and clean Undo/Redo capabilities out of the box.
+4. **Deterministic Core:** Given the same set of ledger operations and time bounds, `analytics` and `forecast` must produce the exact same output on every platform, independent of local machine timezones or OS specifics.
 
 ---
 
-## 2. Workspace layout
+## 2. Workspace Layout
 
 ```text
 oeconomicae/
-├─ README.md                            # Documentação principal, guia de arquitetura
-├─ package.json / Cargo.toml            # [workspace], dependências compartilhadas e configurações globais
-├─ modules/                             # (ou crates/ / packages/ dependendo da sua linguagem)
+├─ README.md                            # Main documentation and setup guide
+├─ Cargo.toml                           # [workspace], shared dependencies and lints
+├─ docs/
+│  └─ architecture.md                   # This document
+├─ crates/
 │
-│  ── foundation (primitivos e utilitários base, sem dependências externas) ──
+│  ── L0: foundation (primitives and base utilities, zero external domain deps) ──
 │
-├─ money/         oeconomicae-money         matemática financeira segura (centavos/inteiros), câmbio, formatação
-├─ time/          oeconomicae-time          manipulação de datas, fusos horários, regras de recorrência e dias úteis
+├─ money/         oeconomicae-money      safe financial math (minor units/integers), currency conversion, formatting
+├─ time/          oeconomicae-time       date manipulation, timezones, recurrence rules, and business days
+├─ ofx/           oeconomicae-ofx        standalone, zero-workspace-dep parser for OFX bank statements
 │
-│  ── document (modelo de dados puro e controle de estado) ──
+│  ── L1: document (pure data models and state mutation) ──
 │
-├─ model/         oeconomicae-model         estruturas core: Account, Transaction, Category, Budget (partidas dobradas)
-├─ ops/           finaoeconomicaence-ops           operações como comandos (Command pattern), mutations reversíveis, log e undo/redo
+├─ model/         oeconomicae-model      core structures: Account, Transaction, Category, Budget (double-entry)
+├─ ops/           oeconomicae-ops        command pattern mutations, reversible operations, audit log, undo/redo
 │
-│  ── algorithms (regras de negócio pesadas e cálculos) ──
+│  ── L2: algorithms (heavy business logic and pure calculations) ──
 │
-├─ analytics/     oeconomicae-analytics     cálculo de patrimônio líquido (net worth), execução orçamentária e balanços
-├─ forecast/      oeconomicae-forecast      motor de projeção de saldo futuro baseado em despesas fixas e médias
-├─ reconcile/     oeconomicae-reconcile     algoritmo de conciliação (match automático entre extrato bancário e input manual)
+├─ analytics/     oeconomicae-analytics  net worth calculation, budget execution, cashflow and balance sheets
+├─ forecast/      oeconomicae-forecast   future balance projection engine based on recurring bills and averages
+├─ reconcile/     oeconomicae-reconcile  reconciliation algorithm (auto-matching bank statements to manual inputs)
 │
-│  ── rendering / view (preparação de dados para UI, agnóstico de framework) ──
+│  ── L3: I/O & intelligence (persistence, external boundaries, and automation) ──
 │
-├─ viewmodels/    oeconomicae-viewmodels    agregação e transformação do `model` puro para o formato consumido pelas telas
-├─ charting/      oeconomicae-charting      conversão dos resultados do `analytics` para dados de gráficos (linhas, barras, pizza)
+├─ storage/       oeconomicae-storage    database adapters (SQLite/Postgres), SQL queries, and repository traits
+├─ importers/     oeconomicae-importers  adapters translating raw CSV, OFX, QIF, and legacy spreadsheets into `model`
+├─ exporters/     oeconomicae-exporters  PDF report generation, encrypted backups, and JSON/CSV dumps
+├─ autocat/       oeconomicae-autocat    rules engine and heuristics for auto-categorizing transactions by payee
+├─ triggers/      oeconomicae-triggers   budget threshold evaluators and bill due-date alert generators
 │
-│  ── I/O (persistência, bordas do sistema e arquivos) ──
+│  ── L4: rendering / view (UI data preparation, framework-agnostic) ──
 │
-├─ storage/       oeconomicae-storage       adaptadores de banco de dados (SQLite/Postgres), queries SQL e repositórios
-├─ importers/     oeconomicae-importers     parsers para formatos externos (OFX, QIF, CSV de bancos e da sua planilha antiga)
-├─ exporters/     oeconomicae-exporters     geração de relatórios em PDF, exportação de segurança e backups (JSON/CSV)
+├─ viewmodels/    oeconomicae-viewmodels aggregation and transformation of pure `model` data for screen consumption
+├─ charting/      oeconomicae-charting   converts `analytics` outputs into ready-to-plot series (line, bar, pie)
 │
-│  ── intelligence (automação e tarefas de background) ──
+│  ── L5: engine & apps (wiring, runtime, and user interfaces) ──
 │
-├─ autocat/       oeconomicae-autocat       motor de regras e heurísticas para auto-categorização pelo nome do estabelecimento
-├─ triggers/      oeconomicae-triggers      avaliadores de limites de orçamento e geradores de alertas de vencimento```
+├─ engine/        oeconomicae-engine     high-level facade uniting ops, storage, and viewmodels for the frontend
+└─ apps/
+   ├─ desktop/    oeconomicae-desktop    main GUI application (Tauri / egui / native)
+   └─ cli/        oeconomicae-cli        headless runner for batch imports, automated backups, and quick queries
 ```
 
-**What exists today.** This layout is the target design. Built so far: money, time, model, ops, importers (focused on reading the current spreadsheet), and the main app. Not yet split out: viewmodels and charting currently live inside the UI layer; storage logic is still coupled to the app. autocat, reconcile, and forecast are not started.
+**What exists today.** This layout is the target design. Built so far: `money`, `time`, `model`, `ops`, `importers` (focused on reading the legacy spreadsheet), and the main app. Not yet split out: `viewmodels` and `charting` currently live inside the UI layer; `storage` logic is still coupled to the app. `autocat`, `reconcile`, and `forecast` are not started.
 
-**Crate granularity**: start with the crates above. Split importers into -csv, -ofx, and -pdf, or split analytics into -budget and -networth once any module passes about 10k lines, or once compile times hurt. Its internal module boundaries should already follow those lines.
+**Crate granularity:** start with the crates above. Split `importers` into `-csv`, `-ofx`, and `-spreadsheet`, or split `analytics` into `-budget` and `-networth` once any module passes about 10k lines, or once compile times hurt. Its internal module boundaries should already follow those lines.
 
-Naming: directories are short and packages are prefixed oeconomicae-. More generic modules, like the OFX parser in oeconomicae-importers, get a neutral, publishable name (such as ofx-reader) if we release them to package registries (like crates.io or npm) in the future.
+**Naming:** directories are short and packages are prefixed `oeconomicae-`. Standalone format parsers, like `oeconomicae-ofx`, get a neutral, publishable name (such as `ofx-rw`) if we release them to crates.io in the future.
 
 ---
 
-### 3. Dependency layering (enforced)
+## 3. Dependency Layering (Enforced)
 
-To guarantee the financial engine remains completely independent of the UI and the database implementation, we enforce a strict, one-way dependency graph. 
-
-The rule is simple: **Inner layers cannot depend on outer layers.**
+To guarantee the financial engine remains completely independent of the UI and the database implementation, we enforce a strict, one-way dependency graph:
 
 ```text
-1. **`foundation`** (`money`, `time`) depends on nothing. It is purely mathematical and logical.
-2. **`document`** (`model`, `ops`) depends only on `foundation`. It defines the shape of the data and the allowed state mutations.
-3. **`algorithms`** (`analytics`, `forecast`, `reconcile`) depends on `document` and `foundation`. It calculates results (e.g., net worth, projections) but does not draw them or save them to a disk.
-4. **`I/O`** (`storage`, `importers`) depends on `document`. It translates external data (SQL rows, CSV files, bank APIs) into our pure domain models. It does *not* depend on `algorithms`.
-5. **`rendering / view`** (`viewmodels`, `charting`) depends on `algorithms` and `document`. It shapes the data specifically for the screen.
-6. **The App / UI** (e.g., React, Vue, CLI, Mobile) sits at the very top. It depends on everything above, wires the screen buttons to the `ops` commands, and binds the visual components to the `viewmodels`.
+  [ L5: Apps (Desktop / Web / CLI) ]
+                  │
+                  ▼
+  [ L4: View (viewmodels, charting) ]
+          │               │
+          ▼               ▼
+  [ L3: I/O & Int. ]   [ L2: Algorithms (analytics, forecast, reconcile) ]
+          │               │
+          └──────┐ ┌──────┘
+                 ▼ ▼
+        [ L1: Document (model, ops) ]
+                  │
+                  ▼
+        [ L0: Foundation (money, time) ]
 ```
 
-**The Golden Rule:**
-The core modules (`money`, `model`, `ops`, `analytics`) **must never** depend on a database driver (like `sqlx`, `prisma`, or `typeorm`), an HTTP client, or a UI framework. 
+**Rules** (checked by `cargo xtask layers` in CI, which parses `cargo metadata`):
 
-**Dependency Inversion:**
-If the core engine needs to fetch data to run a calculation, it does not call the database directly. Instead, the core exposes a `Repository` trait/interface. The `I/O` layer implements this interface, and the App layer wires them together at startup. 
-
-This strict separation is enforced by the package manager. It ensures that we can throw away the web interface and build a CLI, a mobile app, or swap the database tomorrow without touching a single line of our core financial logic.
-
-**Rules** (checked by cargo xtask layers in CI, which parses cargo metadata):
-
-A crate may depend only on crates in lower layers. No cycles and no sideways dependencies, except where listed.
-
-Nothing below the App/UI layer may depend on any UI toolkit, web framework, or a platform implementation. Platform services (like database connections or OS file access) reach the engine through traits defined in the core layers, and are injected at startup.
-
-oeconomicae-ofx (and other parsers) depends on no workspace crate. The raw format ⇄ domain model mapping lives in importers. This keeps the parser crates publishable and reusable by other projects. The same holds for every standalone utility crate.
-
-wasm gate: every crate from Foundation to Algorithms (except feature-gated native database backends) must build for wasm32-unknown-unknown. CI runs cargo build -p oeconomicae-core --target wasm32-unknown-unknown --no-default-features.
-
-Database is optional for the core. Core engine features should allow an in-memory mode. The in-memory builds are what the headless CLI, CI tests, and pure-logic algorithms use to run blazingly fast without I/O overhead.
-
-Native/C dependencies (like SQLite C bindings or OpenSSL) are only permitted behind features, restricted to the storage or io layers, and never on by default for the web/wasm target.
+1. A crate may depend only on crates in **lower** layers. No cycles and no sideways dependencies, except where explicitly listed.
+2. **Nothing below L5 may depend on any UI toolkit, web framework, or a concrete `platform` implementation.** Platform services (like database connections, OS keychain, or file dialogs) reach the engine through traits defined in the core layers, and are injected at startup.
+3. **`oeconomicae-ofx` (and other standalone parsers) depends on no workspace crate.** The raw format $\leftrightarrow$ domain model mapping lives in `importers`. This keeps the parser crates publishable and reusable by other projects. The same holds for every standalone utility crate.
+4. **wasm gate:** every crate from L0 to L4 (except feature-gated native database backends in `storage`) must build for `wasm32-unknown-unknown`. CI runs `cargo build -p oeconomicae-engine --target wasm32-unknown-unknown --no-default-features --features web`.
+5. **Database is optional for the core.** `oeconomicae-engine` features include `sqlite` (default on) and `in-memory`. The `in-memory` builds are what the headless CLI, CI tests, and pure-logic benchmarks use to run blazingly fast without disk I/O overhead.
+6. **Native/C dependencies** (like SQLite C bindings or OpenSSL) are only permitted behind feature flags, restricted strictly to `storage` or `importers`, and never enabled by default for the web/wasm target.
 
 ---
 
-## 4. The UI-swap seam (the most important interface)
-
-A frontend needs exactly five things from the core. Keeping these small and data-oriented is what makes the UI replaceable.
-
-### 4.1 `Session`: commands in, events out
-
-```rust
-// oeconomicae-engine
-pub struct Session { /* docs, registry, job pool, prefs, services */ }
-
-impl Session {
-    pub fn new(services: Services) -> Self;                         // platform traits injected
-    pub fn dispatch(&self, doc: Option<DocId>, cmd: CommandInvocation) -> Result<JobHandle, CommandError>;
-    pub fn registry(&self) -> &CommandRegistry;                     // metadata for menus/palette/shortcuts
-    pub fn snapshot(&self, doc: DocId) -> Arc<DocSnapshot>;         // lock-free read (arc-swap)
-    pub fn events(&self) -> EventReceiver;                          // DocChanged{damage}, JobProgress, Toast, …
-    pub fn view_models(&self, doc: DocId) -> ViewModels;            // layers, history, channels, tool options…
-}
-
-pub struct CommandInvocation { pub id: CommandId, pub params: serde_json::Value /* validated vs schema */ }
-```
-
-### 4.2 `CommandRegistry`: the menu, palette and automation catalogue
-
-Each command registers the following:
-- `id` (`"filter.blur.gaussianBlur"`), `label`, `menu_path` (`["Filter","Blur"]`), and a `default_shortcut`.
-- `params: schemars::Schema`, plus optional `ui_hints` (slider ranges, units, log scale, grouping).
-- `enabled(&DocSnapshot, &ToolState) -> bool` and `checked(...) -> Option<bool>`.
-- `preview: PreviewMode` (None / Live / Proxy). This lets dialogs show on-canvas preview generically.
-- `kind`: Instant / Dialog / Interactive (hands control to a tool, e.g. Free Transform).
-
-**Consumers:**
-- The GUI builds the menu bar, the ⌘F palette and the shortcut editor from it.
-- `automation` exposes the registry as MCP tools.
-- `oeconomicae-cli` exposes `oeconomicae-cli run in.psd --cmd filter.blur.gaussianBlur --params '{"radius":4}' --out out.png`.
-- Action recording is simply `Vec<CommandInvocation>`.
-
-### 4.3 Tools: pointer events in, ops and overlays out
-
-```rust
-// oeconomicae-tools
-pub struct PointerEvent { pub pos_doc: Point, pub pressure: f32, pub tilt: Vector, pub twist: f32,
-                          pub time_us: u64, pub buttons: Buttons, pub mods: Modifiers, pub kind: PointerKind /* mouse|pen|eraser|touch */ }
-
-pub trait Tool {
-    fn id(&self) -> ToolId;
-    fn options_schema(&self) -> Schema;                       // options bar generated from schema
-    fn on_pointer(&mut self, ev: &PointerEvent, cx: &mut ToolCx) -> ToolResponse;   // ToolCx gives snapshot + op sink
-    fn on_key(&mut self, key: Key, cx: &mut ToolCx) -> ToolResponse;
-    fn overlay(&self, view: &ViewTransform) -> Vec<OverlayPrim>;                     // drawn by any UI
-    fn cursor(&self) -> CursorSpec;
-}
-
-pub enum OverlayPrim { Path{path: BezPath, style: StrokeStyle, space: Space}, MarchingAnts{path: BezPath},
-                       Handle{pos: Point, kind: HandleKind}, BrushOutline{center: Point, radius: f32, ..},
-                       Text{pos: Point, text: String}, Guide{..}, Grid{..} }
-```
-
-Coalesced high-rate pen samples come from `platform` and are handed to tools as a batch, so the brush sees every sample even when the UI renders at 60–120 Hz.
-
-### 4.4 Viewport: document to pixels
-
-```rust
-// oeconomicae-viewport
-pub struct Viewport { pub camera: Camera /* zoom, pan, rotation, dpr */, /* tile/mip cache */ }
-impl Viewport {
-    pub fn render_gpu(&mut self, snap: &DocSnapshot, gpu: &GpuContext, target: &wgpu::TextureView, damage: &Region);
-    pub fn render_cpu(&mut self, snap: &DocSnapshot, target: &mut RgbaImageMut, damage: &Region); // wasm fallback, tests
-    pub fn doc_to_screen(&self) -> Affine;  pub fn screen_to_doc(&self) -> Affine;
-}
-```
-
-- Any toolkit that can host a `wgpu::TextureView` (egui paint callbacks, Slint's wgpu texture import, Bevy, a raw winit surface) embeds the canvas the same way.
-- A toolkit without wgpu can fall back to `render_cpu`.
-
-### 4.5 View-models and schemas
-
-- Panels (Layers, History, Channels, Paths, Properties, Navigator, Histogram, Swatches) read plain structs produced from a snapshot, such as `LayersModel { rows: Vec<LayerRow{ id, name, kind, depth, visible, locked, thumb: ThumbHandle, blend, opacity, has_mask, effects: Vec<..> }> }`. Thumbnails are `ThumbHandle`s that the UI resolves to textures through an engine thumbnail cache.
-- Dialogs are generated from command `params` schemas. A toolkit may register *custom* dialog widgets for a few complex commands: Curves, Levels, Camera Raw, Liquify, Layer Style.
-
-**Litmus test for the seam:** `apps/photocraft-cli` and the automation server must be able to do *everything* the GUI does, except pointer painting, which they do by replaying `PointerEvent` streams through tools.
-
----
-
-## 5. Document model (`photocraft-doc`)
-
-```rust
-pub struct Document {
-    pub id: DocId, pub size: Size, pub resolution_dpi: f32,
-    pub mode: ColorMode /* Rgb | Gray | Cmyk | Lab | Bitmap | Indexed */, pub depth: Depth /* U8 | U16 | F32 */,
-    pub profile: IccProfileRef,
-    pub root: LayerGroup,            // tree
-    pub channels: Vec<AlphaChannel>, // saved selections/spot
-    pub paths: Vec<NamedPath>, pub guides: Guides, pub slices: .., pub metadata: Metadata /* XMP, EXIF */,
-    pub selection: Option<Mask>,     // current selection (a raster mask + optional vector outline)
-}
-
-pub struct Layer { pub id: LayerId, pub name: String, pub visible: bool, pub locks: Locks,
-                   pub blend: BlendMode, pub opacity: f32, pub fill_opacity: f32, pub clipped: bool,
-                   pub mask: Option<RasterMask>, pub vector_mask: Option<VectorMask>,
-                   pub effects: Effects, pub blend_if: BlendIf, pub content: LayerContent }
-
-pub enum LayerContent {
-    Raster(TiledSurface),
-    Group(LayerGroup /* children, pass-through or isolated */),
-    Adjustment(Adjustment /* Curves, Levels, HueSat, … as params */),
-    Fill(Fill /* solid | gradient | pattern */),
-    Text(TextLayer /* runs, paragraph styles, warp; cached raster */),
-    Shape(ShapeLayer /* vector paths + fill/stroke */),
-    Smart(SmartObject /* embedded or linked source + transform + smart filters */),
-}
-```
-
-- **Pixels.** `raster::TiledSurface<F>` is a sparse map from `TileCoord` to `Arc<Tile<F>>`, with 256×256 tiles. Missing tiles are transparent, or take a fill value. Mutation calls `Arc::make_mut`, so it is copy-on-write.
-- **Tile generation counters** feed the GPU residency cache and the thumbnail cache.
-- **Mip pyramids** are derived lazily per layer, for zoomed-out views.
-- **Big documents.** The tile store is behind a `TileStore` trait: in-memory now, disk-spilling ("scratch disk") later, with LRU eviction under a global memory budget.
-- **The first milestone supports RGB and Gray, at 8/16/32f.** CMYK and Lab are modelled in the types from day one (so PSD round-trips don't lose them) but are rendered by converting to RGB until later phases.
-
----
-
-## 6. Operations and history (`photocraft-ops`)
-
-- **Every mutation is an `Op`**, such as `SetLayerProps`, `PaintTiles{layer, tiles_before, tiles_after}`, `AddLayer`, `MoveLayer` or `ApplyFilter`.
-- **A command produces a `Transaction` of ops** with a label ("Gaussian Blur").
-- **History stores transactions.** Because tiles are `Arc`-shared, "before" states cost only the tiles that actually changed. Undo means swapping `Arc`s, so no pixel copies are made.
-- **Each state remembers its targeted layers** (the active layer and the layer selection, as they were when the state was created: when the document was opened, or right after the step that made it). Selecting layers is not a step and doesn't change any state's target, but undo and redo target the restored state's layers again, as Photoshop does.
-- **Brush strokes** accumulate into one transaction per stroke. Tiles are published incrementally with damage regions, so the viewport updates live.
-- **Snapshots for readers.** After each committed op the engine publishes a new `Arc<DocSnapshot>` through `arc-swap`. The UI, background jobs (filters, AI inference, export) and autosave read snapshots without locks.
-- **Background jobs** compute from snapshot N and commit as a transaction. If the doc changed meanwhile, the job rebases, meaning it re-targets the same layer id if it still exists, or reports a conflict.
-- **History features:** a history panel, a memory cap with oldest-first eviction, and named snapshots. The history brush comes later, reading tiles from a past state.
-
----
-
-## 7. Rendering
-
-### 7.1 Planner (`compose`)
-
-`plan(&DocSnapshot, region) -> Vec<DrawOp>` flattens the layer tree into a linear instruction stream:
-- `PushGroup{isolated, blend, opacity}` / `PopGroup`
-- `BeginClipBase` / `Clipped`
-- `DrawTiles{layer, blend, opacity, mask}`
-- `Adjust{program}`
-- `Effect{kind, params}`
-- `Fill{...}`
-
-Both backends consume the same plan. This is the only place that encodes Photoshop layer semantics: pass-through groups, clipping groups, fill vs opacity, blend-if and knockout.
-
-### 7.2 Backends
-
-- **CPU (`compose`).** The reference implementation, done per tile with rayon. It is used for export, tests, the CLI, and the web fallback when WebGPU is unavailable.
-- **GPU (`gpu`).** wgpu compute and render pipelines that run the same plan. They use:
-  - `rgba16float`/`rgba32float` accumulators,
-  - specialized pipelines per blend family and adjustment (WGSL `override` constants, not one giant `switch`),
-  - a residency cache keyed by `(TileId, generation)`,
-  - cached group and effect results that are invalidated by generation,
-  - one global `Budget` for GPU memory.
-- **Parity tests.** For every blend mode, adjustment and effect, the CPU and GPU results must match within a tolerance of ≤1/255 for 8-bit output. This runs in CI on a software adapter (wgpu with lavapipe or WARP).
-
-### 7.3 Color
-
-- Blending happens in document space by default, which is Photoshop-compatible. A per-document "linear light blending" option is also available.
-- **Display transform** (`engine/src/display_color.rs`): the canvas is always colour-managed, document profile → monitor profile (relative colorimetric + BPC), cached per (document profile, mode, monitor). On the GPU canvas RGB matrix/TRC transforms retain separate full-float input curves, matrix/offsets and inverse output curves (sampled densely near black); this avoids the shadow darkening of a uniform RGB cube (#7958). Other transforms and Gamut Warning retain the 33³ display LUT, and the shader applies 32-bit preview before either conversion; the CPU canvas runs an 8-bit `photocraft-cms` transform on the composite. When the document profile matches the monitor (sRGB on sRGB) there is no LUT and no transform. Linear composites (EXR/HDR, tagged linear sRGB on import) are stored sRGB-encoded in the 8-bit canvas texture. CMYK documents are read through their embedded CMYK profile (`photocraft_color::convert::with_cmyk_space`, entered by the compositors and composite exports).
-- **Monitor profile:** Edit › Color Settings › Monitor Profile: `auto`, a built-in RGB profile or an `.icc` path. In `auto` each window uses the profile of the display it is on (#569): the desktop app reads every display's id, name, frame and ICC profile at launch and again when the app comes back to the front, when any window is on an unknown or resized display (at most every 30 s; a trigger inside that window is deferred) and when Edit › Color Settings opens (`ui-egui/src/monitor_status.rs`). macOS reads AppKit `NSScreen` through `osascript` (no FFI); X11 reads RandR outputs and the default colord profile matched by exact `XRANDR_name`; native Wayland and Xwayland windows from a Wayland session stay on sRGB because eframe/winit cannot safely set the app surface's Wayland image description. The macOS helper is stopped after 10 s. There is deliberately no periodic re-read (#569 decision: a read costs about 0.2 s of CPU), so a profile reassigned while PhotoCraft stays in front with no window moving is picked up at the next return to the front or Color Settings. X11 selects the root window's RandR output by winit's current-monitor name and other windows by their overlapping RandR frame; macOS follows `NSWindow.screen`. Elsewhere `auto` is sRGB. The GPU canvas keeps one texture per document and a display LUT per (document, display); CPU canvas textures are per (document, display). `ColorState::monitor_status_for` says what is applied per display: `auto`, `manual`, or `fallback` to sRGB with the reason (missing, unreadable, non-RGB or unusable as a destination), and whether the reading is an earlier one kept after a failed re-read; `edit.colorSettings` (`monitorStatus`, `displays`), Help › System Info and the Color Settings dialog show it, and a fallback in `auto` posts a notice. Letting macOS colour-match the canvas instead is #581 (an architecture decision).
-- **Spot dot gain:** Edit › Color Settings › Spot (`spotDotGain`, % at a 50 % dot; Photoshop's default Dot Gain 20 %, menu 10–30 % or custom). The ink preview of Multichannel documents (`compose/src/multichannel.rs`, CPU only) and spot channel overlays in the Channels view print each channel value through `1 − (1 − v)^γ`, γ chosen so a 50 % dot shows at 50 % + gain (the curve family of the built-in Dot Gain 20 %-compatible gray). It is process-wide (`multichannel::set_spot_dot_gain`), set with the colour settings like the text gamma, and folded into the canvas display key so changing it redraws open Multichannel documents. Separation data is unchanged: only the preview gains.
-- **HDR/EDR output** (an `rgba16float` surface with an extended-range colorspace) is a later-phase feature. The interfaces already carry `f32` pixels.
-
-### 7.4 Oracle
-
-**PSD files contain Photoshop's own merged composite.** Running our compositor on a PSD's layers and diffing against its embedded composite gives a free, large conformance test suite. `testkit` automates this over a PSD corpus. The corpora are fetched at pinned commits into `corpus/` (never committed) by `cargo xtask corpus --all`; our own Photoshop-authored oracles live in https://github.com/storytold/photocraft-corpus (see `docs/development.md` › Test corpora).
-
----
-
-## 8. `craft-psd`: standalone PSD/PSB crate
-
-**Scope:** faithful, format-level read and write of PSD (v1) and PSB (v2, 64-bit lengths). It has no dependency on our document model.
-
-```text
-psd/src/
-  header.rs         color mode, depth, size
-  color_mode_data.rs
-  resources/        image resources (1005 resolution, 1036 thumbnail, 1039 ICC, 1060 XMP, 1058 EXIF, slices, guides, …)
-  layers/           layer records, channel image data (raw | RLE/PackBits | ZIP | ZIP+prediction), masks, blending ranges
-  tagged/           additional layer info blocks, one module per key:
-                    luni lsct lyid lfx2/lrFX (effects) TySh (text) SoLd/PlLd/lnk2 (smart objects) vmsk/vsms/vogk (vector)
-                    adjustment keys (curv levl hue2 blnc selc mixr grdm phfl brit thrs post nvrt expA vibA clrL blwh)
-                    SoCo GdFl PtFl (fills), Patt, Txt2, …
-  descriptor.rs     ActionDescriptor / OSType parser+writer (used by many tagged blocks)
-  engine_data.rs    text "EngineData" (PostScript-like) parser+writer
-  image_data.rs     merged composite
-  write.rs          serializer (+ RLE/ZIP encoders)
-```
-
-- **Lossless round-trip.** Unknown or unsupported tagged blocks are kept as raw bytes and re-emitted unchanged. That way files keep features we don't model yet, like 3D or video.
-- **Lazy decode.** The parser indexes channel data and decodes it only on request. This makes opening a 2 GB PSB fast and memory-bounded.
-- **The merged composite on write is supplied by the caller** as an image buffer. `io` renders it with `compose`, so `psd` never needs a compositor.
-- **Mapping lives in `io::psd`.** It converts `psd::File` into `doc::Document` and back, with fidelity levels:
-  1. Flattened image.
-  2. Raster layers, masks, blend/opacity/fill, visibility, names.
-  3. Groups (including pass-through), clipping, blend-if, adjustment and fill layers.
-  4. Layer effects (lfx2).
-  5. Text layers: shaped with `text`; the original descriptors are kept for round-trip.
-  6. Smart objects: embedded and linked, live both ways (`io::smart_map`). Import reads the
-     placed-layer data (`SoLd`: file id, transform quad, warp), the smart filter stack
-     (`filterFX`: modelled filters become their PhotoCraft command and params; any other filter
-     stays verbatim and is listed as not editable) and the filter mask (global `FEid`). Export
-     writes `PlLd` + `SoLd`, embeds the source in `lnk2` (a `.pcraft` source becomes a PSB of the
-     nested document, written by our own PSD writer) and a filter cache with the unfiltered
-     pixels and the mask in `FEid`; unedited imported smart objects stay byte-identical.
-  7. Vector masks and shape layers.
-- **Testing:**
-  - Round-trip byte-stability for unmodified files.
-  - Open → save → open equality.
-  - Composite-oracle diffs (§7.4).
-  - `cargo-fuzz` on the parser.
-  - A corpus from MIT/BSD-licensed test sets (ag-psd, psd-tools), fetched by `xtask`, not committed.
-  - Our own Photoshop-authored oracle PSDs (smart filters, effect shapes, type, adjustments in every mode and depth) from https://github.com/storytold/photocraft-corpus, fetched at a pinned commit the same way.
-- **Existing crates:** `psd` (read-only, limited) and the new `ag-psd` Rust port. We evaluate them in spike week 1, then either depend on one, fork it, or write our own. Given how central PSD is, writing our own behind a stable API is likely.
-
----
-
-## 9. Native file format (`photocraft-format`)
-
-- **Format:** a `.pcraft` file is a zip (store mode) or directory bundle.
-  - `manifest.json`: a versioned document tree with serde, including `format_version` and migrations.
-  - `tiles/<blake3>.zst`: content-addressed tiles, zstd-compressed.
-  - `thumb.png` and `composite/` mips for quick look and previews.
-- **Saving is incremental.** Tiles are content-addressed, so a save writes only new tiles plus the manifest, and garbage-collects unreferenced ones.
-- **Autosave and crash recovery** reuse the same writer into a recovery directory, reading from a snapshot on a background thread.
-- **PSD is the interchange format,** and `.pcraft` is the lossless native one.
-
----
-
-## 10. Algorithms (`algo`, `paint`, `text`, `vector`, `ml`)
-
-| Area | Contents (first pass) | GPU kernel? |
-|---|---|---|
-| Adjustments | levels, curves, brightness/contrast, exposure, vibrance, hue/sat, color balance, B&W, photo filter, channel mixer, gradient map, selective color, invert/posterize/threshold, 3D LUT | yes (LUT + small kernels) |
-| Filters | gaussian/box/motion/radial/surface/lens blur, unsharp/smart sharpen, high pass, noise add/reduce/median/dust, distort family (twirl, wave, polar, spherize, displace), stylize, render (clouds, lens flare), pixelate, color to alpha | many |
-| Selection | marquee/lasso geometry → mask, magic wand (flood fill tolerance), color range, quick select (graph cut / superpixels), feather, grow/shrink, refine edge | some |
-| Inpaint/heal | spot heal, healing brush (Poisson), content-aware fill (PatchMatch + multiscale EM) | later |
-| Warp | free transform (affine/perspective/warp mesh), liquify, puppet (ARAP), lens correction, resampling (Lanczos/bicubic) | yes |
-| Paint (`paint`) | dab generation (hardness, roundness, angle, spacing, scatter), dynamics from pressure/tilt/velocity, smoothing (pulled string / lazy mouse), wet edges, airbrush, eraser, clone/heal sources, blend modes per stroke, `.abr` import | CPU first, GPU later |
-| Text (`text`) | font DB trait (system fonts native, bundled fonts on web), parley layout, per-run styles, paragraph options, warp; renders to a raster cache | — |
-| Vector (`vector`) | shapes, bezier paths, pen tool geometry, strokes (dash, align, caps), boolean ops → coverage via vello_cpu | — |
-| ML (`ml`) | `InferenceBackend` trait; tasks: `segment_point/box` (SAM2), `matte_subject` (background removal), `depth`, `sky`; model registry with SHA-256 verification and on-demand download | backend-dependent |
-
-**Rules for every algorithm:**
-- **Signature:** a pure function `fn(input: &SurfaceView, params: &P, region: Rect, cancel: &CancelToken) -> Surface`.
-- **Params:** `P: Pod + JsonSchema + Serialize + Deserialize`.
-- **Registration:** registered with the command registry by the engine, not by the algo crate itself, so `algo` stays UI- and engine-agnostic.
-- **Tiles:** tile-aware, requesting an input halo of `radius` pixels.
-- **Testing:** golden-image tests in `testkit`, plus benchmarks with criterion.
-
----
-
-## 11. Engine runtime model
-
-```text
- UI thread ──dispatch()──► Engine thread (owns mutable docs, applies ops, publishes snapshots)
-     ▲                         │  spawns
-     │ events (damage, progress)│
-     │                         ▼
-     │                  Job pool (rayon): filters, AI, export, autosave — read snapshots, return transactions
-     │
- Render (UI thread or dedicated): Viewport::render_gpu(snapshot) into toolkit texture
-```
-
-- **Pen input path for low latency:** platform coalesced samples → tool (on the engine thread) → dab rasterization into COW tiles → damage published → viewport re-composites only the damaged tiles. Target: the stroke appears within the next frame.
-- **Cancellation:** every job takes a `CancelToken`, and the UI can cancel any job with progress.
-- **Services injected into `Session`:**
-  - `FileSystem` (native fs / web File System Access / in-memory for tests)
-  - `Clipboard`, `FontSource`, `ModelStore`
-  - `Clock`, `Notifier`
-
----
-
-## 12. Automation and extensibility
-
-- **`automation`:** an MCP server built on `rmcp`. Its tool names use underscores (the dotted
-  names such as `doc.open` belong to the JSON control protocol, `docs/control-protocol.md`). It exposes:
-  - `session_list`, `doc_open`, `doc_new`, `doc_place` (place from the read root as a Smart Object), `doc_replace_smart_object` (replace a Smart Object's contents from the read root),
-    `doc_export_layers`, `doc_export_data_sets` (write beneath the write root), `doc_import_data_sets` (a CSV from the read root),
-    `doc_save`, `doc_export`, `doc_inspect` (layer tree as JSON), `doc_render_preview` (PNG), `doc_select`, `doc_close`.
-  - `command_list`, `command_run` and `command_batch`, generated from the registry; `jobs_list` and `jobs_cancel` for background jobs.
-  - Bridge only (a running app): `ui_inspect`, `ui_screenshot`, `ui_pointer`, `ui_menu_invoke`, `ui_set`, `control_call`. The full list is in `docs/development.md` › MCP.
-  - Stdio for agent CLIs, and optionally loopback TCP with a token so it can attach to a running GUI.
-  - `AuthorizedWorkspace`, which holds independent read and write directory capabilities. Remote
-    paths are validated relative names; engine commands that still require ambient filesystem
-    access fail closed at the automation boundary.
-- **Actions:** recorded `Vec<CommandInvocation>`, replayable in batch (File → Automate → Batch).
-- **Scripting (later):** embed a scripting language over the same registry. Options are Rhai, or Lua via mlua (C). JS via QuickJS is possible if we want Photoshop-script familiarity.
-- **Plugins:** sandboxed WebAssembly filter plug-ins (`photocraft-plugins`, L4) run by `wasmi`, a pure-Rust interpreter, with fuel, memory, stack and wall-time limits and no host imports. They are driven by the `plugin.*` commands and listed under Filter › Plug-ins; the ABI is in [`plugins.md`](plugins.md). Native Photoshop `.8BF`/CEP/UXP hosting is out of scope (it needs unsafe FFI and can't run on the web). Panel plug-ins are later.
-
----
-
-## 13. Testing and quality
-
-| Layer | What |
-|---|---|
-| Unit | per crate; algorithms against small hand-computed fixtures |
-| Golden images | `testkit::assert_image_eq(actual, "golden/name.png", tol)`; goldens regenerated by `xtask bless` |
-| CPU/GPU parity | every GPU kernel vs its CPU reference, software adapter in CI |
-| PSD | round-trip, composite oracle, fuzzing |
-| Engine | command-level tests: open fixture → dispatch commands → assert snapshot/render; action replays |
-| UI | headless egui tests (egui_kittest) for panels; kept thin because the UI is thin |
-| Perf | criterion benches + budget checks in CI (composite 4k² 20 layers, brush dab throughput, open 100 MP) |
-| Portability | CI matrix: macOS arm64, Windows x64, Linux x64, wasm32 build check |
-
-**Performance targets for v1:**
-- Stroke-to-pixel within one frame at 120 Hz.
-- Pan and zoom at display refresh on a 100 MP / 30-layer document.
-- Open a 100 MP JPEG in under 1.5 s.
-- 20k×20k 16-bit documents on a 16 GB machine.
-
----
-
-## 14. Cargo workspace sketch
-
-```toml
-[workspace]
-resolver = "3"
-members = ["crates/*", "apps/*", "xtask"]
-
-[workspace.package]
-edition = "2024"
-license = "MIT OR Apache-2.0"        # decision pending, see §16
-rust-version = "1.95"
-
-[workspace.dependencies]
-# foundation
-bytemuck = { version = "1", features = ["derive"] }
-kurbo = "*"          # pin at scaffold time
-glam = "*"
-smallvec = "1"
-arc-swap = "1"
-rayon = "1"
-thiserror = "2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-schemars = "1"
-blake3 = "1"
-zstd = "*"           # native; ruzstd for wasm decode
-# color / codecs
-# ICC: our own craft-cms (pure Rust, from craft-libs)
-image = { version = "*", default-features = false }
-jxl-oxide = "*"
-# gpu
-wgpu = "*"           # one version shared by gpu, viewport, ui
-# text / vector
-parley = "*"
-skrifa = "*"
-vello_cpu = "*"
-# ml
-ort = { version = "*", optional = true }
-# automation
-rmcp = "*"
-
-[workspace.lints.rust]
-unsafe_code = "deny"   # allowed per-crate with justification (gpu, platform)
-
-[profile.release]
-lto = "thin"
-codegen-units = 1
-
-[profile.dev.package."*"]
-opt-level = 2          # image code is unusable at opt-level 0
-```
-
-Dependency requirements are centralized in the workspace `Cargo.toml` (`[workspace.dependencies]`); `Cargo.lock` records the exact resolved versions.
-
----
-
-## 15. Phased roadmap
-
-Each phase ends with a demoable build and green CI on all targets. Phases 8–10 (colour/print pro, photographer/designer pro, frontier) and the per-feature phase assignments are in [`target-app-parity.md`](target-app-parity.md).
-
-| Phase | Scope | Done when |
-|---|---|---|
-| **0. Skeleton** (1–2 wk) | workspace, all crates stubbed, layering check, CI matrix incl. wasm, testkit, xtask | `cargo xtask ci` green on 3 OS + wasm |
-| **1. Viewer** | raster doc, tiles, codecs (png/jpeg/tiff/webp), viewport pan/zoom/rotate on GPU + CPU fallback, `.pcraft` save/open, CLI `convert` | open a 100 MP JPEG, pan at refresh rate, save/reopen losslessly |
-| **2. Layers** | layer tree, all 27 blend modes, opacity/fill, masks, groups, clipping; planner + CPU/GPU compositors + parity tests; history; **PSD read** fidelity 1–3 | composite-oracle suite ≥ 95% within tolerance on the corpus |
-| **3. Paint and select** | platform tablet input, brush engine + presets, eraser, marquee/lasso/wand, move, free transform, crop | draw with pen pressure at <1 frame latency; selection-restricted painting |
-| **4. Adjust and filter** | adjustment layers (first 10), first 20 filters with schema-generated dialogs + live preview; **PSD write**; actions recording | PSD open → edit → save opens correctly in Photoshop/Photopea |
-| **5. Text, vector, styles** | text layers, shapes/pen/paths, layer effects (drop shadow, stroke, glows, overlays, bevel) | PSD text/shape/effects round-trip at fidelity 4–5 |
-| **6. Smart features** | ML backend + SAM2 select subject/object, background removal, content-aware fill, healing, RAW develop | select subject + remove background on a portrait in <3 s |
-| **7. Automation and web** | MCP server + CLI parity, batch; `photocraft-web` demo | an agent edits a PSD through MCP; the web demo opens a PSD, paints and filters |
-
----
-
-## 16. Open decisions
-
-1. **License.** MIT/Apache-2.0 is maximally reusable. GPL-3.0 is the Krita/GIMP model and protects against proprietary forks. Note that some candidate deps are LGPL (rawler) or GPL-or-commercial (Slint), and MIT/Apache would constrain which of them we can use.
-2. **Project name.** `photocraft` (the repo name) is assumed.
-3. **PSD crate.** Build our own, or adopt or fork `ag-psd`/`psd`. Decide after the week-1 spike.
-4. **Default working depth and blending.** 8-bit + gamma-space blending matches Photoshop. 16-bit/float + linear is the modern default. The proposal is to follow Photoshop by default and make the other a per-document option.
-
-## Revision history
-
-| Date | Change | Summary |
-|---|---|---|
-| 2026-10-21 | minor | Removed references to the deleted `rust-framework-options.md`; dropped the UI toolkit and plug-in items from Open decisions, both recorded as decided |
-| 2026-10-20 | minor | GPU display matrix/shaper path preserves near-black ICC values; complex transforms retain the 3D LUT fallback (#7958) |
-| 2026-10-14 | minor | Principle 5: every large payload in the document model is `Arc`-shared, so snapshots never copy one (#4535) |
-| 2026-10-13 | minor | Workspace size and `#[test]` counts recounted (393k → 539k lines, 5,460 → 8,040 tests); other current-state figures unchanged |
-| 2026-10-10 | minor | Current-state summary and deviations from the plan; status line; broken link to `photoshop-parity.md` repointed to `target-app-parity.md` |
-| 2026-09-30 | major | Design plan v1 |
+## 4. Data & Execution Flow
+
+How a user action (e.g., importing a bank statement or adding an expense) flows through the layers:
+
+1. **Input / Trigger:** The user clicks "Add Transaction" in the UI (L5) or runs `oeconomicae-cli import statement.ofx`.
+2. **Command Creation:** The action is translated into an explicit operation in `ops` (L1), such as `Op::RecordTransaction(...)` or a batch from `importers` (L3) mapped via `autocat` (L3).
+3. **Validation & State Update:** `ops` validates double-entry invariants using `money` (L0) and applies the mutation to the in-memory `model` (L1), generating an inverse operation for the Undo stack.
+4. **Persistence:** `engine` (L5) dispatches the committed operation to the active `storage` backend (L3) to persist the state asynchronously or within a SQL transaction.
+5. **Derived Computation:** Dirty flags trigger `analytics` and `forecast` (L2) to recalculate affected monthly budgets and account balances.
+6. **View Projection:** `viewmodels` and `charting` (L4) transform the updated balances and analytics into UI-ready structs and chart series, notifying the frontend (L5) to re-render.

@@ -1,0 +1,7 @@
+# Configuração do Supabase para o Oeconomicae
+# Copie este arquivo para `supabase.properties` (ignorado pelo git)
+# e passe na inicialização:
+#   cargo run -p oeconomicae -- --config supabase.properties
+
+supabase.url=https://SEU-PROJETO.supabase.co
+supabase.anon_key=SUA-ANON-KEY-DO-SUPABASE

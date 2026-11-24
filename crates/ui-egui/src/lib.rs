@@ -10,28 +10,62 @@
 pub mod state;
 pub mod theme;
 
-use oeconomicae_engine::Session;
-use state::{Screen, UiState};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
+
+use oeconomicae_engine::{Session, SupabaseConfig, SupabaseSession};
+use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
+
+/// Startup configuration passed from the binary shell into `OeconomicaeApp`.
+#[derive(Debug, Clone)]
+pub struct AppLaunchConfig {
+    pub supabase_config: Result<Option<SupabaseConfig>, String>,
+    pub config_source_label: String,
+}
+
+impl Default for AppLaunchConfig {
+    fn default() -> Self {
+        Self {
+            supabase_config: Ok(None),
+            config_source_label: "Nenhum arquivo .properties informado".to_string(),
+        }
+    }
+}
 
 /// Top-level `eframe::App` shell for Oeconomicae.
 pub struct OeconomicaeApp {
     session: Session,
     ui_state: UiState,
+    pending_login: Option<Receiver<Result<SupabaseSession, String>>>,
 }
 
 impl OeconomicaeApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let ui_state = UiState::default();
+    pub fn new(cc: &eframe::CreationContext<'_>, launch: AppLaunchConfig) -> Self {
+        let mut ui_state = UiState {
+            config_source_label: launch.config_source_label,
+            ..UiState::default()
+        };
+
+        let supabase_config = match launch.supabase_config {
+            Ok(cfg) => cfg,
+            Err(err) => {
+                ui_state.config_error = Some(err);
+                None
+            }
+        };
+
         let tokens = if ui_state.dark_mode {
             Tokens::dark()
         } else {
             Tokens::light()
         };
         tokens.apply_visuals(&cc.egui_ctx, ui_state.dark_mode);
+
         Self {
-            session: Session::new(),
+            session: Session::with_supabase_config(supabase_config),
             ui_state,
+            pending_login: None,
         }
     }
 
@@ -42,13 +76,153 @@ impl OeconomicaeApp {
             Tokens::light()
         }
     }
+
+    fn start_login(&mut self) {
+        if self.pending_login.is_some() {
+            return;
+        }
+        let client = match self.session.auth_client() {
+            Ok(c) => c,
+            Err(err) => {
+                self.ui_state.login_error = Some(err.to_string());
+                return;
+            }
+        };
+        let email = self.ui_state.login_email.clone();
+        let password = self.ui_state.login_password.clone();
+        self.ui_state.login_error = None;
+
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let result = client
+                .sign_in_with_password(&email, &password)
+                .map_err(|e| e.to_string());
+            let _ = tx.send(result);
+        });
+        self.pending_login = Some(rx);
+    }
+
+    fn poll_login(&mut self, ctx: &egui::Context) {
+        let Some(rx) = &self.pending_login else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Ok(session)) => {
+                self.session.set_supabase_session(session);
+                self.ui_state.login_password.clear();
+                self.ui_state.login_error = None;
+                self.ui_state.auth_state = AuthScreenState::Authenticated;
+                self.pending_login = None;
+            }
+            Ok(Err(err)) => {
+                self.ui_state.login_error = Some(err);
+                self.pending_login = None;
+            }
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint();
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.ui_state.login_error =
+                    Some("conexão interrompida antes da resposta do Supabase".to_string());
+                self.pending_login = None;
+            }
+        }
+    }
+
+    fn render_login_screen(&mut self, ui: &mut egui::Ui, tokens: Tokens) {
+        let overview = self.session.overview();
+        let is_loading = self.pending_login.is_some();
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.add_space((ui.available_height() * 0.18).max(24.0));
+                egui::Frame::group(ui.style())
+                    .fill(tokens.bg_card)
+                    .corner_radius(tokens.radius_md)
+                    .inner_margin(egui::Margin::same(24))
+                    .show(ui, |ui| {
+                        ui.set_max_width(420.0);
+                        ui.heading("Oeconomicae");
+
+                        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                            if let Some(cfg_err) = &self.ui_state.config_error {
+                                ui.add_space(6.0);
+                                ui.colored_label(tokens.status_offline, cfg_err);
+                            }
+
+                            ui.add_space(12.0);
+                            ui.label("E-mail");
+                            let email_resp = ui.add_enabled(
+                                !is_loading,
+                                egui::TextEdit::singleline(&mut self.ui_state.login_email)
+                                    .desired_width(f32::INFINITY)
+                                    .hint_text("voce@exemplo.com"),
+                            );
+
+                            ui.add_space(8.0);
+                            ui.label("Senha");
+                            let pass_resp = ui.add_enabled(
+                                !is_loading,
+                                egui::TextEdit::singleline(&mut self.ui_state.login_password)
+                                    .password(true)
+                                    .desired_width(f32::INFINITY),
+                            );
+
+                            let enter_pressed = (email_resp.lost_focus() || pass_resp.lost_focus())
+                                && ui.input(|i| i.key_pressed(egui::Key::Enter));
+
+                            if let Some(err) = &self.ui_state.login_error {
+                                ui.add_space(10.0);
+                                ui.colored_label(tokens.status_offline, err);
+                            }
+
+                            ui.add_space(16.0);
+                            ui.horizontal(|ui| {
+                                let btn_label = if is_loading { "Conectando..." } else { "Entrar" };
+                                let submit = ui
+                                    .add_enabled(
+                                        !is_loading && overview.supabase_configured,
+                                        egui::Button::new(btn_label),
+                                    )
+                                    .clicked();
+                                if (submit || enter_pressed) && overview.supabase_configured {
+                                    self.start_login();
+                                }
+
+                                if ui
+                                    .add_enabled(!is_loading, egui::Button::new("Sair"))
+                                    .clicked()
+                                {
+                                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                                }
+                            });
+
+                            if !overview.supabase_configured {
+                                ui.add_space(10.0);
+                                ui.colored_label(
+                                    tokens.text_muted,
+                                    "Dica: execute com `--config supabase.properties` (veja supabase.properties.example).",
+                                );
+                            }
+                        });
+                    });
+            });
+        });
+    }
 }
 
 impl eframe::App for OeconomicaeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let tokens = self.tokens();
-        let overview = self.session.overview();
         let ctx = ui.ctx().clone();
+        self.poll_login(&ctx);
+        let tokens = self.tokens();
+
+        if self.ui_state.auth_state == AuthScreenState::Login {
+            self.render_login_screen(ui, tokens);
+            return;
+        }
+
+        let overview = self.session.overview();
 
         egui::Panel::top("top_bar").show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -65,12 +239,28 @@ impl eframe::App for OeconomicaeApp {
                         self.ui_state.dark_mode = !self.ui_state.dark_mode;
                         self.tokens().apply_visuals(&ctx, self.ui_state.dark_mode);
                     }
-                    let (sync_label, sync_color) = if overview.supabase_connected {
-                        ("Supabase: Conectado", tokens.status_online)
+
+                    if overview.supabase_connected {
+                        if ui.button("Sair").clicked() {
+                            let _ = self.session.dispatch("auth.signOut");
+                            self.ui_state.auth_state = AuthScreenState::Login;
+                        }
+                        let label = match (
+                            overview.user_email.as_deref(),
+                            overview.user_display_name.as_deref(),
+                        ) {
+                            (Some(email), Some(name)) => format!("{email} ({name})"),
+                            (Some(email), None) => email.to_string(),
+                            (None, Some(name)) => name.to_string(),
+                            (None, None) => "Conectado".to_string(),
+                        };
+                        ui.colored_label(tokens.status_online, label);
                     } else {
-                        ("Supabase: Modo Local", tokens.status_offline)
-                    };
-                    ui.colored_label(sync_color, sync_label);
+                        if ui.button("Entrar").clicked() {
+                            self.ui_state.auth_state = AuthScreenState::Login;
+                        }
+                        ui.colored_label(tokens.status_offline, "Modo Local");
+                    }
                 });
             });
         });

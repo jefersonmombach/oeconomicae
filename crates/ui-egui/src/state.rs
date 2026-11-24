@@ -33,18 +33,37 @@ impl Screen {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthScreenState {
+    Login,
+    LocalMode,
+    Authenticated,
+}
+
 /// Pure UI state owned by the `egui` shell (`docs/architecture.md`).
 #[derive(Debug, Clone)]
 pub struct UiState {
     pub active_screen: Screen,
     pub dark_mode: bool,
+    pub auth_state: AuthScreenState,
+    pub login_email: String,
+    pub login_password: String,
+    pub login_error: Option<String>,
+    pub config_error: Option<String>,
+    pub config_source_label: String,
 }
 
 impl Default for UiState {
     fn default() -> Self {
         Self {
             active_screen: Screen::Overview,
-            dark_mode: true,
+            dark_mode: false,
+            auth_state: AuthScreenState::Login,
+            login_email: String::new(),
+            login_password: String::new(),
+            login_error: None,
+            config_error: None,
+            config_source_label: "Nenhum arquivo .properties informado".to_string(),
         }
     }
 }

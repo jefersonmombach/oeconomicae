@@ -11,17 +11,27 @@ use std::fmt;
 
 use oeconomicae_model::{Account, AccountId, AccountKind};
 use oeconomicae_money::CurrencyCode;
+pub use oeconomicae_storage::{SupabaseAuthClient, SupabaseConfig, SupabaseSession};
 use oeconomicae_time::YearMonth;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineError {
     UnknownCommand(String),
+    SupabaseNotConfigured,
+    Auth(String),
 }
 
 impl fmt::Display for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownCommand(id) => write!(f, "unknown command: {id}"),
+            Self::SupabaseNotConfigured => {
+                write!(
+                    f,
+                    "Supabase não configurado (passe --config <arquivo>.properties)"
+                )
+            }
+            Self::Auth(msg) => write!(f, "{msg}"),
         }
     }
 }
@@ -32,7 +42,10 @@ impl std::error::Error for EngineError {}
 pub struct OverviewSummary {
     pub active_period: YearMonth,
     pub account_count: usize,
+    pub supabase_configured: bool,
     pub supabase_connected: bool,
+    pub user_email: Option<String>,
+    pub user_display_name: Option<String>,
 }
 
 /// Core session facade separating financial state from the UI shell.
@@ -40,7 +53,8 @@ pub struct OverviewSummary {
 pub struct Session {
     accounts: Vec<Account>,
     active_period: YearMonth,
-    supabase_connected: bool,
+    supabase_config: Option<SupabaseConfig>,
+    supabase_session: Option<SupabaseSession>,
 }
 
 impl Default for Session {
@@ -51,14 +65,12 @@ impl Default for Session {
 
 impl Session {
     pub fn new() -> Self {
-        let brl = CurrencyCode::new("BRL", 2).unwrap_or_else(|_| {
-            // Unreachable for valid literal `"BRL"`, kept panic-free.
-            unreachable_fallback_currency()
-        });
-        let active_period = YearMonth::new(2026, 11).unwrap_or_else(|_| {
-            // Unreachable for valid literal `(2026, 11)`, kept panic-free.
-            fallback_period()
-        });
+        Self::with_supabase_config(None)
+    }
+
+    pub fn with_supabase_config(supabase_config: Option<SupabaseConfig>) -> Self {
+        let brl = CurrencyCode::new("BRL", 2).unwrap_or_else(|_| unreachable_fallback_currency());
+        let active_period = YearMonth::new(2026, 11).unwrap_or_else(|_| fallback_period());
 
         let accounts = vec![
             Account {
@@ -80,8 +92,25 @@ impl Session {
         Self {
             accounts,
             active_period,
-            supabase_connected: false,
+            supabase_config,
+            supabase_session: None,
         }
+    }
+
+    pub fn auth_client(&self) -> Result<SupabaseAuthClient, EngineError> {
+        let config = self
+            .supabase_config
+            .clone()
+            .ok_or(EngineError::SupabaseNotConfigured)?;
+        Ok(SupabaseAuthClient::new(config))
+    }
+
+    pub fn set_supabase_session(&mut self, session: SupabaseSession) {
+        self.supabase_session = Some(session);
+    }
+
+    pub fn sign_out(&mut self) {
+        self.supabase_session = None;
     }
 
     pub fn accounts(&self) -> &[Account] {
@@ -92,13 +121,23 @@ impl Session {
         OverviewSummary {
             active_period: self.active_period,
             account_count: self.accounts.len(),
-            supabase_connected: self.supabase_connected,
+            supabase_configured: self.supabase_config.is_some(),
+            supabase_connected: self.supabase_session.is_some(),
+            user_email: self.supabase_session.as_ref().map(|s| s.email.clone()),
+            user_display_name: self
+                .supabase_session
+                .as_ref()
+                .and_then(|s| s.display_name.clone()),
         }
     }
 
     pub fn dispatch(&mut self, command_id: &str) -> Result<(), EngineError> {
         match command_id {
             "app.noop" => Ok(()),
+            "auth.signOut" => {
+                self.sign_out();
+                Ok(())
+            }
             other => Err(EngineError::UnknownCommand(other.to_string())),
         }
     }
@@ -128,10 +167,40 @@ mod tests {
         let overview = session.overview();
         assert_eq!(overview.account_count, 2);
         assert_eq!(overview.active_period.year(), 2026);
+        assert!(!overview.supabase_configured);
+        assert!(!overview.supabase_connected);
         assert!(session.dispatch("app.noop").is_ok());
         assert_eq!(
             session.dispatch("nonexistent.cmd"),
             Err(EngineError::UnknownCommand("nonexistent.cmd".to_string()))
         );
+    }
+
+    #[test]
+    fn session_tracks_supabase_config_and_sign_out() {
+        let cfg = SupabaseConfig {
+            url: "https://example.supabase.co".to_string(),
+            anon_key: "anon-key".to_string(),
+        };
+        let mut session = Session::with_supabase_config(Some(cfg));
+        assert!(session.auth_client().is_ok());
+        session.set_supabase_session(SupabaseSession {
+            access_token: "tok".to_string(),
+            refresh_token: "ref".to_string(),
+            user_id: "uid".to_string(),
+            email: "user@example.com".to_string(),
+            display_name: Some("Maria".to_string()),
+        });
+        assert!(session.overview().supabase_connected);
+        assert_eq!(
+            session.overview().user_email.as_deref(),
+            Some("user@example.com")
+        );
+        assert_eq!(
+            session.overview().user_display_name.as_deref(),
+            Some("Maria")
+        );
+        assert!(session.dispatch("auth.signOut").is_ok());
+        assert!(!session.overview().supabase_connected);
     }
 }

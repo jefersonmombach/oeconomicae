@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 oeconomicae-model = { path = "../model" }
 oeconomicae-money = { path = "../money" }
+oeconomicae-storage = { path = "../storage" }
 oeconomicae-time = { path = "../time" }
 
 [lints]

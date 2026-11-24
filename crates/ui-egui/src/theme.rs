@@ -1,10 +1,12 @@
-use egui::{Color32, Visuals};
+use egui::{Color32, Stroke, Visuals};
 
 /// Design tokens for dark and light themes (`docs/ui-design.md`).
 #[derive(Debug, Clone, Copy)]
 pub struct Tokens {
     pub bg_panel: Color32,
     pub bg_card: Color32,
+    pub input_bg: Color32,
+    pub input_border: Color32,
     pub text_primary: Color32,
     pub text_muted: Color32,
     pub accent: Color32,
@@ -19,6 +21,8 @@ impl Tokens {
         Self {
             bg_panel: Color32::from_rgb(24, 26, 31),
             bg_card: Color32::from_rgb(33, 36, 44),
+            input_bg: Color32::from_rgb(20, 22, 27),
+            input_border: Color32::from_rgb(92, 100, 118),
             text_primary: Color32::from_rgb(235, 238, 244),
             text_muted: Color32::from_rgb(154, 162, 178),
             accent: Color32::from_rgb(76, 154, 255),
@@ -33,6 +37,8 @@ impl Tokens {
         Self {
             bg_panel: Color32::from_rgb(244, 246, 249),
             bg_card: Color32::from_rgb(255, 255, 255),
+            input_bg: Color32::from_rgb(250, 251, 253),
+            input_border: Color32::from_rgb(90, 98, 114),
             text_primary: Color32::from_rgb(24, 28, 36),
             text_muted: Color32::from_rgb(100, 110, 128),
             accent: Color32::from_rgb(37, 99, 235),
@@ -50,6 +56,10 @@ impl Tokens {
             Visuals::light()
         };
         visuals.panel_fill = self.bg_panel;
+        visuals.extreme_bg_color = self.input_bg;
+        visuals.widgets.inactive.bg_stroke = Stroke::new(1.2, self.input_border);
+        visuals.widgets.hovered.bg_stroke = Stroke::new(1.4, self.text_primary);
+        visuals.widgets.active.bg_stroke = Stroke::new(1.6, self.accent);
         ctx.set_visuals(visuals);
     }
 }

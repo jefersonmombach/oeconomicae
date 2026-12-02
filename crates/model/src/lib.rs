@@ -7,54 +7,160 @@
     clippy::unreachable
 )]
 
+//! Domain types of Oeconomicae: fiscal-year configuration (money accounts, sections, recurring
+//! templates) and operation (entries, transfers, budgets, installments, statements, adjustments).
+//! There is no double entry; see `docs/sheets/gemini.md` §2.
+
+mod config;
+mod ids;
+mod ops;
+mod year;
+
 use std::fmt;
 
-use oeconomicae_money::{CurrencyCode, Money, MoneyError};
-use oeconomicae_time::CivilDate;
+use oeconomicae_money::MoneyError;
+use oeconomicae_time::{CivilDate, TimeError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct AccountId(pub u64);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountKind {
-    Asset,
-    Liability,
-    Income,
-    Expense,
-    Equity,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Account {
-    pub id: AccountId,
-    pub name: String,
-    pub kind: AccountKind,
-    pub currency: CurrencyCode,
-    pub locked: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Split {
-    pub account_id: AccountId,
-    pub amount: Money,
-    pub memo: String,
-}
+pub use config::{
+    AccountKind, Configuration, Direction, MoneyAccount, RecurringTemplate, Section,
+    SectionDisplay, Settlement,
+};
+pub use ids::{
+    AccountId, AdjustmentId, EntryId, HouseholdId, InstallmentPlanId, SectionId, StatementId,
+    TemplateId, TransferId, UserId,
+};
+pub use ops::{
+    Adjustment, Budget, Entry, Flow, Installment, InstallmentPlan, Settled, Statement, Transfer,
+};
+pub use year::{FiscalYearBook, YearState};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ModelError {
-    TooFewSplits,
-    UnbalancedTransaction { net_minor: i128 },
     Money(MoneyError),
+    Time(TimeError),
+    /// A required text (named) is empty.
+    Empty(&'static str),
+    /// An amount (named) that must not be negative is.
+    Negative(&'static str),
+    /// An amount (named) that must be greater than zero is not.
+    NotPositive(&'static str),
+    DuplicateId(String),
+    UnknownAccount(AccountId),
+    UnknownSection(SectionId),
+    NoCheckingAccount,
+    NoSections,
+    InvalidCardDays {
+        closing_day: u8,
+        due_day: u8,
+    },
+    /// A section settled on statement payment must move a card.
+    SettlementNeedsCard(SectionId),
+    /// A section settled on execute or immediately must move a checking account.
+    SettlementNeedsChecking(SectionId),
+    InstallmentsNeedCard(SectionId),
+    InstallmentsNotAllowed(SectionId),
+    FlowNotAllowed(SectionId),
+    StatementOnNonCardSection(SectionId),
+    WrongYearState {
+        state: YearState,
+        action: &'static str,
+    },
+    YearsNotContiguous,
+    DateOutsideYear(CivilDate),
+    SameAccountTransfer(AccountId),
+    ZeroAdjustment,
+    InvalidInstallment {
+        number: u16,
+        count: u16,
+    },
+    InstallmentCount(u16),
+    DueBeforeClosing {
+        closing: CivilDate,
+        due: CivilDate,
+    },
+    AlreadySettled(EntryId),
+    StatementAlreadyPaid(StatementId),
 }
 
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::TooFewSplits => write!(f, "transaction requires at least two splits"),
-            Self::UnbalancedTransaction { net_minor } => {
-                write!(f, "transaction splits do not sum to zero (net={net_minor})")
-            }
             Self::Money(err) => write!(f, "{err}"),
+            Self::Time(err) => write!(f, "{err}"),
+            Self::Empty(what) => write!(f, "{what} is empty"),
+            Self::Negative(what) => write!(f, "{what} cannot be negative"),
+            Self::NotPositive(what) => write!(f, "{what} must be greater than zero"),
+            Self::DuplicateId(id) => write!(f, "duplicate id {id}"),
+            Self::UnknownAccount(id) => write!(f, "unknown account {id}"),
+            Self::UnknownSection(id) => write!(f, "unknown section {id}"),
+            Self::NoCheckingAccount => write!(f, "the configuration needs a checking account"),
+            Self::NoSections => write!(f, "the configuration needs at least one section"),
+            Self::InvalidCardDays {
+                closing_day,
+                due_day,
+            } => write!(
+                f,
+                "card closing day {closing_day} and due day {due_day} must be 1 to 31"
+            ),
+            Self::SettlementNeedsCard(id) => {
+                write!(
+                    f,
+                    "section {id} settles on statement payment but does not use a card"
+                )
+            }
+            Self::SettlementNeedsChecking(id) => {
+                write!(
+                    f,
+                    "section {id} uses a card but does not settle on statement payment"
+                )
+            }
+            Self::InstallmentsNeedCard(id) => {
+                write!(
+                    f,
+                    "section {id} allows installments but does not use a card"
+                )
+            }
+            Self::InstallmentsNotAllowed(id) => {
+                write!(f, "section {id} does not allow installments")
+            }
+            Self::FlowNotAllowed(id) => write!(f, "section {id} does not accept this flow"),
+            Self::StatementOnNonCardSection(id) => {
+                write!(
+                    f,
+                    "section {id} is not a card section and has no statements"
+                )
+            }
+            Self::WrongYearState { state, action } => {
+                write!(f, "cannot {action} while the fiscal year is {state:?}")
+            }
+            Self::YearsNotContiguous => write!(
+                f,
+                "the next fiscal year must start the day after this one ends"
+            ),
+            Self::DateOutsideYear(date) => write!(f, "{date} is outside the fiscal year"),
+            Self::SameAccountTransfer(id) => {
+                write!(
+                    f,
+                    "a transfer needs two different accounts ({id} on both sides)"
+                )
+            }
+            Self::ZeroAdjustment => write!(f, "an adjustment cannot be zero"),
+            Self::InvalidInstallment { number, count } => {
+                write!(f, "invalid installment {number}/{count}")
+            }
+            Self::InstallmentCount(count) => write!(
+                f,
+                "installment count {count} must be 2 to {}",
+                InstallmentPlan::MAX_COUNT
+            ),
+            Self::DueBeforeClosing { closing, due } => {
+                write!(
+                    f,
+                    "statement due date {due} is before its closing {closing}"
+                )
+            }
+            Self::AlreadySettled(id) => write!(f, "entry {id} is already settled"),
+            Self::StatementAlreadyPaid(id) => write!(f, "statement {id} is already paid"),
         }
     }
 }
@@ -67,91 +173,8 @@ impl From<MoneyError> for ModelError {
     }
 }
 
-/// Double-entry transaction whose splits are guaranteed to sum to zero.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Transaction {
-    pub date: CivilDate,
-    pub description: String,
-    pub splits: Vec<Split>,
-}
-
-impl Transaction {
-    pub fn try_new(
-        date: CivilDate,
-        description: impl Into<String>,
-        splits: Vec<Split>,
-    ) -> Result<Self, ModelError> {
-        let Some(first) = splits.first() else {
-            return Err(ModelError::TooFewSplits);
-        };
-        if splits.len() < 2 {
-            return Err(ModelError::TooFewSplits);
-        }
-
-        let mut total = Money::zero(first.amount.currency());
-        for split in &splits {
-            total = total.checked_add(split.amount)?;
-        }
-        if !total.is_zero() {
-            return Err(ModelError::UnbalancedTransaction {
-                net_minor: total.minor(),
-            });
-        }
-
-        Ok(Self {
-            date,
-            description: description.into(),
-            splits,
-        })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_balanced_transaction_and_rejects_unbalanced() {
-        let brl = CurrencyCode::new("BRL", 2).unwrap();
-        let date = CivilDate::new(2026, 11, 17).unwrap();
-
-        let balanced = Transaction::try_new(
-            date,
-            "Supermercado",
-            vec![
-                Split {
-                    account_id: AccountId(1),
-                    amount: Money::new(-12_550, brl),
-                    memo: String::new(),
-                },
-                Split {
-                    account_id: AccountId(2),
-                    amount: Money::new(12_550, brl),
-                    memo: String::new(),
-                },
-            ],
-        );
-        assert!(balanced.is_ok());
-
-        let unbalanced = Transaction::try_new(
-            date,
-            "Erro",
-            vec![
-                Split {
-                    account_id: AccountId(1),
-                    amount: Money::new(-12_550, brl),
-                    memo: String::new(),
-                },
-                Split {
-                    account_id: AccountId(2),
-                    amount: Money::new(12_500, brl),
-                    memo: String::new(),
-                },
-            ],
-        );
-        assert_eq!(
-            unbalanced,
-            Err(ModelError::UnbalancedTransaction { net_minor: -50 })
-        );
+impl From<TimeError> for ModelError {
+    fn from(value: TimeError) -> Self {
+        Self::Time(value)
     }
 }

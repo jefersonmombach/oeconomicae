@@ -7,12 +7,39 @@
     clippy::unreachable
 )]
 
+//! Dates, cycles and fiscal years. Calendar arithmetic is delegated to `chrono`; this crate never
+//! reads the system clock (the `clock` feature of `chrono` is off).
+
 use std::fmt;
+
+use chrono::{Datelike, Days, NaiveDate};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeError {
     InvalidMonth(u8),
-    InvalidDay { year: i32, month: u8, day: u8 },
+    InvalidDay {
+        year: i32,
+        month: u8,
+        day: u8,
+    },
+    /// Date arithmetic went past the range `chrono` can represent.
+    OutOfRange,
+    /// A cycle whose end is before its start.
+    InvalidCycle {
+        start: CivilDate,
+        end: CivilDate,
+    },
+    EmptyFiscalYear,
+    /// Days between two consecutive cycles belong to no cycle.
+    CycleGap {
+        after: CivilDate,
+        next_start: CivilDate,
+    },
+    /// Two consecutive cycles share days (or are out of order).
+    CyclesOverlap {
+        previous_end: CivilDate,
+        next_start: CivilDate,
+    },
 }
 
 impl fmt::Display for TimeError {
@@ -22,13 +49,29 @@ impl fmt::Display for TimeError {
             Self::InvalidDay { year, month, day } => {
                 write!(f, "invalid civil date: {year:04}-{month:02}-{day:02}")
             }
+            Self::OutOfRange => write!(f, "date out of range"),
+            Self::InvalidCycle { start, end } => {
+                write!(f, "cycle ends ({end}) before it starts ({start})")
+            }
+            Self::EmptyFiscalYear => write!(f, "a fiscal year needs at least one cycle"),
+            Self::CycleGap { after, next_start } => write!(
+                f,
+                "days between {after} and {next_start} belong to no cycle"
+            ),
+            Self::CyclesOverlap {
+                previous_end,
+                next_start,
+            } => write!(
+                f,
+                "cycles overlap: one ends {previous_end}, the next starts {next_start}"
+            ),
         }
     }
 }
 
 impl std::error::Error for TimeError {}
 
-/// Partition key for copy-on-write ledger storage (`YYYY-MM`).
+/// A calendar month (`YYYY-MM`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct YearMonth {
     year: i32,
@@ -60,64 +103,180 @@ impl fmt::Display for YearMonth {
 
 /// Timezone-free calendar date (`YYYY-MM-DD`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CivilDate {
-    year: i32,
-    month: u8,
-    day: u8,
-}
+pub struct CivilDate(NaiveDate);
 
 impl CivilDate {
     pub fn new(year: i32, month: u8, day: u8) -> Result<Self, TimeError> {
-        let ym = YearMonth::new(year, month)?;
-        let max_day = days_in_month(ym.year(), ym.month());
-        if day == 0 || day > max_day {
-            return Err(TimeError::InvalidDay { year, month, day });
+        if !(1..=12).contains(&month) {
+            return Err(TimeError::InvalidMonth(month));
         }
-        Ok(Self { year, month, day })
+        NaiveDate::from_ymd_opt(year, u32::from(month), u32::from(day))
+            .map(Self)
+            .ok_or(TimeError::InvalidDay { year, month, day })
     }
 
-    pub const fn year_month(self) -> YearMonth {
+    pub fn year_month(self) -> YearMonth {
         YearMonth {
-            year: self.year,
-            month: self.month,
+            year: self.year(),
+            month: self.month(),
         }
     }
 
-    pub const fn year(self) -> i32 {
-        self.year
+    pub fn year(self) -> i32 {
+        self.0.year()
     }
 
-    pub const fn month(self) -> u8 {
-        self.month
+    pub fn month(self) -> u8 {
+        // chrono months are 1..=12, so the cast cannot truncate.
+        self.0.month() as u8
     }
 
-    pub const fn day(self) -> u8 {
-        self.day
+    pub fn day(self) -> u8 {
+        // chrono days are 1..=31, so the cast cannot truncate.
+        self.0.day() as u8
+    }
+
+    /// The date `days` days later.
+    pub fn checked_add_days(self, days: u32) -> Result<Self, TimeError> {
+        self.0
+            .checked_add_days(Days::new(u64::from(days)))
+            .map(Self)
+            .ok_or(TimeError::OutOfRange)
+    }
+
+    /// The next day.
+    pub fn succ(self) -> Result<Self, TimeError> {
+        self.0.succ_opt().map(Self).ok_or(TimeError::OutOfRange)
+    }
+
+    /// Signed number of days from `self` to `other` (positive when `other` is later).
+    pub fn days_until(self, other: Self) -> i64 {
+        other.0.signed_duration_since(self.0).num_days()
     }
 }
 
 impl fmt::Display for CivilDate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:04}-{:02}-{:02}", self.year, self.month, self.day)
+        write!(f, "{}", self.0.format("%Y-%m-%d"))
     }
 }
 
-const fn is_leap_year(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+/// A period with free start and end dates, both inclusive (e.g. 24-Dez to 27-Jan).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Cycle {
+    start: CivilDate,
+    end: CivilDate,
 }
 
-const fn days_in_month(year: i32, month: u8) -> u8 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if is_leap_year(year) {
-                29
-            } else {
-                28
+impl Cycle {
+    pub fn new(start: CivilDate, end: CivilDate) -> Result<Self, TimeError> {
+        if end < start {
+            return Err(TimeError::InvalidCycle { start, end });
+        }
+        Ok(Self { start, end })
+    }
+
+    pub const fn start(self) -> CivilDate {
+        self.start
+    }
+
+    pub const fn end(self) -> CivilDate {
+        self.end
+    }
+
+    pub fn contains(self, date: CivilDate) -> bool {
+        self.start <= date && date <= self.end
+    }
+
+    /// Number of days in the cycle, counting both ends.
+    pub fn days(self) -> i64 {
+        self.start.days_until(self.end).saturating_add(1)
+    }
+}
+
+impl fmt::Display for Cycle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}..{}", self.start, self.end)
+    }
+}
+
+/// A fiscal year: an ordered set of contiguous, non-overlapping cycles. Its label is the year it
+/// is named after (the 2027 fiscal year may start on 24-Dez-2026).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FiscalYear {
+    label: i32,
+    cycles: Vec<Cycle>,
+}
+
+impl FiscalYear {
+    /// Accepts cycles in date order where each starts the day after the previous one ends.
+    pub fn new(label: i32, cycles: Vec<Cycle>) -> Result<Self, TimeError> {
+        if cycles.is_empty() {
+            return Err(TimeError::EmptyFiscalYear);
+        }
+        for pair in cycles.windows(2) {
+            let [previous, next] = pair else {
+                continue;
+            };
+            let expected = previous.end.succ()?;
+            if next.start > expected {
+                return Err(TimeError::CycleGap {
+                    after: previous.end,
+                    next_start: next.start,
+                });
+            }
+            if next.start < expected {
+                return Err(TimeError::CyclesOverlap {
+                    previous_end: previous.end,
+                    next_start: next.start,
+                });
             }
         }
-        _ => 0,
+        Ok(Self { label, cycles })
+    }
+
+    pub const fn label(&self) -> i32 {
+        self.label
+    }
+
+    pub fn cycles(&self) -> &[Cycle] {
+        &self.cycles
+    }
+
+    /// First day of the first cycle.
+    pub fn start(&self) -> Option<CivilDate> {
+        self.cycles.first().map(|c| c.start)
+    }
+
+    /// Last day of the last cycle.
+    pub fn end(&self) -> Option<CivilDate> {
+        self.cycles.last().map(|c| c.end)
+    }
+
+    pub fn contains(&self, date: CivilDate) -> bool {
+        self.cycle_index_of(date).is_some()
+    }
+
+    /// Index of the cycle that holds `date`, if the date is inside the fiscal year.
+    pub fn cycle_index_of(&self, date: CivilDate) -> Option<usize> {
+        self.cycles
+            .binary_search_by(|cycle| {
+                if date < cycle.start {
+                    std::cmp::Ordering::Greater
+                } else if date > cycle.end {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
+            .ok()
+    }
+
+    /// The cycle that holds `date`.
+    pub fn cycle_of(&self, date: CivilDate) -> Option<Cycle> {
+        self.cycle_index_of(date)
+            .and_then(|i| self.cycles.get(i))
+            .copied()
     }
 }
 
@@ -125,9 +284,17 @@ const fn days_in_month(year: i32, month: u8) -> u8 {
 mod tests {
     use super::*;
 
+    fn d(y: i32, m: u8, day: u8) -> CivilDate {
+        CivilDate::new(y, m, day).unwrap()
+    }
+
+    fn c(start: CivilDate, end: CivilDate) -> Cycle {
+        Cycle::new(start, end).unwrap()
+    }
+
     #[test]
-    fn validates_leap_years_and_partition_keys() {
-        let leap = CivilDate::new(2024, 2, 29).unwrap();
+    fn validates_dates_through_chrono() {
+        let leap = d(2024, 2, 29);
         assert_eq!(leap.year_month(), YearMonth::new(2024, 2).unwrap());
         assert_eq!(
             CivilDate::new(2026, 2, 29),
@@ -137,6 +304,86 @@ mod tests {
                 day: 29
             })
         );
+        assert_eq!(
+            CivilDate::new(2026, 13, 1),
+            Err(TimeError::InvalidMonth(13))
+        );
+        assert_eq!(CivilDate::new(2026, 0, 1), Err(TimeError::InvalidMonth(0)));
         assert_eq!(YearMonth::new(2026, 13), Err(TimeError::InvalidMonth(13)));
+        assert_eq!(d(2026, 12, 31).succ(), Ok(d(2027, 1, 1)));
+        assert_eq!(d(2024, 2, 28).checked_add_days(1), Ok(d(2024, 2, 29)));
+        assert_eq!(d(2026, 12, 24).days_until(d(2027, 1, 27)), 34);
+        assert_eq!(d(2026, 12, 24).to_string(), "2026-12-24");
+    }
+
+    #[test]
+    fn date_arithmetic_at_the_edge_of_the_range_returns_an_error() {
+        let last = CivilDate(NaiveDate::MAX);
+        assert_eq!(last.succ(), Err(TimeError::OutOfRange));
+        assert_eq!(last.checked_add_days(u32::MAX), Err(TimeError::OutOfRange));
+        assert!(CivilDate::new(i32::MAX, 1, 1).is_err());
+    }
+
+    #[test]
+    fn a_cycle_cannot_end_before_it_starts() {
+        assert!(Cycle::new(d(2027, 1, 27), d(2026, 12, 24)).is_err());
+        let one_day = c(d(2027, 1, 1), d(2027, 1, 1));
+        assert_eq!(one_day.days(), 1);
+        assert!(one_day.contains(d(2027, 1, 1)));
+    }
+
+    #[test]
+    fn fiscal_year_cycles_must_be_contiguous() {
+        let first = c(d(2026, 12, 24), d(2027, 1, 27));
+        let second = c(d(2027, 1, 28), d(2027, 2, 24));
+        let year = FiscalYear::new(2027, vec![first, second]).unwrap();
+        assert_eq!(year.start(), Some(d(2026, 12, 24)));
+        assert_eq!(year.end(), Some(d(2027, 2, 24)));
+
+        // 28-Jul missing, as in the 2027 spreadsheet.
+        let gap = FiscalYear::new(
+            2027,
+            vec![
+                c(d(2027, 6, 26), d(2027, 7, 27)),
+                c(d(2027, 7, 29), d(2027, 8, 28)),
+            ],
+        );
+        assert!(matches!(gap, Err(TimeError::CycleGap { .. })));
+
+        // 27-28 Aug in two cycles, as in the 2027 spreadsheet.
+        let overlap = FiscalYear::new(
+            2027,
+            vec![
+                c(d(2027, 7, 29), d(2027, 8, 28)),
+                c(d(2027, 8, 27), d(2027, 9, 25)),
+            ],
+        );
+        assert!(matches!(overlap, Err(TimeError::CyclesOverlap { .. })));
+
+        let out_of_order = FiscalYear::new(2027, vec![second, first]);
+        assert!(matches!(out_of_order, Err(TimeError::CyclesOverlap { .. })));
+        assert_eq!(
+            FiscalYear::new(2027, vec![]),
+            Err(TimeError::EmptyFiscalYear)
+        );
+    }
+
+    #[test]
+    fn every_date_of_the_fiscal_year_maps_to_exactly_one_cycle() {
+        let cycles = vec![
+            c(d(2026, 12, 24), d(2027, 1, 27)),
+            c(d(2027, 1, 28), d(2027, 2, 24)),
+            c(d(2027, 2, 25), d(2027, 3, 26)),
+        ];
+        let year = FiscalYear::new(2027, cycles.clone()).unwrap();
+        let mut day = d(2026, 12, 24);
+        while day <= d(2027, 3, 26) {
+            let index = year.cycle_index_of(day).unwrap();
+            assert!(cycles[index].contains(day));
+            assert_eq!(cycles.iter().filter(|c| c.contains(day)).count(), 1);
+            day = day.succ().unwrap();
+        }
+        assert_eq!(year.cycle_of(d(2026, 12, 23)), None);
+        assert_eq!(year.cycle_of(d(2027, 3, 27)), None);
     }
 }

@@ -18,6 +18,8 @@ pub enum MoneyError {
         actual: CurrencyCode,
     },
     Overflow,
+    /// `Money::split` was asked for zero parts or more than [`Money::MAX_SPLIT_PARTS`].
+    InvalidSplit(u32),
 }
 
 impl fmt::Display for MoneyError {
@@ -28,6 +30,7 @@ impl fmt::Display for MoneyError {
                 write!(f, "currency mismatch: expected {expected}, got {actual}")
             }
             Self::Overflow => write!(f, "monetary arithmetic overflow"),
+            Self::InvalidSplit(parts) => write!(f, "cannot split an amount into {parts} parts"),
         }
     }
 }
@@ -134,6 +137,29 @@ impl Money {
         })
     }
 
+    /// Upper bound for [`Money::split`], so a hostile part count cannot allocate without limit.
+    pub const MAX_SPLIT_PARTS: u32 = 1_000;
+
+    /// Splits the amount into `parts` amounts that sum exactly to it. Every part gets the truncated
+    /// quotient; the remainder (same sign as the amount) goes to the first part.
+    pub fn split(self, parts: u32) -> Result<Vec<Self>, MoneyError> {
+        if parts == 0 || parts > Self::MAX_SPLIT_PARTS {
+            return Err(MoneyError::InvalidSplit(parts));
+        }
+        let divisor = i128::from(parts);
+        let quotient = self.minor / divisor;
+        let remainder = self.minor % divisor;
+        let first = quotient
+            .checked_add(remainder)
+            .ok_or(MoneyError::Overflow)?;
+        let mut out = Vec::with_capacity(usize::try_from(parts).unwrap_or(0));
+        out.push(Self::new(first, self.currency));
+        for _ in 1..parts {
+            out.push(Self::new(quotient, self.currency));
+        }
+        Ok(out)
+    }
+
     pub fn checked_neg(self) -> Result<Self, MoneyError> {
         let minor = self.minor.checked_neg().ok_or(MoneyError::Overflow)?;
         Ok(Self {
@@ -178,6 +204,34 @@ mod tests {
         assert_eq!(
             Money::new(i128::MIN, brl).checked_neg(),
             Err(MoneyError::Overflow)
+        );
+    }
+
+    #[test]
+    fn split_keeps_the_total_with_the_remainder_on_the_first_part() {
+        let brl = CurrencyCode::new("BRL", 2).unwrap();
+        for (total, parts) in [
+            (70_000, 10),
+            (70_001, 10),
+            (-70_001, 10),
+            (1, 3),
+            (0, 4),
+            (99, 1),
+        ] {
+            let split = Money::new(total, brl).split(parts).unwrap();
+            assert_eq!(split.len(), parts as usize);
+            assert_eq!(split.iter().map(|m| m.minor()).sum::<i128>(), total);
+            let rest = split.get(1).map_or(split[0].minor(), |m| m.minor());
+            assert!(split.iter().skip(1).all(|m| m.minor() == rest));
+            assert!((split[0].minor() - rest).abs() < i128::from(parts));
+        }
+        assert_eq!(
+            Money::new(1, brl).split(0),
+            Err(MoneyError::InvalidSplit(0))
+        );
+        assert_eq!(
+            Money::new(1, brl).split(Money::MAX_SPLIT_PARTS + 1),
+            Err(MoneyError::InvalidSplit(Money::MAX_SPLIT_PARTS + 1))
         );
     }
 

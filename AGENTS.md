@@ -98,9 +98,11 @@ and data. The product name is **Oeconomicae**; crates, binaries and file names a
 What exists today (everything else in `docs/architecture.md` is planned):
 
 ```text
-crates/money     L0  Money (i128 minor units), CurrencyCode, checked arithmetic
-crates/time      L0  CivilDate, YearMonth
-crates/model     L1  Account, AccountKind, Split, Transaction (double entry; to be replaced, gaps G2)
+crates/money     L0  Money (i128 minor units), CurrencyCode, checked arithmetic, split
+crates/time      L0  CivilDate (on chrono), YearMonth, Cycle, FiscalYear (contiguous cycles)
+crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
+                     (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
+                     Statement, Adjustment, typed UUID ids
 crates/storage   L4  SupabaseConfig (.properties), SupabaseAuthClient (password sign-in, native only)
 crates/engine    L5  Session: demo accounts, overview; command registry (`commands.rs`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState

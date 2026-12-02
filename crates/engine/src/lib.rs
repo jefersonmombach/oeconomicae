@@ -12,8 +12,8 @@ pub mod commands;
 
 use std::fmt;
 
-use oeconomicae_model::{Account, AccountId, AccountKind};
-use oeconomicae_money::CurrencyCode;
+use oeconomicae_model::{AccountId, AccountKind, MoneyAccount};
+use oeconomicae_money::{CurrencyCode, Money};
 pub use oeconomicae_storage::{SupabaseAuthClient, SupabaseConfig, SupabaseSession};
 /// Command params and results are JSON values.
 pub use serde_json::Value;
@@ -64,7 +64,7 @@ pub struct OverviewSummary {
 /// Core session facade separating financial state from the UI shell.
 #[derive(Debug, Clone)]
 pub struct Session {
-    accounts: Vec<Account>,
+    accounts: Vec<MoneyAccount>,
     active_period: YearMonth,
     supabase_config: Option<SupabaseConfig>,
     supabase_session: Option<SupabaseSession>,
@@ -86,19 +86,20 @@ impl Session {
         let active_period = YearMonth::new(2026, 11).unwrap_or_else(|_| fallback_period());
 
         let accounts = vec![
-            Account {
-                id: AccountId(1),
+            MoneyAccount {
+                id: AccountId::from_u128(1),
                 name: "Conta Corrente".to_string(),
-                kind: AccountKind::Asset,
-                currency: brl,
-                locked: false,
+                kind: AccountKind::Checking,
+                opening_balance: Money::zero(brl),
             },
-            Account {
-                id: AccountId(2),
+            MoneyAccount {
+                id: AccountId::from_u128(2),
                 name: "Cartão de Crédito".to_string(),
-                kind: AccountKind::Liability,
-                currency: brl,
-                locked: false,
+                kind: AccountKind::Card {
+                    closing_day: 20,
+                    due_day: 28,
+                },
+                opening_balance: Money::zero(brl),
             },
         ];
 
@@ -126,7 +127,7 @@ impl Session {
         self.supabase_session = None;
     }
 
-    pub fn accounts(&self) -> &[Account] {
+    pub fn accounts(&self) -> &[MoneyAccount] {
         &self.accounts
     }
 

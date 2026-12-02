@@ -16,17 +16,21 @@ runs on a background thread; it moves with G9. Was: a `CommandSpec` registry (id
 `docs/contributing.md` › Adding a command, the UI dispatching through it, and a test that every
 command returns `Err`, not a panic, for empty and wrong-type params.
 
-### G2. Domain model
-`model` holds double-entry types (`Account`, `AccountKind`, `Split`, `Transaction`), which the
+### G2. Domain model — done 2026-12-02
+`crates/model`: typed ids, configuration and its validation, `FiscalYearBook` (states, frozen
+configuration, copy to next year, entry/transfer checks) and the operation types, tested in
+`crates/model/tests/it/` with a synthetic household configured like the spreadsheet. Balance
+computation moved to G20. Was: `model` held double-entry types (`Account`, `AccountKind`, `Split`, `Transaction`), which the
 design no longer uses. Done: they are replaced by the types in `docs/architecture.md` › Domain
 model (household, fiscal year, cycle, money account, section with its attributes, recurring
 template, entry, transfer, budget, installment plan, statement, adjustment) with their rules
 tested: cycles contiguous, section attribute combinations valid, configuration frozen while the
-year operates, balances computed only from settled movements, transfers with source different from
+year operates, transfers with source different from
 destination, installments summing to the total with leftover centavos on the first.
 
-### G3. Calendar math is hand-written
-`crates/time/src/lib.rs` implements leap years and month lengths itself. Done:
+### G3. Calendar math is hand-written — done 2026-12-02
+`CivilDate` wraps `chrono::NaiveDate` (without the `clock` feature); `Cycle` and `FiscalYear` added,
+with gaps and overlaps rejected. Was: `crates/time/src/lib.rs` implemented leap years and month lengths itself. Done:
 `oeconomicae-time` wraps `chrono` and adds `Cycle` and `FiscalYear`, checked with
 `cargo xtask wasm`.
 
@@ -44,6 +48,14 @@ No `.github/workflows/`. Done: a workflow running `cargo xtask ci` and `cargo xt
 `xtask wasm` also checks `apps/oeconomicae`, which calls `eframe::run_native` (native only). The
 library crates pass (checked 2026-12-02). Done: native-only apps are excluded and the command
 passes.
+
+### G20. Balances and the cycle view's numbers
+Done: an `analytics` crate (registered in `xtask/src/layers.rs`) that computes, from a
+`FiscalYearBook` and its records, each money account's balance (opening + settled entries +
+transfers + adjustments, never typed), budget reserves `max(0, budget − spent)`, the open
+statement's budget, and the cycle view's totals; tested so that the synthetic household reproduces
+the spreadsheet's totals by hand, unsettled entries never change a balance and a transfer keeps the
+sum across accounts.
 
 ## P1: Supabase
 
@@ -105,6 +117,7 @@ to a PNG in both themes.
 
 ## Revision history
 
+- 2026-12-02: G2 and G3 done; balances moved from G2 to the new G20.
 - 2026-12-02: G1 done.
 - 2026-12-02: no double entry: G2 replaces the double-entry model; G12 (accounting views) dropped;
   G19 (fiscal-year configuration) added at the top of P2.

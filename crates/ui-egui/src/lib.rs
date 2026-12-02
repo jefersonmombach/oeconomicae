@@ -317,7 +317,7 @@ impl eframe::App for OeconomicaeApp {
                     for account in self.session.accounts() {
                         ui.horizontal(|ui| {
                             ui.label(&account.name);
-                            ui.colored_label(tokens.text_muted, account.currency.as_str());
+                            ui.colored_label(tokens.text_muted, account.currency().as_str());
                         });
                     }
                 }

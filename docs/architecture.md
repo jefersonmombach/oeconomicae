@@ -11,17 +11,17 @@ says how the code meets them.
 
 | Crate | Layer | What it does |
 |---|---|---|
-| `oeconomicae-money` | L0 | `CurrencyCode` (3 ASCII letters + decimal scale), `Money` (`i128` minor units), `checked_add` / `checked_sub` / `checked_neg` with currency-mismatch and overflow errors |
-| `oeconomicae-time` | L0 | `CivilDate`, `YearMonth`, validation. Calendar math is hand-written (gaps G3) |
-| `oeconomicae-model` | L1 | `Account`, `AccountKind` (asset, liability, income, expense, equity), `Split`, `Transaction::try_new` (rejects unbalanced or mixed-currency splits) |
+| `oeconomicae-money` | L0 | `CurrencyCode` (3 ASCII letters + decimal scale), `Money` (`i128` minor units), `checked_add` / `checked_sub` / `checked_neg` with currency-mismatch and overflow errors; `split` into parts that keep the total (remainder on the first) |
+| `oeconomicae-time` | L0 | `CivilDate` on `chrono` (no clock), `YearMonth`, `Cycle` (inclusive dates), `FiscalYear` (contiguous cycles; gaps and overlaps rejected; date → cycle lookup) |
+| `oeconomicae-model` | L1 | Typed UUID ids; `Configuration` (`MoneyAccount`, `Section` with its attributes, `RecurringTemplate`) and its validation; `FiscalYearBook` (configuring → operating → closed, frozen configuration, copy to next year, entry and transfer checks); `Entry`, `Transfer`, `Budget`, `InstallmentPlan` (parcels), `Statement`, `Adjustment` |
 | `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `SupabaseAuthClient::sign_in_with_password` over `ureq` on native targets, an "unsupported" error on `wasm32` |
 | `oeconomicae-engine` | L5 | `Session` with two hardcoded demo accounts, an overview summary, Supabase session state, and the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`); one command, `auth.signOut` |
 | `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
 | `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties` |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
 
-The model in `oeconomicae-model` is double entry (`Split`, `Transaction`); the target design drops
-it (gaps G2). No database schema, no web or Android app.
+Balances, the cycle view and reports are not computed yet (gaps G20). No database schema, no web
+or Android app.
 
 ## Target design
 
@@ -141,10 +141,10 @@ code for them; a new one is registered in `layers.rs` first.
 
 ```text
 L0  money                built: centavos arithmetic
-    time                 built: dates; planned: cycles, fiscal years (on chrono)
-L1  model                built (double entry, to be replaced); planned: household, configuration
-                         (money accounts, sections, templates) and operation types (entries,
-                         transfers, budgets, installments, statements, adjustments)
+    time                 built: dates, cycles, fiscal years (on chrono)
+L1  model                built: configuration (money accounts, sections, templates), fiscal-year
+                         state, operation types (entries, transfers, budgets, installments,
+                         statements, adjustments)
 L2  planning             planned: recurring instances, installment schedules, budget reserves,
                          open-statement budget
     analytics            planned: balances, cycle view, section reports

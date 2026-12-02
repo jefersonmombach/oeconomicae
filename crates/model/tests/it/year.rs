@@ -1,0 +1,152 @@
+use oeconomicae_model::*;
+use oeconomicae_money::{CurrencyCode, Money};
+
+use crate::fixture::*;
+
+fn config_error(change: impl FnOnce(&mut Configuration)) -> ModelError {
+    let mut config = spreadsheet_config();
+    change(&mut config);
+    config.validate().unwrap_err()
+}
+
+#[test]
+fn the_spreadsheet_configuration_is_valid() {
+    assert_eq!(spreadsheet_config().validate(), Ok(()));
+}
+
+#[test]
+fn section_attribute_combinations_are_validated() {
+    fn section(config: &mut Configuration, id: SectionId) -> &mut Section {
+        config.sections.iter_mut().find(|s| s.id == id).unwrap()
+    }
+    assert_eq!(
+        config_error(|c| section(c, DEBIT).settlement = Settlement::OnStatementPayment),
+        ModelError::SettlementNeedsCard(DEBIT)
+    );
+    assert_eq!(
+        config_error(|c| section(c, CREDIT).settlement = Settlement::Immediate),
+        ModelError::SettlementNeedsChecking(CREDIT)
+    );
+    assert_eq!(
+        config_error(|c| section(c, DEBIT).installments_allowed = true),
+        ModelError::InstallmentsNeedCard(DEBIT)
+    );
+    assert_eq!(
+        config_error(|c| section(c, DEBIT).means = AccountId::from_u128(99)),
+        ModelError::UnknownAccount(AccountId::from_u128(99))
+    );
+    assert_eq!(
+        config_error(|c| section(c, FUEL).budget = Some(reais(-1))),
+        ModelError::Negative("budget")
+    );
+    assert!(matches!(
+        config_error(
+            |c| section(c, FUEL).budget = Some(Money::new(1, CurrencyCode::new("USD", 2).unwrap()))
+        ),
+        ModelError::Money(_)
+    ));
+    assert!(matches!(
+        config_error(|c| section(c, FUEL).id = DEBIT),
+        ModelError::DuplicateId(_)
+    ));
+    assert_eq!(
+        config_error(|c| section(c, PRINCIPAL).name = "  ".to_string()),
+        ModelError::Empty("section name")
+    );
+}
+
+#[test]
+fn accounts_and_templates_are_validated() {
+    assert_eq!(
+        config_error(|c| c.accounts.retain(MoneyAccount::is_card)),
+        ModelError::NoCheckingAccount
+    );
+    assert_eq!(config_error(|c| c.sections.clear()), ModelError::NoSections);
+    assert_eq!(
+        config_error(|c| c.accounts[1].kind = AccountKind::Card {
+            closing_day: 0,
+            due_day: 32
+        }),
+        ModelError::InvalidCardDays {
+            closing_day: 0,
+            due_day: 32
+        }
+    );
+}
+
+#[test]
+fn a_template_needs_a_flow_its_section_accepts() {
+    assert_eq!(
+        config_error(|c| {
+            c.templates[0].section = DEBIT;
+            c.templates[0].flow = Flow::In;
+        }),
+        ModelError::FlowNotAllowed(DEBIT)
+    );
+    assert_eq!(
+        config_error(|c| c.templates[0].section = SectionId::from_u128(99)),
+        ModelError::UnknownSection(SectionId::from_u128(99))
+    );
+}
+
+#[test]
+fn configuration_is_frozen_once_the_year_operates() {
+    let mut year = FiscalYearBook::configuring(
+        HouseholdId::from_u128(1),
+        calendar_2027(),
+        spreadsheet_config(),
+    );
+    year.config_mut().unwrap().sections[1].budget = Some(reais(90_000));
+    year.start().unwrap();
+    assert_eq!(year.state(), YearState::Operating);
+    assert!(matches!(
+        year.config_mut(),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    assert!(matches!(
+        year.set_calendar(calendar_2028()),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    assert!(matches!(
+        year.start(),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    year.close().unwrap();
+    assert_eq!(year.state(), YearState::Closed);
+}
+
+#[test]
+fn an_incomplete_configuration_cannot_start() {
+    let mut config = spreadsheet_config();
+    config.sections.clear();
+    let mut year = FiscalYearBook::configuring(HouseholdId::from_u128(1), calendar_2027(), config);
+    assert_eq!(year.start(), Err(ModelError::NoSections));
+    assert_eq!(year.state(), YearState::Configuring);
+}
+
+#[test]
+fn the_next_year_copies_the_configuration_without_touching_this_one() {
+    let year = operating_year();
+    let mut next = year.copy_for_next(calendar_2028()).unwrap();
+    assert_eq!(next.state(), YearState::Configuring);
+    assert_eq!(next.config(), year.config());
+
+    next.config_mut().unwrap().sections[1].budget = Some(reais(1));
+    assert_ne!(next.config(), year.config());
+    assert_eq!(year.config(), &spreadsheet_config());
+
+    // Starting on 24-Dez again, as the spreadsheet does, would overlap the year before.
+    let overlapping = oeconomicae_time::FiscalYear::new(
+        2028,
+        vec![oeconomicae_time::Cycle::new(d(2027, 3, 20), d(2027, 4, 28)).unwrap()],
+    )
+    .unwrap();
+    assert_eq!(
+        year.copy_for_next(overlapping),
+        Err(ModelError::YearsNotContiguous)
+    );
+    assert_eq!(
+        year.copy_for_next(calendar_2027()),
+        Err(ModelError::YearsNotContiguous)
+    );
+}

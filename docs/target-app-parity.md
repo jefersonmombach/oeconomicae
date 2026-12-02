@@ -12,7 +12,9 @@ from `gemini.md`, `gemini.md` wins.
 
 - **Structure only, never values.** Tab names, what rows and columns mean, what formulas compute.
   No amounts, balances, account numbers, or names of people, employers or merchants.
-- Parity tests use a **synthetic fixture** with the same structure and made-up numbers.
+- Parity means the app does what the spreadsheet does. The spreadsheet is **not imported**: the app
+  starts from zero.
+- Parity tests use a **synthetic household** with the same structure and made-up numbers.
 
 ## Workbook
 
@@ -38,8 +40,8 @@ from `gemini.md`, `gemini.md` wins.
 | 7 | Saldo do Mês | Prev., Realiz. | `Saldo Transferido + Entradas − Saídas` | cycle balance, planned and actual | missing |
 | 8 | Poupança, Saldo à Transferir | Prev., Realiz. | sweeps a positive balance to "Poupança" | **dropped** (gemini.md §5): the whole balance carries over | n/a |
 | 9 | Gastos Dia-a-Dia - Débito | Histórico, Previsto | Orçamento; Total = sum; Saldo = Orçamento − Total (may go negative) | debit envelope; entries post immediately | missing |
-| 10 | Gastos Dia-a-Dia - Crédito | Histórico, Previsto, Realizado | Orçamento; Total Prev./Realiz.; Saldo = Orçamento − Total Prev. | credit envelope; purchases post at purchase date against the card | missing |
-| 11 | Gastos Cartão - Despesas Parceladas | Histórico, Previsto, Realizado | no budget; installments as text (`6/10`, `x/10`), some values computed inline (`=price/2`); subscriptions too | installment plans and card subscriptions; one expense per installment | missing |
+| 10 | Gastos Dia-a-Dia - Crédito | Histórico, Previsto, Realizado | Orçamento; Total Prev./Realiz.; Saldo = Orçamento − Total Prev. | credit envelope of the open statement (purchases in cycle N count against cycle N+1); purchases post when the statement is paid | missing |
+| 11 | Gastos Cartão - Despesas Parceladas | Histórico, Previsto, Realizado | no budget; installments as text (`6/10`, `x/10`), some values computed inline (`=price/2`); subscriptions too | installment plans and card subscriptions; parcels and subscriptions post when their statement is paid | missing |
 | 12 | Gastos Combustível | Histórico, Realizado | Orçamento; Total; Saldo | fuel envelope; entries post immediately | missing |
 
 ## Known spreadsheet defects (not carried over)
@@ -71,5 +73,7 @@ from `gemini.md`, `gemini.md` wins.
 
 ## Revision history
 
+- 2026-12-02: all card items post on statement payment.
+- 2026-12-02: no import; parcels post on statement payment.
 - 2026-12-02: inventory from `Financas_2027_Bradesco` and `docs/sheets/`; defects table added.
 - 2026-12-02: template created.

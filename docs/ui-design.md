@@ -45,8 +45,8 @@ and the account list draw anything. The target set, from `docs/sheets/gemini.md`
 | Login | e-mail/password sign-in; clear error when offline | gemini.md §1 |
 | **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; card and envelope totals; envelope reserves; totals and cycle balance | §3.2, `docs/target-app-parity.md` |
 | Envelope | Débito, Crédito or Combustível: budget, entries, total, balance (may be negative) | §3.2.2 |
-| Cartão | statements; purchases and parcels per statement; check against the statement; move to next statement; pay | §3.2.3, §3.3 |
-| Lançar | quick entry: amount, description, envelope or card, date (defaults to today) | original.txt (entry in the field) |
+| Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (posts everything on it to the ledger) | §3.2.3, §3.3 |
+| Lançar | quick entry: amount, description, envelope or card, date (defaults to today). A card purchase goes to the open statement's Crédito envelope and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
 | Contábil | chart of accounts, ledger, trial balance, DRE, account statement | §2, §3.2 |
 | Configurações | fiscal year and cycles, chart of accounts, accounts and cards, recurring templates, household members, theme | §2, §3.1 |
 
@@ -80,6 +80,7 @@ Check both themes and both layouts with synthetic data. There is no offscreen sn
 
 ## Revision history
 
+- 2026-12-02: quick entry uses the open statement's Crédito envelope.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: cycle view as the main screen, card and quick
   entry screens, phone layout; desktop considerations removed.
 - 2026-12-02: rewritten to list the tokens and screens that exist.

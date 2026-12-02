@@ -61,11 +61,13 @@ used natively, in the browser and on Android, for auth, PostgREST and RPC.
 
 ### G10. Cycle view
 Only login, overview text and an account list render. Done: the spreadsheet screen in
-`docs/architecture.md` › Cycle view, with "Executado" posting through the engine.
+`docs/architecture.md` › Cycle view, with "Executado" posting through the engine, and the Crédito
+envelope of the open statement shown while spending.
 
 ### G11. Cards and statements
 Done: statements per card, moving an item to the next statement, manual checking against the
-statement, paying it, and automatic installment parcels.
+statement, paying it (which posts everything on it to the ledger), and automatic
+installment parcels.
 
 ### G12. Accounting views
 Done: chart of accounts, ledger, trial balance, DRE and account statement.
@@ -87,11 +89,12 @@ to a PNG in both themes.
 
 ## Later
 
-- G17. Import the 2027 spreadsheet (optional; open decision 2 in `docs/architecture.md`).
+- G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
 - G18. Card statement PDF import with suggested matches, always approved by the user.
 
 ## Revision history
 
+- 2026-12-02: G17 (spreadsheet import) dropped; G11 notes that parcels post on payment.
 - 2026-12-02: rebuilt against `docs/sheets/gemini.md`: added domain model, household, cards,
   accounting views; removed local persistence and local mode; renumbered.
 - 2026-12-02: rewritten from the code as it is.

@@ -34,7 +34,8 @@ SHOULD, say so and why in the PR.
    do not build multi-currency features. In PostgreSQL amounts are `NUMERIC(14,2)`.
 6. **Double entry.** A journal entry has two or more lines whose debits equal its credits
    (`Transaction::try_new` enforces it today). Do not add a path that bypasses it. Planned values
-   (previsto, budgets, future installments) live in the planning layer, never in the ledger.
+   (previsto, budgets, future installments) and card purchases until their statement is paid
+   live in the planning layer, never in the ledger.
 7. **Cycles, not months.** The period is a cycle with free start and end dates, contiguous and
    non-overlapping within a fiscal year (the year's set of cycles). Every ledger entry has a date;
    its cycle comes from the date.
@@ -49,7 +50,7 @@ SHOULD, say so and why in the PR.
 11. **Dates go through `oeconomicae-time`,** which should wrap `chrono`; do not add hand-rolled
     calendar math elsewhere, and do not read the system clock below `engine`.
 12. **Rust only, `egui` everywhere.** The UI is `egui`/`eframe` for the web (`wasm32-unknown-unknown`)
-    and Android; iOS later. No JavaScript or TypeScript, and no Tauri, Electron or webview shell.
+    and Android; there is no iOS version. No JavaScript or TypeScript, and no Tauri, Electron or webview shell.
     Crates up to `engine` must build for `wasm32-unknown-unknown` (`cargo xtask wasm`).
 13. **Do not present unsupported or placeholder behaviour as success.** Return an "unsupported"
     error and show it to the user.

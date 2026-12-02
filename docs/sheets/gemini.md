@@ -7,7 +7,7 @@ Quero desenvolver uma aplicação completa de finanças pessoais/familiares base
 ## 1. Arquitetura e Stack Tecnológica
 
 - **Linguagem base:** Rust (workspace organizado com um crate `core` compartilhado contendo toda a lógica de domínio, motor contábil, cálculos de ciclos/orçamentos e parser de faturas).
-- **Plataformas:** WebApp (acesso via browser) + Android, com a interface também em Rust usando **egui/eframe**: o mesmo código compila para WebAssembly (web) e para Android. iOS fica para depois (o suporte do egui a iOS ainda é limitado). O build desktop existe só para desenvolvimento. Sem Tauri, Electron ou webview.
+- **Plataformas:** WebApp (acesso via browser) + Android, com a interface também em Rust usando **egui/eframe**: o mesmo código compila para WebAssembly (web) e para Android. Não haverá versão iOS. O build desktop existe só para desenvolvimento. Sem Tauri, Electron ou webview.
 - **Backend / Banco de Dados / Auth:** **Supabase**, consumido exclusivamente via API (Auth, PostgREST e **funções RPC em PostgreSQL** para garantir atomicidade ACID nos lançamentos contábeis). As regras de negócio ficam no Rust; a RPC grava o lançamento com todas as pernas numa transação, e o banco recusa um lançamento cujos débitos e créditos não se igualem.
 - **Conectividade:** Apenas online (não há requisito de modo offline/sincronização local).
 - **Precisão numérica:** Toda aritmética financeira usa centavos inteiros no Rust e `NUMERIC(14,2)` no PostgreSQL. Nunca usar ponto flutuante (`f64`). Só reais (BRL) por enquanto.
@@ -24,7 +24,7 @@ O motor do sistema deve seguir estritamente o método das partidas dobradas:
 - **Transferências entre contas (ex.: Fundo de Reserva):** Resgates ou aportes entre contas próprias são movimentações **Ativo → Ativo** (não contaminam Receitas nem Despesas no DRE, mas entram na visão de fluxo de caixa da conta corrente).
 - **Planos de Contas por Ano:** O sistema deve permitir criar/versionar múltiplos **Planos de Contas** (estruturas de contas contábeis válidas), porém com **apenas um Plano de Contas ativo por ano/exercício**. O **exercício é o conjunto dos ciclos do ano**, não o ano civil: o exercício 2027 começa no primeiro ciclo (24-Dez-2026) e termina no último. Um lançamento de 26-Dez-2026 pertence ao exercício 2027.
 - **Separação entre Razão Contábil e Planejamento:**
-  - O **Razão Contábil (Ledger)** registra apenas transações reais/efetivadas (ou passivos reais de compras no cartão).
+  - O **Razão Contábil (Ledger)** registra apenas transações reais/efetivadas. Compras no cartão (avulsas, parcelas e assinaturas) entram no razão **no pagamento da fatura**, quando o valor sai da conta bancária; até lá ficam no planejamento.
   - **Valores Previstos** e **Orçamentos (Envelopes)** vivem em uma camada de Planejamento/Projeção de Fluxo de Caixa acoplada aos ciclos, sem sujar o balancete contábil com dinheiro ainda não gasto.
 
 ---
@@ -56,18 +56,19 @@ Além das visões contábeis padrão (Plano de Contas, Razão, Balancete, DRE, E
      - O **Total Gasto** até o momento.
      - O **Saldo Restante do Orçamento**, calculado como $\max(0,\ \text{Orçamento} - \text{Total Gasto})$.
    - Se o gasto ultrapassar o orçamento, o saldo do envelope pode aparecer negativo dentro da sub-planilha (como alerta visual), mas na tabela Principal o saldo restante nunca fica negativo (trava em zero) — logo, o fluxo de caixa previsto sempre reserva $\max(\text{Orçamento},\ \text{Total Gasto})$.
-   - Gastos de `Débito` e `Combustível` são efetivados no razão quando lançados (não há check `Executado`): o dinheiro já saiu. Gastos de `Crédito` são lançados no razão na data da compra, como despesa contra o passivo do cartão, e entram na fatura do ciclo de destino.
+   - Gastos de `Débito` e `Combustível` são efetivados no razão quando lançados (não há check `Executado`): o dinheiro já saiu. Gastos de `Crédito` entram no envelope na hora (o saldo do envelope cai na hora) e no razão só no pagamento da fatura.
+   - **Envelope de Crédito da fatura aberta:** o envelope `Crédito` de um ciclo reúne as compras da fatura paga naquele ciclo, feitas no ciclo anterior. Durante o ciclo atual, as compras no crédito consomem o envelope do **ciclo seguinte** (o da fatura aberta), e o app mostra quanto resta nele. Mover uma compra para a fatura seguinte move o valor para o envelope seguinte.
 
 3. **Gastos Cartão - Despesas Parceladas e Assinaturas:**
    - Reúne compras parceladas (ex.: `Palermo - 6/10`) e assinaturas recorrentes no cartão (ex.: `Amazon Prime`, `Meli+`).
    - **Não possui orçamento (envelope)**; soma diretamente no total previsto/realizado da fatura do cartão na tabela Principal.
    - **Parcelamento automático:** Ao cadastrar uma compra parcelada (ex.: R$ 700,00 em 10x), o sistema deve gerar automaticamente as 10 parcelas futuras nos ciclos correspondentes, identificando `1/10`, `2/10`, ..., `10/10`. A diferença de centavos fica na primeira parcela.
-   - **Contabilização por parcela:** cada fatura lança a sua parcela como despesa contra o passivo do cartão (R$ 70 por fatura no exemplo). O total da compra e as parcelas futuras ficam na camada de planejamento.
+   - **Contabilização por parcela:** cada parcela (e cada assinatura) entra no razão **no pagamento da fatura**, quando o valor sai da conta bancária: despesa da parcela (R$ 70 no exemplo) contra o passivo do cartão, quitado pelo pagamento. A conferência da fatura vem antes e só corrige os valores previstos. O total da compra e as parcelas futuras ficam na camada de planejamento.
    - Assinaturas (ex.: `Amazon Prime`) são modelos recorrentes no cartão, sem número de parcelas.
 
 ### 3.3 Ciclo de Vida do Cartão de Crédito e Conciliação de Fatura
 - Compras no cartão feitas durante o ciclo atual entram no **Previsto** da fatura do ciclo de destino (normalmente o próximo ciclo), tanto em `Gastos Dia-a-Dia - Crédito` quanto em `Despesas Parceladas`.
-- **Virada de corte (fechamento):** Se uma compra feita perto do fechamento não entrar na fatura do ciclo esperado, o usuário deve conseguir **mover facilmente esse lançamento para a fatura seguinte**. Mover muda a fatura à qual o item pertence; a data da compra no razão não muda. Cada cartão tem suas faturas (fechamento, vencimento, valor), separadas dos ciclos.
+- **Virada de corte (fechamento):** Se uma compra feita perto do fechamento não entrar na fatura do ciclo esperado, o usuário deve conseguir **mover facilmente esse lançamento para a fatura seguinte**. Mover muda a fatura (e o envelope) à qual o item pertence; a data da compra não muda. Cada cartão tem suas faturas (fechamento, vencimento, valor), separadas dos ciclos.
 - **Conciliação com PDF da Fatura:**
   - Fase inicial: conciliação manual (marcar itens conferidos com a fatura, ajustar diferenças, mover itens não faturados para o próximo ciclo e, ao pagar a fatura, efetivar o pagamento no Realizado).
   - Evolução prevista desde a arquitetura: **importação do PDF da fatura do cartão**, extração dos lançamentos e tentativa de **conciliação automática** (matching por valor/data/descrição) com os itens lançados no sistema, **sempre exigindo revisão e aprovação explícita ("OK") do usuário** antes de efetivar.
@@ -89,11 +90,13 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
 ## 5. Decisões registradas
 
 - 2026-12-02:
-  - Interface em egui/eframe (web e Android; iOS depois), não Tauri v2.
+  - Interface em egui/eframe (web e Android), não Tauri v2. Sem versão iOS.
   - Apenas online, como na seção 1.
   - A linha "Poupança" da planilha não é mais usada.
   - A Prestação é uma conta normal (entra no Realizado). O Fundo de Reserva vem de outra conta corrente (transferência entre contas de Ativo).
   - O exercício é o conjunto dos ciclos do ano, não o ano civil.
-  - Compras parceladas: despesa lançada por parcela; diferença de centavos na primeira parcela.
+  - Compras parceladas: despesa lançada por parcela, no pagamento da fatura (a conferência vem antes e só corrige o previsto); diferença de centavos na primeira parcela.
+  - O app começa do zero: a planilha 2027 não é importada.
+  - Tudo o que é do cartão (compras avulsas de `Crédito`, parcelas e assinaturas) entra no razão no pagamento da fatura. O saldo disponível no envelope de Crédito vem do planejamento e cai a cada compra lançada; as compras do ciclo atual consomem o envelope da fatura aberta (ciclo seguinte).
   - Contas iniciais: conta corrente Bradesco, um cartão e a conta Fundo de Reserva.
   - Ciclos contíguos, sem sobreposição; todo lançamento tem data.

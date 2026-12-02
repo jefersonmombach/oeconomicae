@@ -42,3 +42,6 @@ rustc-ice-*.txt
 *.xls
 *.ods
 *.ofx
+
+# LibreOffice lock files
+.~lock.*#

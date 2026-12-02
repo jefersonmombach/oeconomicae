@@ -35,11 +35,13 @@ spreadsheet never had, and M6 ships it.
 
 ## Later
 
-Not scheduled: importing the 2027 spreadsheet; card statement PDF import with suggested matches
-(always approved by the user); iOS.
+Not scheduled: card statement PDF import with suggested matches, always approved by the user.
+
+Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iOS version.
 
 ## Revision history
 
+- 2026-12-02: no spreadsheet import and no iOS version.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: milestones rebuilt around cycles, planning,
   cards and accounting views; platforms are web and Android; local persistence dropped.
 - 2026-12-02: merged `docs/roadmap.md` into this file; one milestone scheme.

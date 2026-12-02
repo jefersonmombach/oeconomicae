@@ -48,10 +48,10 @@ All tables have `id uuid primary key`, `household_id uuid not null`, `created_by
 | `recurring_templates` | description, estimated amount, direction, accounts |
 | `planned_items` | cycle, template (optional), description, planned in/out, executed, entry (once executed) |
 | `envelopes` | cycle, kind (débito, crédito, combustível), budget |
-| `envelope_items` | envelope, date, description, amount, entry |
+| `envelope_items` | envelope, date, description, amount, statement (Crédito only), entry (Débito and Combustível at once; Crédito when the statement is paid) |
 | `cards` | liability account, closing day, due day |
 | `statements` | card, closing date, due date, paid entry |
-| `statement_items` | statement, purchase entry or installment parcel, checked |
+| `statement_items` | statement, envelope item, installment parcel or subscription, checked |
 | `installment_plans` | card, purchase date, description, total, count |
 
 ### Invariants enforced in the database
@@ -67,6 +67,8 @@ All tables have `id uuid primary key`, `household_id uuid not null`, `created_by
 - `post_entry(entry jsonb)`: inserts an entry and its lines in one transaction and returns its id.
 - `execute_planned_item(item uuid, amount numeric, date date)`: posts the entry and marks the item
   executed, atomically.
+- `pay_statement(statement uuid, date date)`: posts every item of the statement and the payment from
+  checking in one transaction, and marks the statement paid.
 
 Each function checks household membership itself (`security invoker`, so RLS applies).
 
@@ -79,6 +81,7 @@ stack.
 
 ## Revision history
 
+- 2026-12-02: card items post on statement payment (`pay_statement`).
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: online only (sync section removed), household
   RLS, posting functions, schema for cycles, planning and cards.
 - 2026-12-02: first version.

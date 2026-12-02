@@ -19,7 +19,7 @@ the user can act on, never a panic.
 - Indices and sizes from files, params or arithmetic on them: `get()` instead of `[i]` or `[a..b]`;
   slice strings only at char boundaries; `checked_*` / `saturating_*` for lengths and offsets;
   reject absurd row or column counts before allocating.
-- Bound recursion with a depth limit or a seen-set (category trees in an import can be cyclic).
+- Bound recursion with a depth limit or a seen-set (account trees in bad data can be cyclic).
 - Lock poisoning: `lock().unwrap_or_else(PoisonError::into_inner)`. Thread joins and channel
   receives are `Result`s; handle the disconnected case.
 - Every crash fix ships with a test that panicked before the fix.

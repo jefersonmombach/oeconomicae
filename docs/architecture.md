@@ -27,8 +27,8 @@ No domain model beyond accounts and transactions, no database schema, no web or 
 
 - **Double entry underneath, spreadsheet on top.** The ledger is strict double entry; the main
   screen is the spreadsheet's per-cycle view, computed from the ledger and the planning layer.
-- **Ledger and planning are separate.** The ledger holds only what happened (and real card
-  liabilities). Planned values, budgets and future installments live in the planning layer and
+- **Ledger and planning are separate.** The ledger holds only what happened; card purchases
+  post when their statement is paid. Planned values, budgets and future installments live in the planning layer and
   never touch the trial balance.
 - **Online only.** Supabase is the single store. No local database, no sync, no offline queue.
 - **Rules in Rust, atomicity in the database.** The Rust core validates and builds entries; one
@@ -37,8 +37,8 @@ No domain model beyond accounts and transactions, no database schema, no web or 
 - **Exact money.** Integer centavos in Rust, `NUMERIC(14,2)` in PostgreSQL. BRL only.
 - **Everything is a command.** Each user action has a stable id (`<domain>.<noun>.<verb>`), JSON
   params, an `enabled` predicate and a `run` function, so the UI and tests use the same path.
-- **One UI code base.** `egui`/`eframe` compiled to WebAssembly for the browser and to Android;
-  iOS later. A desktop build exists for development.
+- **One UI code base.** `egui`/`eframe` compiled to WebAssembly for the browser and to Android.
+  No iOS version. A desktop build exists for development.
 
 ### Domain model
 
@@ -68,6 +68,9 @@ No domain model beyond accounts and transactions, no database schema, no web or 
   `executed` flag and, once executed, the journal entry it produced. Created from a template or
   by hand.
 - `Envelope`: budget per cycle for Débito, Crédito and Combustível, with its spending entries.
+  The balance (`budget − spent`) is planning data and drops as each purchase is entered. A
+  cycle's Crédito envelope holds the purchases of the statement paid in that cycle, so purchases
+  made during a cycle use the **next** cycle's envelope (the open statement).
 - `InstallmentPlan`: card purchase, total, number of installments; generates one parcel per
   statement (`1/10`…`10/10`), with the leftover centavos on the first.
 
@@ -75,8 +78,10 @@ No domain model beyond accounts and transactions, no database schema, no web or 
 
 - `Card`: a liability account plus closing and due days.
 - `Statement`: one per card per closing: closing date, due date, items, paid amount.
-- A credit purchase belongs to one statement; "move to next statement" changes that link, never
-  the purchase date.
+- A credit purchase belongs to one statement; "move to next statement" changes that link (and
+  the envelope it counts against), never the purchase date.
+- Nothing on a card reaches the ledger before its statement is paid; between payments the card's
+  ledger balance is zero and the open statement lives in planning.
 
 ### How the spreadsheet maps to entries
 
@@ -87,9 +92,8 @@ No domain model beyond accounts and transactions, no database schema, no web or 
 | Execute an expense item | debit expense, credit checking |
 | Reserve-fund withdrawal | debit checking, credit Fundo de Reserva |
 | Débito or Combustível spending | debit expense, credit checking, when entered |
-| Crédito purchase | debit expense, credit card, on the purchase date |
-| Installment parcel | debit expense, credit card, one parcel per statement |
-| Pay a statement | debit card, credit checking |
+| Crédito purchase | none until its statement is paid; counted in the envelope at once |
+| Pay a statement | one entry for all its items (Crédito purchases, parcels, subscriptions): debit each item's expense, credit the card; and debit the card, credit checking. Checking the statement earlier only corrects planned amounts |
 
 ### Cycle view (the spreadsheet screen)
 
@@ -126,7 +130,7 @@ L2  planning             planned: recurring instances, installment schedules, en
     analytics            planned: cycle view, trial balance, DRE, account statements
     reconcile            later: matching statement lines to planned items
 L4  storage              built (auth); planned: PostgREST reads, RPC writes, async transport
-    importers            later: spreadsheet import (optional), card statement PDF
+    importers            later: card statement PDF (the spreadsheet is not imported)
 L5  engine               built (minimal); planned: command registry, session over storage
 L6  ui-egui              built (shell)
     testkit              planned: synthetic households and spreadsheets for tests
@@ -167,12 +171,16 @@ Pure view state (active screen, theme, form text) lives in `ui-egui/src/state.rs
 
 ## Open decisions
 
-1. **When an installment parcel posts:** at statement closing, or when the statement is checked.
-2. **Spreadsheet import:** whether the 2027 spreadsheet is imported or the app starts fresh.
-3. **iOS:** when, given `egui`'s limited iOS support.
+None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › section 5: parcels
+post when the statement is paid, the app starts from zero (no spreadsheet import), and there is no
+iOS version.
 
 ## Revision history
 
+- 2026-12-02: everything on a card posts on statement payment; Crédito envelope of the open
+  statement.
+- 2026-12-02: open decisions settled: parcels post on statement payment, no spreadsheet import,
+  no iOS.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: online only, egui on web and Android, cycles
   instead of months, ledger/planning split, household, cards and statements; dropped local
   persistence, undo history, multi-currency and desktop targets.

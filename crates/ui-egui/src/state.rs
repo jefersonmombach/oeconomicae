@@ -51,6 +51,8 @@ pub struct UiState {
     pub login_error: Option<String>,
     pub config_error: Option<String>,
     pub config_source_label: String,
+    /// Last command error, shown in the status bar until the next success.
+    pub last_error: Option<String>,
 }
 
 impl Default for UiState {
@@ -63,6 +65,7 @@ impl Default for UiState {
             login_password: String::new(),
             login_error: None,
             config_error: None,
+            last_error: None,
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
         }
     }

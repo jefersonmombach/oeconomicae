@@ -57,24 +57,27 @@ them into commands; `ui-egui` only draws and dispatches. Planned crates are list
 
 ## Adding a command
 
-The command registry does not exist yet (gaps G1). Until it does:
-
 1. Put the logic in the lowest fitting crate, with unit tests.
-2. Add a method or a `dispatch` arm on `Session` in `crates/engine/src/lib.rs`.
-3. Test success, the failure path, and that bad input returns `Err`.
+2. Add a `CommandSpec` to `crates/engine/src/<area>_cmds.rs`, exposed through that module's
+   `specs()`. A new module is declared in `crates/engine/src/lib.rs` and appended to the list in
+   `registry()` (`crates/engine/src/commands.rs`).
+3. The UI calls `Session::dispatch(id, &params)` and shows the `Err` to the user; it never calls the
+   logic directly. `Session::check_enabled(id)` tells it whether to grey a control.
 
-Once the registry lands, a command is a `CommandSpec` in `crates/engine/src/<area>_cmds.rs`,
-exposed through that module's `specs()`:
+A `CommandSpec` has:
 
 - `id`: `<domain>.<noun>.<verb>`, stable once released;
 - `label`, `menu` path and default `shortcut`;
-- `params`: a short schema string, e.g. `{"entryId":uuid,"amountMinor":i64,"date":date}`;
+- `params`: a short schema string, e.g. `{"entryId":uuid,"amountMinor":i64,"date":date}`, or
+  `{}` (validate with `commands::no_params`);
 - `enabled`: returns `Err(reason)` when the command is unavailable (greys the menu item);
 - `run`: validates params, writes through `storage` in one atomic call, returns JSON, and refuses
   to change a closed cycle, or configuration while the fiscal year operates.
 
-Tests for a command: behaviour against a fake store, a closed cycle or frozen configuration is rejected
-without changes, and empty / out-of-range / wrong-type params return `Err`.
+Tests for a command, in `crates/engine/tests/it/`: behaviour, a closed cycle or frozen
+configuration is rejected without changes, and bad params return `Err` without changing state.
+Every registered command is also run automatically against hostile params in every session state
+(`every_command_survives_hostile_params_in_every_state`); add a state there when a new one matters.
 
 ## UI
 

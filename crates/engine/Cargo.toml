@@ -9,6 +9,7 @@ oeconomicae-model = { path = "../model" }
 oeconomicae-money = { path = "../money" }
 oeconomicae-storage = { path = "../storage" }
 oeconomicae-time = { path = "../time" }
+serde_json.workspace = true
 
 [lints]
 workspace = true

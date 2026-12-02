@@ -50,8 +50,8 @@ SHOULD, say so and why in the PR.
 9. **Layers.** A crate depends only on lower layers; nothing below `ui-egui` uses `egui`, `eframe`,
    `winit` or `rfd`. Register every new crate in `xtask/src/layers.rs` and give it
    `[lints] workspace = true`. `cargo xtask layers` checks this.
-10. **The UI is thin.** Panels change state only through `Session` (and, once it exists, the
-    command registry). Colours and sizes come from `theme::Tokens`.
+10. **The UI is thin.** Panels change state only through `Session::dispatch` (the command
+    registry in `crates/engine/src/commands.rs`). Colours and sizes come from `theme::Tokens`.
 11. **Dates go through `oeconomicae-time`,** which should wrap `chrono`; do not add hand-rolled
     calendar math elsewhere, and do not read the system clock below `engine`.
 12. **Rust only, `egui` everywhere.** The UI is `egui`/`eframe` for the web (`wasm32-unknown-unknown`)
@@ -102,7 +102,7 @@ crates/money     L0  Money (i128 minor units), CurrencyCode, checked arithmetic
 crates/time      L0  CivilDate, YearMonth
 crates/model     L1  Account, AccountKind, Split, Transaction (double entry; to be replaced, gaps G2)
 crates/storage   L4  SupabaseConfig (.properties), SupabaseAuthClient (password sign-in, native only)
-crates/engine    L5  Session: demo accounts, overview, dispatch of `app.noop` / `auth.signOut`
+crates/engine    L5  Session: demo accounts, overview; command registry (`commands.rs`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`)
 xtask/               cargo xtask layers | ci | wasm | version

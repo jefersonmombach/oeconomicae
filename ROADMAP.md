@@ -27,7 +27,7 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 
 ## Current focus
 
-1. Command registry in `engine` (gaps G1).
+1. ~~Command registry in `engine` (gaps G1)~~ — done 2026-12-02.
 2. Cycles and fiscal years in `oeconomicae-time`, on `chrono` (gaps G2, G3).
 3. Replace the double-entry types in `oeconomicae-model` with the configuration and operation
    types (gaps G2).

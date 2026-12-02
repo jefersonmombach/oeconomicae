@@ -13,7 +13,7 @@ pub mod theme;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use oeconomicae_engine::{Session, SupabaseConfig, SupabaseSession};
+use oeconomicae_engine::{Session, SupabaseConfig, SupabaseSession, Value};
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
 
@@ -242,8 +242,13 @@ impl eframe::App for OeconomicaeApp {
 
                     if overview.supabase_connected {
                         if ui.button("Sair").clicked() {
-                            let _ = self.session.dispatch("auth.signOut");
-                            self.ui_state.auth_state = AuthScreenState::Login;
+                            match self.session.dispatch("auth.signOut", &Value::Null) {
+                                Ok(_) => {
+                                    self.ui_state.last_error = None;
+                                    self.ui_state.auth_state = AuthScreenState::Login;
+                                }
+                                Err(err) => self.ui_state.last_error = Some(err.to_string()),
+                            }
                         }
                         let label = match (
                             overview.user_email.as_deref(),
@@ -285,7 +290,10 @@ impl eframe::App for OeconomicaeApp {
                     format!("Contas ativas: {}", overview.account_count),
                 );
                 ui.separator();
-                ui.colored_label(tokens.text_muted, "Paridade alvo: finanças_2026.xlsx");
+                if let Some(err) = &self.ui_state.last_error {
+                    ui.separator();
+                    ui.colored_label(tokens.status_offline, err);
+                }
             });
         });
 

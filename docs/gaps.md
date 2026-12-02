@@ -8,9 +8,11 @@ done with the date and add a line to the revision history.
 
 ## P0: foundation
 
-### G1. Command registry
-`Session::dispatch` (`crates/engine/src/lib.rs`) matches two string ids and takes no params.
-Done: a `CommandSpec` registry (id, label, menu, shortcut, params schema, `enabled`, `run`) as in
+### G1. Command registry — done 2026-12-02
+`crates/engine/src/commands.rs`: `CommandSpec`, `registry()`, `Session::dispatch(id, params)` and
+`check_enabled`; `auth.signOut` in `auth_cmds.rs`; the UI's sign-out dispatches through it; hostile
+params test in `crates/engine/tests/it/commands.rs`. Sign-in still bypasses the registry because it
+runs on a background thread; it moves with G9. Was: a `CommandSpec` registry (id, label, menu, shortcut, params schema, `enabled`, `run`) as in
 `docs/contributing.md` › Adding a command, the UI dispatching through it, and a test that every
 command returns `Err`, not a panic, for empty and wrong-type params.
 
@@ -103,6 +105,7 @@ to a PNG in both themes.
 
 ## Revision history
 
+- 2026-12-02: G1 done.
 - 2026-12-02: no double entry: G2 replaces the double-entry model; G12 (accounting views) dropped;
   G19 (fiscal-year configuration) added at the top of P2.
 - 2026-12-02: G17 (spreadsheet import) dropped; G11 notes that parcels post on payment.

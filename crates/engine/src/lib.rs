@@ -7,16 +7,25 @@
     clippy::unreachable
 )]
 
+mod auth_cmds;
+pub mod commands;
+
 use std::fmt;
 
 use oeconomicae_model::{Account, AccountId, AccountKind};
 use oeconomicae_money::CurrencyCode;
 pub use oeconomicae_storage::{SupabaseAuthClient, SupabaseConfig, SupabaseSession};
+/// Command params and results are JSON values.
+pub use serde_json::Value;
+
+use commands::CommandSpec;
 use oeconomicae_time::YearMonth;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineError {
     UnknownCommand(String),
+    CommandDisabled { id: String, reason: String },
+    InvalidParams(String),
     SupabaseNotConfigured,
     Auth(String),
 }
@@ -24,7 +33,11 @@ pub enum EngineError {
 impl fmt::Display for EngineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnknownCommand(id) => write!(f, "unknown command: {id}"),
+            Self::UnknownCommand(id) => write!(f, "comando desconhecido: {id}"),
+            Self::CommandDisabled { id, reason } => {
+                write!(f, "comando indisponível ({id}): {reason}")
+            }
+            Self::InvalidParams(msg) => write!(f, "parâmetros inválidos: {msg}"),
             Self::SupabaseNotConfigured => {
                 write!(
                     f,
@@ -109,7 +122,7 @@ impl Session {
         self.supabase_session = Some(session);
     }
 
-    pub fn sign_out(&mut self) {
+    pub(crate) fn sign_out(&mut self) {
         self.supabase_session = None;
     }
 
@@ -131,15 +144,25 @@ impl Session {
         }
     }
 
-    pub fn dispatch(&mut self, command_id: &str) -> Result<(), EngineError> {
-        match command_id {
-            "app.noop" => Ok(()),
-            "auth.signOut" => {
-                self.sign_out();
-                Ok(())
-            }
-            other => Err(EngineError::UnknownCommand(other.to_string())),
-        }
+    /// All registered commands.
+    pub fn commands(&self) -> &'static [CommandSpec] {
+        commands::registry()
+    }
+
+    /// `Ok` when the command exists and can run now; otherwise why not.
+    pub fn check_enabled(&self, id: &str) -> Result<&'static CommandSpec, EngineError> {
+        let spec = commands::find(id).ok_or_else(|| EngineError::UnknownCommand(id.to_string()))?;
+        (spec.enabled)(self).map_err(|reason| EngineError::CommandDisabled {
+            id: id.to_string(),
+            reason,
+        })?;
+        Ok(spec)
+    }
+
+    /// Runs a registered command. Unknown ids, disabled commands and bad params return `Err`.
+    pub fn dispatch(&mut self, id: &str, params: &Value) -> Result<Value, EngineError> {
+        let spec = self.check_enabled(id)?;
+        (spec.run)(self, params)
     }
 }
 
@@ -169,9 +192,8 @@ mod tests {
         assert_eq!(overview.active_period.year(), 2026);
         assert!(!overview.supabase_configured);
         assert!(!overview.supabase_connected);
-        assert!(session.dispatch("app.noop").is_ok());
         assert_eq!(
-            session.dispatch("nonexistent.cmd"),
+            session.dispatch("nonexistent.cmd", &Value::Null),
             Err(EngineError::UnknownCommand("nonexistent.cmd".to_string()))
         );
     }
@@ -200,7 +222,11 @@ mod tests {
             session.overview().user_display_name.as_deref(),
             Some("Maria")
         );
-        assert!(session.dispatch("auth.signOut").is_ok());
+        assert!(session.dispatch("auth.signOut", &Value::Null).is_ok());
         assert!(!session.overview().supabase_connected);
+        assert!(matches!(
+            session.dispatch("auth.signOut", &Value::Null),
+            Err(EngineError::CommandDisabled { .. })
+        ));
     }
 }

@@ -15,7 +15,7 @@ says how the code meets them.
 | `oeconomicae-time` | L0 | `CivilDate`, `YearMonth`, validation. Calendar math is hand-written (gaps G3) |
 | `oeconomicae-model` | L1 | `Account`, `AccountKind` (asset, liability, income, expense, equity), `Split`, `Transaction::try_new` (rejects unbalanced or mixed-currency splits) |
 | `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `SupabaseAuthClient::sign_in_with_password` over `ureq` on native targets, an "unsupported" error on `wasm32` |
-| `oeconomicae-engine` | L5 | `Session` with two hardcoded demo accounts, an overview summary, Supabase session state, and `dispatch` for `app.noop` and `auth.signOut` |
+| `oeconomicae-engine` | L5 | `Session` with two hardcoded demo accounts, an overview summary, Supabase session state, and the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`); one command, `auth.signOut` |
 | `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
 | `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties` |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
@@ -151,7 +151,7 @@ L2  planning             planned: recurring instances, installment schedules, bu
     reconcile            later: matching statement PDF lines to entries
 L4  storage              built (auth); planned: PostgREST reads, RPC writes, async transport
     importers            later: card statement PDF
-L5  engine               built (minimal); planned: command registry, session over storage
+L5  engine               built: command registry; planned: session over storage
 L6  ui-egui              built (shell)
     testkit              planned: synthetic households for tests
 app oeconomicae          built: desktop, for development

@@ -1872,6 +1872,7 @@ dependencies = [
  "oeconomicae-money",
  "oeconomicae-storage",
  "oeconomicae-time",
+ "serde_json",
 ]
 
 [[package]]

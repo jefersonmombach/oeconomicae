@@ -19,7 +19,7 @@ the user can act on, never a panic.
 - Indices and sizes from files, params or arithmetic on them: `get()` instead of `[i]` or `[a..b]`;
   slice strings only at char boundaries; `checked_*` / `saturating_*` for lengths and offsets;
   reject absurd row or column counts before allocating.
-- Bound recursion with a depth limit or a seen-set (account trees in bad data can be cyclic).
+- Bound recursion with a depth limit or a seen-set (nothing in the model is recursive today; keep it that way or add a limit).
 - Lock poisoning: `lock().unwrap_or_else(PoisonError::into_inner)`. Thread joins and channel
   receives are `Result`s; handle the disconnected case.
 - Every crash fix ships with a test that panicked before the fix.
@@ -49,8 +49,9 @@ the user can act on, never a panic.
 ## Layering
 
 Put logic in the lowest crate that fits: centavos math in `money`, dates and cycles in `time`,
-data shapes and their invariants in `model`, recurring items, installments and envelope reserves in
-`planning`, the cycle view and reports in `analytics`, Supabase calls in `storage`. `engine` wires
+configuration and operation types and their invariants in `model`, recurring items, installments,
+budget reserves and the open-statement budget in `planning`, balances, the cycle view and reports in
+`analytics`, Supabase calls in `storage`. `engine` wires
 them into commands; `ui-egui` only draws and dispatches. Planned crates are listed in
 `docs/architecture.md` › Crates and layers. Run `cargo xtask layers` after adding a dependency.
 
@@ -67,12 +68,12 @@ exposed through that module's `specs()`:
 
 - `id`: `<domain>.<noun>.<verb>`, stable once released;
 - `label`, `menu` path and default `shortcut`;
-- `params`: a short schema string, e.g. `{"plannedItemId":uuid,"amountMinor":i64,"date":date}`;
+- `params`: a short schema string, e.g. `{"entryId":uuid,"amountMinor":i64,"date":date}`;
 - `enabled`: returns `Err(reason)` when the command is unavailable (greys the menu item);
 - `run`: validates params, writes through `storage` in one atomic call, returns JSON, and refuses
-  to change locked accounts or closed cycles.
+  to change a closed cycle, or configuration while the fiscal year operates.
 
-Tests for a command: behaviour against a fake store, a locked account or closed cycle is rejected
+Tests for a command: behaviour against a fake store, a closed cycle or frozen configuration is rejected
 without changes, and empty / out-of-range / wrong-type params return `Err`.
 
 ## UI
@@ -106,6 +107,7 @@ without changes, and empty / out-of-range / wrong-type params return `Err`.
 
 ## Revision history
 
+- 2026-12-02: no double entry; sections are configuration; commands respect frozen configuration.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: BRL only, cycles, planning layer, commands write
   through Supabase (no undo history).
 - 2026-12-02: rewritten against the code that exists; removed references to tools and files that

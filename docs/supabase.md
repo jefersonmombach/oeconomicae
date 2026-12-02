@@ -2,7 +2,8 @@
 
 How Oeconomicae uses Supabase: what works today, the target design, and the rules that keep the
 household's data safe. Supabase is the **only** store: the app is online only and talks to it
-through its API (Auth, PostgREST, RPC).
+through its API (Auth, PostgREST, RPC). The data model is in `docs/architecture.md` › Domain
+model; the requirements are `docs/sheets/gemini.md` §2.
 
 ## Today
 
@@ -21,8 +22,8 @@ through its API (Auth, PostgREST, RPC).
    app, the repository, `supabase.properties` or a log.
 2. **Every table has Row Level Security enabled.** Rows belong to a household; policies allow
    access only to members of that household. A table without RLS is a bug.
-3. Writes to the ledger go through the posting function, not direct inserts, so an entry and its
-   lines are written together or not at all.
+3. Operations that touch several rows (transfers, statement payment, cycle closing, starting a
+   fiscal year) go through database functions, so they happen completely or not at all.
 4. Storage buckets (statement PDFs, later) are **private**; object paths start with the household
    id and policies check membership.
 5. Passwords are never stored. On the web, the session lives in browser storage; on Android, in
@@ -39,48 +40,63 @@ All tables have `id uuid primary key`, `household_id uuid not null`, `created_by
 | Table | Holds |
 |---|---|
 | `households`, `household_members` | the family and its users (`user_id`, role) |
-| `fiscal_years` | year label |
-| `cycles` | fiscal year, start date, end date; an exclusion constraint forbids overlaps |
-| `charts_of_accounts` | name, fiscal year, `active` (one active per fiscal year) |
-| `accounts` | chart, code, name, kind (asset, liability, equity, income, expense) |
-| `journal_entries` | date, description, cycle (derived from the date) |
-| `journal_lines` | entry, account, debit, credit |
-| `recurring_templates` | description, estimated amount, direction, accounts |
-| `planned_items` | cycle, template (optional), description, planned in/out, executed, entry (once executed) |
-| `envelopes` | cycle, kind (débito, crédito, combustível), budget |
-| `envelope_items` | envelope, date, description, amount, statement (Crédito only), entry (Débito and Combustível at once; Crédito when the statement is paid) |
-| `cards` | liability account, closing day, due day |
-| `statements` | card, closing date, due date, paid entry |
-| `statement_items` | statement, envelope item, installment parcel or subscription, checked |
-| `installment_plans` | card, purchase date, description, total, count |
+| `fiscal_years` | label, state (`configuring`, `operating`, `closed`), copied-from year |
+| `cycles` | fiscal year, start date, end date, state (`open`, `closed`), bank balance entered at closing |
+| `money_accounts` | fiscal year, name, kind (`checking`, `card`), closing and due days (cards), opening balance |
+| `sections` | fiscal year, name, order, `display`, `direction`, `means` (money account), `settlement`, default budget (null = no budget), `installments_allowed` |
+| `recurring_templates` | fiscal year, section, description, estimated amount, direction |
+| `budgets` | cycle, section, amount |
+| `entries` | cycle, section, date, description, direction, planned amount, settled amount, executed, settled_at, statement, installment plan and number |
+| `transfers` | date, from account, to account, amount |
+| `installment_plans` | section, purchase date, description, total, count |
+| `statements` | card account, closing date, due date, paid amount, paid_at |
+| `adjustments` | cycle, money account, amount, reason |
+| `audit_log` | table, row id, user, time, previous values (written by triggers) |
 
 ### Invariants enforced in the database
 
-- A journal entry's lines balance: a deferred constraint trigger checks
-  `sum(debit) = sum(credit)` per entry at commit.
 - Cycles of a fiscal year do not overlap (exclusion constraint on the date range); contiguity is
   checked by the Rust core when cycles are created.
-- One active chart of accounts per fiscal year (partial unique index).
+- Configuration tables (`money_accounts`, `sections`, `recurring_templates`, `cycles`) accept
+  inserts and updates only while their fiscal year is `configuring` (trigger).
+- `entries`, `transfers`, `budgets` and `adjustments` reject changes in a closed cycle (trigger).
+- `transfers.from_account <> to_account`, `amount > 0` (check constraints).
+- A section with `settlement = 'on_statement_payment'` has a card as its means; other settlements
+  have a checking account (trigger).
+- An installment number is between 1 and the plan's count (check constraint).
+- Every change to an operational table writes `audit_log` (trigger).
+
+Balances are not stored; a view computes them as opening balance + settled entries + transfers +
+adjustments.
 
 ### Functions (RPC)
 
-- `post_entry(entry jsonb)`: inserts an entry and its lines in one transaction and returns its id.
-- `execute_planned_item(item uuid, amount numeric, date date)`: posts the entry and marks the item
-  executed, atomically.
-- `pay_statement(statement uuid, date date)`: posts every item of the statement and the payment from
-  checking in one transaction, and marks the statement paid.
+Each function is `security invoker`, so RLS applies, and runs in one transaction.
 
-Each function checks household membership itself (`security invoker`, so RLS applies).
+- `start_fiscal_year(year uuid)`: checks the configuration is complete and moves the year to
+  `operating`.
+- `copy_fiscal_year(from uuid, label text)`: creates the next year in `configuring` with a copy of
+  the configuration.
+- `execute_entry(entry uuid, amount numeric, date date)`: settles a Principal item.
+- `record_transfer(from uuid, to uuid, amount numeric, date date)`.
+- `pay_statement(statement uuid, date date)`: settles every item of the statement and takes the
+  paid amount from checking.
+- `close_cycle(cycle uuid, bank_balance numeric, adjustment_reason text)`: compares the computed
+  checking balance with the bank balance, records an adjustment if a reason is given, refuses
+  otherwise, and locks the cycle.
 
 ## Migrations
 
 SQL migrations live in `supabase/migrations/` and are applied with the Supabase CLI: `supabase
 start` for a local stack, `supabase db push` for the project. A migration that adds a table also
-enables RLS and adds its policies in the same file. RLS and functions are tested against the local
-stack.
+enables RLS and adds its policies in the same file. RLS, constraints and functions are tested
+against the local stack.
 
 ## Revision history
 
+- 2026-12-02: no double entry: schema rebuilt around fiscal-year configuration (money accounts,
+  sections, templates), entries, transfers, adjustments and an audit log; functions for starting
+  and copying a year, transfers, statement payment and cycle closing.
 - 2026-12-02: card items post on statement payment (`pay_statement`).
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: online only (sync section removed), household
   RLS, posting functions, schema for cycles, planning and cards.

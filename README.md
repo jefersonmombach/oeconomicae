@@ -1,13 +1,15 @@
 # Oeconomicae
 
-A family finance spreadsheet, rebuilt as a double-entry finance app in Rust that keeps the
-spreadsheet's per-cycle view.
+A family finance spreadsheet, rebuilt as an app in Rust that keeps the spreadsheet's per-cycle
+view, with sections configured each year.
 
 > **Status: pre-alpha.** The app starts, signs in to Supabase and shows a navigation shell. It does
 > not store transactions yet. See [ROADMAP.md](ROADMAP.md).
 
-- **Spreadsheet view on a real ledger:** each pay cycle shows planned and actual amounts,
-  budgets and card statements, on top of strict double-entry accounting.
+- **The spreadsheet, made safe:** each pay cycle shows planned and actual amounts, budgets and
+  card statements; balances are computed, transfers are atomic and closed cycles are locked.
+- **Configurable:** sections (budgeted or not, debit or card) are set up before the year starts
+  and can be adjusted every year.
 - **One Rust code base:** `egui`/`eframe` in the browser (WebAssembly) and on Android (planned).
   No Electron, no web view.
 - **Exact money:** integer centavos; no floating point.

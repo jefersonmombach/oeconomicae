@@ -7,7 +7,8 @@ sends changes through `Session`.
 ## Goals
 
 - **The spreadsheet, kept.** The main screen is the per-cycle view the family already uses:
-  Principal block with planned and actual columns, envelopes, card totals, carried balance.
+  Principal block with planned and actual columns, budgets, card totals, carried balance. Its
+  blocks come from the sections configured for the fiscal year, not from fixed screens.
 - **Quick entry on the phone.** Spending is entered in the field, in a few taps.
 - **Numbers line up.** Amounts are right-aligned with tabular figures, formatted `1.234,56`.
 
@@ -29,7 +30,7 @@ Tokens today:
 
 Add these as the screens that need them land:
 
-- `income`, `expense`, `transfer`, `executed`, `over_budget`: states in the cycle view. Always pair
+- `inflow`, `outflow`, `transfer`, `executed`, `over_budget`, `closed`: states in the cycle view. Always pair
   colour with a sign, icon or text (the spreadsheet colours positive, negative and zero balances).
 - `focus`: keyboard focus ring.
 - `row_height`, `touch_target` (at least 48 dp on Android), spacing steps.
@@ -43,12 +44,12 @@ and the account list draw anything. The target set, from `docs/sheets/gemini.md`
 | Screen | Content | Requirement |
 |---|---|---|
 | Login | e-mail/password sign-in; clear error when offline | gemini.md §1 |
-| **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; card and envelope totals; envelope reserves; totals and cycle balance | §3.2, `docs/target-app-parity.md` |
-| Envelope | Débito, Crédito or Combustível: budget, entries, total, balance (may be negative) | §3.2.2 |
-| Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (posts everything on it to the ledger) | §3.2.3, §3.3 |
-| Lançar | quick entry: amount, description, envelope or card, date (defaults to today). A card purchase goes to the open statement's Crédito envelope and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
-| Contábil | chart of accounts, ledger, trial balance, DRE, account statement | §2, §3.2 |
-| Configurações | fiscal year and cycles, chart of accounts, accounts and cards, recurring templates, household members, theme | §2, §3.1 |
+| **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; subsheet totals; budget reserves; transfers; totals and cycle balance; close cycle against the bank balance | §2.4, §3.2, `docs/target-app-parity.md` |
+| Seção | one subsheet section (e.g. Débito, Crédito, Combustível, Parceladas): budget if it has one, entries, total, balance (may be negative) | §2.2, §3.2 |
+| Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (settles everything on it) | §3.2.3, §3.3 |
+| Lançar | quick entry: amount, description, section, date (defaults to today). A card purchase goes to the open statement's budget and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
+| Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
+| Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members; theme. Year setup is read-only while the year operates | §2.2, §2.3, §3.1 |
 
 ## Layout
 
@@ -80,6 +81,8 @@ Check both themes and both layouts with synthetic data. There is no offscreen sn
 
 ## Revision history
 
+- 2026-12-02: no double entry: Contábil screen replaced by Relatórios; Configurações holds the
+  fiscal-year setup; sections instead of envelopes.
 - 2026-12-02: quick entry uses the open statement's Crédito envelope.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: cycle view as the main screen, card and quick
   entry screens, phone layout; desktop considerations removed.

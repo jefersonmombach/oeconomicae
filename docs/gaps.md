@@ -15,11 +15,13 @@ Done: a `CommandSpec` registry (id, label, menu, shortcut, params schema, `enabl
 command returns `Err`, not a panic, for empty and wrong-type params.
 
 ### G2. Domain model
-`model` has accounts, splits and transactions only. Done: the types in `docs/architecture.md` ›
-Domain model (household, fiscal year, cycle, chart of accounts, journal entry, recurring template,
-planned item, envelope, card, statement, installment plan) with their invariants tested: cycles
-contiguous, one active chart per fiscal year, entries balanced, installments summing to the total
-with leftover centavos on the first.
+`model` holds double-entry types (`Account`, `AccountKind`, `Split`, `Transaction`), which the
+design no longer uses. Done: they are replaced by the types in `docs/architecture.md` › Domain
+model (household, fiscal year, cycle, money account, section with its attributes, recurring
+template, entry, transfer, budget, installment plan, statement, adjustment) with their rules
+tested: cycles contiguous, section attribute combinations valid, configuration frozen while the
+year operates, balances computed only from settled movements, transfers with source different from
+destination, installments summing to the total with leftover centavos on the first.
 
 ### G3. Calendar math is hand-written
 `crates/time/src/lib.rs` implements leap years and month lengths itself. Done:
@@ -43,7 +45,7 @@ passes.
 
 ## P1: Supabase
 
-### G7. Schema, RLS and posting functions
+### G7. Schema, RLS, constraints and functions
 Nothing exists on the database side. Done: `docs/supabase.md` › Schema, invariants and functions
 as migrations in `supabase/migrations/`, tested against a local stack.
 
@@ -59,25 +61,32 @@ used natively, in the browser and on Android, for auth, PostgREST and RPC.
 
 ## P2: features
 
+### G19. Fiscal-year configuration
+Done: screens to configure a fiscal year before it starts (money accounts with opening balances,
+sections with their attributes, cycles, recurring templates), a check that the configuration is
+complete, starting the year, and copying it to the next year for adjustment.
+
 ### G10. Cycle view
 Only login, overview text and an account list render. Done: the spreadsheet screen in
-`docs/architecture.md` › Cycle view, with "Executado" posting through the engine, and the Crédito
-envelope of the open statement shown while spending.
+`docs/architecture.md` › Cycle view, built from the configured sections, with "Executado"
+settling through the engine, transfers, the open statement's Crédito budget shown while spending,
+and cycle closing against the bank balance.
 
 ### G11. Cards and statements
 Done: statements per card, moving an item to the next statement, manual checking against the
-statement, paying it (which posts everything on it to the ledger), and automatic
+statement, paying it (which settles everything on it), and automatic
 installment parcels.
 
-### G12. Accounting views
-Done: chart of accounts, ledger, trial balance, DRE and account statement.
+### G12. Dropped 2026-12-02
+Accounting views (chart of accounts, ledger, trial balance, DRE): there is no double entry.
+Reports by section are part of G14's scope.
 
 ### G13. Household members and audit
 Done: inviting a member, membership-based access, and "created/changed by" shown on entries.
 
 ### G14. Web and Android apps
 Neither `apps/oeconomicae-web` nor an Android app exists. Done: both build from the same `ui-egui`,
-with a touch-friendly quick-entry screen for spending.
+with a touch-friendly quick-entry screen for spending, and reports by section.
 
 ### G15. Text and number format
 UI strings are hardcoded Portuguese (fine); amounts are not formatted as `1.234,56`. Done:
@@ -94,6 +103,8 @@ to a PNG in both themes.
 
 ## Revision history
 
+- 2026-12-02: no double entry: G2 replaces the double-entry model; G12 (accounting views) dropped;
+  G19 (fiscal-year configuration) added at the top of P2.
 - 2026-12-02: G17 (spreadsheet import) dropped; G11 notes that parcels post on payment.
 - 2026-12-02: rebuilt against `docs/sheets/gemini.md`: added domain model, household, cards,
   accounting views; removed local persistence and local mode; renumbered.

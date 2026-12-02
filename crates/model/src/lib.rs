@@ -58,6 +58,8 @@ pub enum ModelError {
     /// A section settled on execute or immediately must move a checking account.
     SettlementNeedsChecking(SectionId),
     InstallmentsNeedCard(SectionId),
+    /// A card's `paid_from` is missing or is not a checking account.
+    CardPaidFromNonChecking(AccountId),
     InstallmentsNotAllowed(SectionId),
     FlowNotAllowed(SectionId),
     StatementOnNonCardSection(SectionId),
@@ -118,6 +120,12 @@ impl fmt::Display for ModelError {
                 write!(
                     f,
                     "section {id} allows installments but does not use a card"
+                )
+            }
+            Self::CardPaidFromNonChecking(id) => {
+                write!(
+                    f,
+                    "card {id} must be paid from one of the checking accounts"
                 )
             }
             Self::InstallmentsNotAllowed(id) => {

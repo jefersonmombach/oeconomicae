@@ -98,6 +98,7 @@ impl Session {
                 kind: AccountKind::Card {
                     closing_day: 20,
                     due_day: 28,
+                    paid_from: AccountId::from_u128(1),
                 },
                 opening_balance: Money::zero(brl),
             },

@@ -12,10 +12,13 @@ use crate::{Flow, ModelError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccountKind {
     Checking,
-    /// A credit card; days of the month its statement closes and falls due.
+    /// A credit card; days of the month its statement closes and falls due, and the checking
+    /// account its statements are paid from. Card entries count in that checking account's
+    /// balance when their statement is paid; the card itself never holds a balance.
     Card {
         closing_day: u8,
         due_day: u8,
+        paid_from: AccountId,
     },
 }
 
@@ -120,6 +123,21 @@ impl Configuration {
         self.sections.iter().find(|s| s.id == id)
     }
 
+    /// The checking account whose balance a section's settled entries change: the section's
+    /// means, or for a card section the account the card is paid from.
+    pub fn settles_into(&self, section: SectionId) -> Result<AccountId, ModelError> {
+        let section = self
+            .section(section)
+            .ok_or(ModelError::UnknownSection(section))?;
+        let means = self
+            .account(section.means)
+            .ok_or(ModelError::UnknownAccount(section.means))?;
+        match means.kind {
+            AccountKind::Checking => Ok(means.id),
+            AccountKind::Card { paid_from, .. } => Ok(paid_from),
+        }
+    }
+
     /// Checks that the configuration is complete and consistent, so a fiscal year can start.
     pub fn validate(&self) -> Result<(), ModelError> {
         self.validate_accounts()?;
@@ -138,6 +156,7 @@ impl Configuration {
             if let AccountKind::Card {
                 closing_day,
                 due_day,
+                ..
             } = account.kind
                 && (!(1..=31).contains(&closing_day) || !(1..=31).contains(&due_day))
             {
@@ -149,6 +168,14 @@ impl Configuration {
         }
         if !self.accounts.iter().any(|a| !a.is_card()) {
             return Err(ModelError::NoCheckingAccount);
+        }
+        for account in &self.accounts {
+            if let AccountKind::Card { paid_from, .. } = account.kind {
+                match self.account(paid_from) {
+                    Some(payer) if !payer.is_card() => {}
+                    _ => return Err(ModelError::CardPaidFromNonChecking(account.id)),
+                }
+            }
         }
         Ok(())
     }

@@ -90,6 +90,7 @@ pub fn spreadsheet_config() -> Configuration {
                 kind: AccountKind::Card {
                     closing_day: 20,
                     due_day: 28,
+                    paid_from: CHECKING,
                 },
                 opening_balance: reais(0),
             },

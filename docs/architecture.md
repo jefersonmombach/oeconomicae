@@ -13,15 +13,15 @@ says how the code meets them.
 |---|---|---|
 | `oeconomicae-money` | L0 | `CurrencyCode` (3 ASCII letters + decimal scale), `Money` (`i128` minor units), `checked_add` / `checked_sub` / `checked_neg` with currency-mismatch and overflow errors; `split` into parts that keep the total (remainder on the first) |
 | `oeconomicae-time` | L0 | `CivilDate` on `chrono` (no clock), `YearMonth`, `Cycle` (inclusive dates), `FiscalYear` (contiguous cycles; gaps and overlaps rejected; date → cycle lookup) |
-| `oeconomicae-model` | L1 | Typed UUID ids; `Configuration` (`MoneyAccount`, `Section` with its attributes, `RecurringTemplate`) and its validation; `FiscalYearBook` (configuring → operating → closed, frozen configuration, copy to next year, entry and transfer checks); `Entry`, `Transfer`, `Budget`, `InstallmentPlan` (parcels), `Statement`, `Adjustment` |
+| `oeconomicae-model` | L1 | Typed UUID ids; `Configuration` (`MoneyAccount`, `Section` with its attributes, `RecurringTemplate`) and its validation; `FiscalYearBook` (configuring → operating → closed, frozen configuration, copy to next year, entry and transfer checks); `Entry`, `Transfer`, `Budget`, `InstallmentPlan` (parcels), `Statement`, `Adjustment`; `settles_into` (the checking account a section's entries count in) |
+| `oeconomicae-analytics` | L2 | `Records` of a year; `balance` (opening + settled entries + transfers + adjustments up to a date); `entry_cycle` and `budget_cycle_for` (card entries count in the cycle their statement is paid, the open statement for new purchases); `budget_status` (budget, spent, remaining, reserve); `cycle_totals` (carried, Principal, transfers, sub-sheets, reserves, adjustments, planned and actual closing) |
 | `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `SupabaseAuthClient::sign_in_with_password` over `ureq` on native targets, an "unsupported" error on `wasm32` |
 | `oeconomicae-engine` | L5 | `Session` with two hardcoded demo accounts, an overview summary, Supabase session state, and the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`); one command, `auth.signOut` |
 | `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
 | `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties` |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
 
-Balances, the cycle view and reports are not computed yet (gaps G20). No database schema, no web
-or Android app.
+Reports by section are not computed yet. No database schema, no web or Android app.
 
 ## Target design
 
@@ -62,7 +62,7 @@ or Android app.
 **Configuration (per fiscal year, frozen while operating)**
 
 - `MoneyAccount`: where money really is: checking account or credit card (with closing and due
-  days). Initial set: Bradesco checking, one card, Fundo de Reserva. Each has an opening balance
+  days, and the checking account it is paid from; a card never holds a balance itself). Initial set: Bradesco checking, one card, Fundo de Reserva. Each has an opening balance
   for the fiscal year.
 - `Section`: name, order, and the attributes of `gemini.md` §2.2:
 
@@ -104,7 +104,7 @@ or Android app.
 | Execute a Principal item | ± settled amount on its checking account |
 | Débito or Combustível entry | − amount on checking, when entered |
 | Crédito purchase, parcel, subscription | none until its statement is paid; counts against the open statement's budget at once |
-| Pay a statement | settles all its items and takes the paid amount from checking, in one transaction |
+| Pay a statement | settles all its items, in one transaction, into the checking account the card is paid from; the paid amount is recorded on the statement and should equal the items' total (a difference shows when the cycle is closed against the bank and becomes an adjustment) |
 | Transfer (e.g. reserve-fund withdrawal) | − on the source, + on the destination, in one row |
 | Close a cycle | computed checking balance must equal the bank balance entered, or an adjustment is recorded; the cycle is then locked |
 
@@ -147,7 +147,7 @@ L1  model                built: configuration (money accounts, sections, templat
                          statements, adjustments)
 L2  planning             planned: recurring instances, installment schedules, budget reserves,
                          open-statement budget
-    analytics            planned: balances, cycle view, section reports
+    analytics            built: balances, budget status, cycle totals; planned: section reports
     reconcile            later: matching statement PDF lines to entries
 L4  storage              built (auth); planned: PostgREST reads, RPC writes, async transport
     importers            later: card statement PDF
@@ -199,6 +199,8 @@ None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › 
 
 ## Revision history
 
+- 2026-12-02: analytics built (G20); cards name the checking account they are paid from, and
+  card entries settle into it.
 - 2026-12-02: no double entry: money accounts, configurable sections (per fiscal year, set before
   operation, adjustable yearly), entries, atomic transfers and balance safety rules; accounting
   views removed.

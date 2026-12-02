@@ -103,6 +103,7 @@ crates/time      L0  CivilDate (on chrono), YearMonth, Cycle, FiscalYear (contig
 crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
                      (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
+crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
 crates/storage   L4  SupabaseConfig (.properties), SupabaseAuthClient (password sign-in, native only)
 crates/engine    L5  Session: demo accounts, overview; command registry (`commands.rs`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState

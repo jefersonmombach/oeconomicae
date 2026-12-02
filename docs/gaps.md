@@ -49,8 +49,11 @@ No `.github/workflows/`. Done: a workflow running `cargo xtask ci` and `cargo xt
 library crates pass (checked 2026-12-02). Done: native-only apps are excluded and the command
 passes.
 
-### G20. Balances and the cycle view's numbers
-Done: an `analytics` crate (registered in `xtask/src/layers.rs`) that computes, from a
+### G20. Balances and the cycle view's numbers — done 2026-12-02
+`crates/analytics` (`balance`, `budget_status`, `entry_cycle`, `budget_cycle_for`,
+`cycle_totals`), tested in `crates/analytics/tests/it/` against hand-computed totals of a synthetic
+household. Cards now name the checking account they are paid from (`AccountKind::Card::paid_from`).
+Was: an `analytics` crate (registered in `xtask/src/layers.rs`) that computes, from a
 `FiscalYearBook` and its records, each money account's balance (opening + settled entries +
 transfers + adjustments, never typed), budget reserves `max(0, budget − spent)`, the open
 statement's budget, and the cycle view's totals; tested so that the synthetic household reproduces
@@ -117,6 +120,7 @@ to a PNG in both themes.
 
 ## Revision history
 
+- 2026-12-02: G20 done.
 - 2026-12-02: G2 and G3 done; balances moved from G2 to the new G20.
 - 2026-12-02: G1 done.
 - 2026-12-02: no double entry: G2 replaces the double-entry model; G12 (accounting views) dropped;

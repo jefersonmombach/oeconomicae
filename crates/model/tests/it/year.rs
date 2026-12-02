@@ -65,12 +65,34 @@ fn accounts_and_templates_are_validated() {
     assert_eq!(
         config_error(|c| c.accounts[1].kind = AccountKind::Card {
             closing_day: 0,
-            due_day: 32
+            due_day: 32,
+            paid_from: CHECKING,
         }),
         ModelError::InvalidCardDays {
             closing_day: 0,
             due_day: 32
         }
+    );
+}
+
+#[test]
+fn a_card_is_paid_from_a_checking_account() {
+    for payer in [CARD, AccountId::from_u128(99)] {
+        assert_eq!(
+            config_error(|c| c.accounts[1].kind = AccountKind::Card {
+                closing_day: 20,
+                due_day: 28,
+                paid_from: payer,
+            }),
+            ModelError::CardPaidFromNonChecking(CARD)
+        );
+    }
+    let config = spreadsheet_config();
+    assert_eq!(config.settles_into(CREDIT), Ok(CHECKING));
+    assert_eq!(config.settles_into(DEBIT), Ok(CHECKING));
+    assert_eq!(
+        config.settles_into(SectionId::from_u128(99)),
+        Err(ModelError::UnknownSection(SectionId::from_u128(99)))
     );
 }
 

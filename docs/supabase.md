@@ -42,7 +42,7 @@ All tables have `id uuid primary key`, `household_id uuid not null`, `created_by
 | `households`, `household_members` | the family and its users (`user_id`, role) |
 | `fiscal_years` | label, state (`configuring`, `operating`, `closed`), copied-from year |
 | `cycles` | fiscal year, start date, end date, state (`open`, `closed`), bank balance entered at closing |
-| `money_accounts` | fiscal year, name, kind (`checking`, `card`), closing and due days (cards), opening balance |
+| `money_accounts` | fiscal year, name, kind (`checking`, `card`), closing and due days and `paid_from` checking account (cards), opening balance |
 | `sections` | fiscal year, name, order, `display`, `direction`, `means` (money account), `settlement`, default budget (null = no budget), `installments_allowed` |
 | `recurring_templates` | fiscal year, section, description, estimated amount, direction |
 | `budgets` | cycle, section, amount |
@@ -94,6 +94,7 @@ against the local stack.
 
 ## Revision history
 
+- 2026-12-02: `money_accounts.paid_from` for cards.
 - 2026-12-02: no double entry: schema rebuilt around fiscal-year configuration (money accounts,
   sections, templates), entries, transfers, adjustments and an audit log; functions for starting
   and copying a year, transfers, statement payment and cycle closing.

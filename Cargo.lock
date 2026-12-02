@@ -1874,6 +1874,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oeconomicae-analytics"
+version = "0.1.0"
+dependencies = [
+ "oeconomicae-model",
+ "oeconomicae-money",
+ "oeconomicae-time",
+]
+
+[[package]]
 name = "oeconomicae-engine"
 version = "0.1.0"
 dependencies = [

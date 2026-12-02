@@ -30,7 +30,8 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 1. ~~Command registry in `engine` (gaps G1)~~ — done 2026-12-02.
 2. ~~Cycles and fiscal years in `oeconomicae-time`, on `chrono` (gaps G3)~~ — done 2026-12-02.
 3. ~~Configuration and operation types in `oeconomicae-model` (gaps G2)~~ — done 2026-12-02.
-4. Balances, budget reserves and cycle totals in a new `analytics` crate (gaps G20).
+4. ~~Balances, budget reserves and cycle totals in a new `analytics` crate (gaps G20)~~ — done
+   2026-12-02.
 5. Remove the engine's hardcoded accounts and period (gaps G4).
 
 ## Later

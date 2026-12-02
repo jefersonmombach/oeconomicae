@@ -1,36 +1,45 @@
-# Oeconomicae Roadmap (Overview)
+# Oeconomicae roadmap
 
-**Goal:** Transform the personal finance spreadsheet `finanças_2026.xlsx` into an open-source, pure-Rust, double-entry financial application built with `egui`/`eframe`, compiled natively for **Linux**, **Windows (64-bit and 32-bit)**, and the **web (`wasm32-unknown-unknown`)**, backed by **Supabase** (PostgreSQL database, Auth, and Storage).
+**Stage: M1, spreadsheet inventory and core model** · Last reviewed: 2026-12-02
 
-> Detailed milestone breakdown: [`docs/roadmap.md`](docs/roadmap.md) · Prioritized gaps: [`docs/gaps.md`](docs/gaps.md)
+Oeconomicae replaces a personal finance spreadsheet (`finanças_2026.xlsx`) with a native,
+double-entry finance app in Rust: `egui`/`eframe` on Linux and Windows (`x86_64`, `i686`), the
+same code in the browser through WebAssembly, and Supabase for accounts, sync and attachments.
 
----
+The goal is **parity with the spreadsheet**: every calculation, monthly view and report it has,
+listed in [`docs/target-app-parity.md`](docs/target-app-parity.md). The ranked work list is
+[`docs/gaps.md`](docs/gaps.md).
 
-## Current Stage
+## Milestones
 
-**Stage: M0 — Architecture & Specification**
+| Milestone | Scope | Done when | Status |
+|---|---|---|---|
+| **M0** Skeleton | Workspace, lints, `xtask` (layers, ci, wasm), `money`, `time`, `model`, Supabase sign-in, `egui` shell | the app starts, signs in and checks pass | **done** |
+| **M1** Inventory and core | Spreadsheet inventory; command registry; `time` on `chrono`; categories in the model | every spreadsheet tab is described and mapped to a feature | **in progress** |
+| **M2** Ledger | Local persistence, reversible operations with undo/redo, monthly totals and balances with an oracle test | transactions can be entered, saved, reopened and undone | planned |
+| **M3** Spreadsheet import | Importer for the spreadsheet's structure, verified cent-exact on a synthetic fixture | importing gives the same totals as the spreadsheet | planned |
+| **M4** Supabase sync | Schema, RLS, migrations, sync between devices, token storage | two devices see the same ledger | planned |
+| **M5** Screens | Register, monthly matrix, overview, account list, reports | everything the spreadsheet shows is visible in the app | planned |
+| **M6** Platforms | CI; Windows `x86_64`/`i686` builds; web app with async sign-in | release builds for the three targets | planned |
 
-* Documentation and architectural invariants are being established (`AGENTS.md`, `docs/architecture.md`, `docs/contributing.md`, `docs/development.md`, `docs/ui-design.md`).
-* Workspace crates, `xtask` automation, Supabase integration crates, and `egui` UI are planned and ready to be scaffolded.
+**Parity is reached at the end of M5.** M6 makes it shippable.
 
----
+## Current focus
 
-## Target Platforms & Stack
+1. Fill in `docs/target-app-parity.md` from the spreadsheet (structure only, no values).
+2. Command registry in `engine` (gaps G1), so new features land as commands.
+3. Move `oeconomicae-time` onto `chrono` (gaps G3) and remove the engine's hardcoded currency,
+   accounts and period (gaps G4).
+4. Decide the source of truth for sync (`docs/architecture.md` › Open decisions).
 
-| Dimension | Target |
-| :--- | :--- |
-| **Language & UI** | Pure Rust + `egui` / `eframe` (no JavaScript/TypeScript, no Electron/Tauri/webview) |
-| **Desktop Targets** | Linux (`x86_64`), Windows 64-bit (`x86_64-pc-windows-msvc`), Windows 32-bit (`i686-pc-windows-msvc`) |
-| **Web Target** | `wasm32-unknown-unknown` via Trunk + `wasm-bindgen` |
-| **Backend & Auth** | **Supabase** — Auth (users/sessions), PostgreSQL/PostgREST (ledger sync & multi-device), Storage (receipts & encrypted backups) |
-| **Local / Offline** | Fixed-point `oeconomicae-money`, COW `PartitionedLedger`, local cache (`.oecdb` / `.oec` / OPFS on WASM) |
-| **Functional Parity** | 100% of calculations, monthly matrices, accounts, categories, and reports from `finanças_2026.xlsx` |
+## Later (after parity)
 
----
+Ideas beyond the spreadsheet, not scheduled: OFX/CSV bank import, statement reconciliation,
+automatic categorization, cash-flow forecasts, alerts, PDF/CSV export, a headless CLI and an
+automation interface.
 
-## What's Next
+## Revision history
 
-1. **M1 — Workspace & L0/L1 Core:** Initialize Cargo workspace, `clippy.toml`, `xtask/src/layers.rs`, `oeconomicae-money`, `oeconomicae-time`, and `oeconomicae-model`.
-2. **M2 — Operations, Analytics & Spreadsheet Migration:** Implement `ops`, `analytics` (with dual-verification oracle), and `importers` to ingest `finanças_2026.xlsx` with exact cent parity.
-3. **M3 — Supabase Integration:** Implement Auth, remote PostgreSQL sync, and Storage attachments behind clean L4/L5 traits (working identically on desktop and `wasm32`).
-4. **M4 — `egui` Screens & Reports:** Build the core screens (Login, Overview, Register, Budgets, Reports, Reconcile) and verify cross-compilation for Linux, Windows 64/32-bit, and WASM.
+- 2026-12-02: merged `docs/roadmap.md` into this file; one milestone scheme (M0–M6); M0 marked done;
+  features beyond the spreadsheet moved to "Later".
+- 2026-11-16: first version.

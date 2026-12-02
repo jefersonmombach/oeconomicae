@@ -1,10 +1,9 @@
 # Attribution
 
-Every third-party or original asset (icons, sample datasets, demo fixtures, brand marks) committed to this repository must be recorded here in the same change.
+Every asset committed to this repository (icons, images, sample data, fixtures), whether
+third-party or original, gets a row here in the same change. Licences must be on the allowlist in
+`AGENTS.md` (rule 17), and a third-party asset keeps its licence file next to it.
 
-> **Licence allowlist (`AGENTS.md`):** `ISC`, `MIT`, `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `OFL-1.1`, `Ubuntu-font-1.0`, `Bitstream-Vera`, `CC0-1.0`, `CC-BY-4.0`, `CC-BY-SA-4.0`, `LicenseRef-Public-Domain`.
-> Font files live in `storytold/craft-fonts`, not in this repository.
-
-| Path | Title | Author / Source | License |
+| Path | Title | Author / source | Licence |
 | :--- | :--- | :--- | :--- |
 | *(none yet)* | — | — | — |

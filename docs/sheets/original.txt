@@ -1,0 +1,26 @@
+Esta é a minha planilha de finanças, além das fórmulas que você pode interpretar aqui vão algumas informações sobre a operacionalização:
+- Eu crio um arquivo por ano;
+- Separo uma sheet por mês para ter uma correspondência com salário, fechamento de cartões e gastos de combustível;
+- A planilha bate com o saldo da conta bancária, ou seja, no primeiro mês do ano, o saldo inicial digitado é sempre o valor da conta contábil, nos meses seguintes é recebido como saldo da sheet do mês anterior;
+- Cada sheet é dividida em partes, que são:
+	- "principal": que reúne gastos mais recorrentes;
+	- "Gastos Dia-a-Dia - Débito": é o valor orçado e os gastos que serão feitos no débito no mês atual;
+	- "Gastos Dia-a-Dia - Crédito": é o valor orçado e que são os gastos feitos no crédito no mês anterior e que serão pagos na fatura do mês atual;
+	- "Gastos Cartão - Despesas Parceladas": são compras parceladas ou recorrentes que são pagas no cartão;
+	- "Gastos Combustível": É o valor orçado e realizado no mês de abastecimentos do carro;
+- Quando crio a planilha, alguns valores são estimados, exemplo, energia coloco 400 no previsto, quando chega a fatura de 342 por exemplo, eu altero o previsto para 342 e quando ela é paga eu marco o check(true/false) da coluna B, para que o valor inicial do previsto e realizado do próximo mês (sheet) (linha Saldo Transferido do Mês Anterior) sejam iguais e batam com a conta correte;
+- No mês corrente, a parte do "Gastos Dia-a-Dia - Débito" tem um orçamento inicial que vai sendo diminuído a cada gasto e somando o valor total dos gastos na parte "principal";
+- No mês atual, quando vou gastando no crédito eu vou alimentando as partes "Gastos Dia-a-Dia - Crédito" e "Gastos Cartão - Despesas Parceladas" do próximo mês no campo Previsto. Depois que fecha a fatura eu configuro cada lançamento com a fatura e quando a fatura é paga eu preencho o campo Realizado;
+- Quando chega a fatura do cartão, após a conferência com os "Gastos Dia-a-Dia - Crédito" e "Gastos Cartão - Despesas Parceladas" a soma do previsto deve bater com a fatura. Em alguns casos bem no final do fechamento da fatura do mês 2, pode ocorrer que eu lance uma despesa no mês 3, mas devido ao fechamento da fatura do cartão não pegou esta despesa neste mês, daí eu pego ela e jogo para o mês 4;
+- Pode ocorrer do Saldo das "Gastos Dia-a-Dia - Crédito" e "Gastos Cartão - Despesas Parceladas" fique negativo, pois foi gasto mais do que o orçamento, então normalmente eu ajusto o orçamento ou deixo negativo mesmo, mas na parte "principal" nunca fica negativo, conforme a fórmula;
+
+
+O que eu gostaria de fazer:
+- Sistematizar esta planilha e o processo;
+- O sistema será em Rust na base e usará o Supabase como plataforma de login e banco de dados (via api apenas). Terá um Webapp para a acesso via Broser e também haveria versões em Android/Iphone para que eu possa lançar as coisas em campo mesmo;
+- Para um melhor controle de saldos, valores e fechamentos, gostaria que fosse feito em cima de uma base contábil no padrão do método método das partidas dobradas (débito e crédito) de Luca Pacioli;
+- Apesar de ser feito em cima de uma base de partidas dobradas eu quero ter a visão de planilha que tenho hoje, claro, além da visão de contas contábeis padrão neste modelo;
+- Poderá abrir mais de um plano de contas, mas apenas um ativo no ano;
+
+
+Esteja livre para me fazer perguntas.

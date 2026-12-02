@@ -26,3 +26,19 @@ rustc-ice-*.txt
 # Local environment / Supabase credentials
 *.properties
 !*.properties.example
+
+# IDE files
+.idea/
+
+# Local notes and dev log (see AGENTS.md)
+/log/
+/plan/
+
+# Real financial data never enters the repository (AGENTS.md rule 14).
+# Keep the source spreadsheet and statements in /private/ or outside the repo.
+# A synthetic fixture can be un-ignored explicitly with a `!path/to/fixture.xlsx` line.
+/private/
+*.xlsx
+*.xls
+*.ods
+*.ofx

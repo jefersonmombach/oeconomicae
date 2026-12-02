@@ -1,31 +1,100 @@
-# Oeconomicae Gaps & Priorities
+# Gaps
 
-Ranked list of technical and functional gaps between the current repository state and a production-ready **Oeconomicae** release (Linux, Windows 64/32-bit, WASM, Supabase, and `finanças_2026.xlsx` parity).
+Last reviewed: 2026-12-02
 
----
+What stands between the code today and parity with the spreadsheet, ranked. Pick from the top.
+Each entry says where the gap is and what "done" means. When you close one, mark it done with the
+date and add a line to the revision history.
 
-## P0 — Foundation & Build Matrix
+## P0: foundation (blocks everything else)
 
-1. **Workspace scaffolding:** Root `Cargo.toml`, `clippy.toml`, `rust-toolchain.toml`, and `xtask` (`layers`, `wasm`, `ci`) do not exist yet.
-2. **32-bit Windows & WASM compatibility constraints:**
-   * All crates in L0–L5 must avoid 64-bit-only assumptions (`usize` for money/indices, native-only SQLite in WASM, blocking OS threads on `wasm32`).
-   * Verify `x86_64-unknown-linux-gnu`, `x86_64-pc-windows-msvc`, `i686-pc-windows-msvc`, and `wasm32-unknown-unknown` early in CI.
+### G1. Command registry
+`Session::dispatch` (`crates/engine/src/lib.rs`) matches two string ids and takes no params.
+Done: a `CommandSpec` registry (id, label, menu, shortcut, params schema, `enabled`, `run`) as in
+`docs/contributing.md` › Adding a command, with the UI dispatching through it and a test that
+every command returns `Err`, not a panic, for empty and wrong-type params.
 
-## P1 — Financial Core & Spreadsheet Parity
+### G2. Spreadsheet inventory
+`docs/target-app-parity.md` is an empty template, so parity cannot be measured.
+Done: every tab, calculation and report of the spreadsheet is described there (structure only)
+and mapped to a planned feature.
 
-3. **Monetary & Calendar Primitives (`money`, `time`):** Fixed-point `MinorUnits` (`i64`/`i128`), currency scaling, FX snapshots, and `chrono`-backed `CivilDate` / recurrence rules.
-4. **Double-Entry Model & Undoable Ops (`model`, `ops`):** `PartitionedLedger` with zero-sum split validation and single-step `Op::Batch` undo/redo.
-5. **Analytics & Reference Oracle (`analytics`):** Prefix-sum incremental balances verified against the stateless reference oracle (`OECONOMICAE_VERIFY_ORACLE=1`).
-6. **`finanças_2026.xlsx` Migration (`importers`):** Declarative mapping and automated cent-exact balance verification against the original spreadsheet.
+### G3. Calendar math is hand-written
+`crates/time/src/lib.rs` implements leap years and month lengths itself.
+Done: `oeconomicae-time` wraps `chrono` (checked with `cargo xtask wasm`), keeping its own
+`CivilDate` / `YearMonth` API.
 
-## P2 — Supabase Integration (DB, Auth, Storage)
+### G4. Engine hardcodes data and has non-terminating fallbacks
+`Session::with_supabase_config` creates two demo accounts in BRL and fixes the period to 2026-11.
+`unreachable_fallback_currency` and `fallback_period` call themselves if construction fails, which
+would overflow the stack instead of returning an error.
+Done: accounts come from storage (or an explicit demo constructor used by tests), the period comes
+from an injected clock, and the fallbacks are replaced by `#[allow(clippy::expect_used)]` on the
+literal or by an error.
 
-7. **Supabase Auth:** Sign-in, sign-up, token refresh, and secure local session persistence (OS keyring on desktop, browser storage on WASM).
-8. **Supabase Database Sync:** Schema/RLS design for ledgers, accounts, categories, transactions, splits, and budgets; conflict handling and offline-first sync queue.
-9. **Supabase Storage:** Upload/download of receipt attachments and `.oec` backups with content-addressed hashing (`BlobStore` trait).
+### G17. `cargo xtask wasm` fails on the desktop binary
+`xtask wasm` checks the whole workspace except `xtask`, so it also checks `apps/oeconomicae`,
+which calls `eframe::run_native` (native only) and fails. The library crates pass (checked
+2026-12-02). Done: `xtask wasm` excludes native-only apps (or the app gates its native entry point)
+and the command passes.
 
-## P3 — UI, Reports & Automation
+### G5. No CI
+There is no `.github/workflows/`. Done: a workflow running `cargo xtask ci` and `cargo xtask wasm`
+on Linux, plus a Windows `i686` build.
 
-10. **`egui` Screens (`ui-egui`):** Auth view, Dashboard, virtualized Transaction Register, Budget Matrix, Reports/Charts (`egui_plot`), and Reconciliation view.
-11. **Exporters & Reporting (`exporters`):** PDF/CSV/JSON financial statements.
-12. **CLI, Control Channel & Testing (`oeconomicae-cli`, `testkit`, `panic_hunt`):** Headless command execution, golden table tests, and adversarial command fuzzing.
+## P1: ledger core
+
+### G6. No persistence and no local mode
+Nothing is saved. `AuthScreenState::LocalMode` exists but the login screen cannot reach it.
+Done: a storage trait with a local implementation, and a way to use the app without Supabase.
+
+### G7. Operations, undo and analytics
+No `ops` or `analytics` crate. Done: reversible operations with one history step per action;
+monthly totals per category and running balances, checked against a naive recomputation.
+
+### G8. Categories, budgets and the rest of the model
+`model` has accounts, splits and transactions only. Done: whatever `docs/target-app-parity.md`
+needs (categories, planned amounts per month, recurring entries…).
+
+### G9. Spreadsheet importer
+Done: an importer for the spreadsheet's structure and a synthetic fixture (committed, no real
+data) that imports with cent-exact totals.
+
+## P2: Supabase
+
+### G10. Session handling
+The Supabase session lives only in memory: no token refresh, no secure storage, no sign-up or
+password reset. The password stays in `UiState` after a failed sign-in.
+Done: refresh before expiry, tokens in the OS keyring on desktop, the password cleared after every
+attempt.
+
+### G11. Web sign-in
+On `wasm32`, `SupabaseAuthClient` returns an "unsupported" error, and `ui-egui` signs in on a
+`std::thread`, which the browser does not provide. Done: an async HTTP transport behind a trait,
+used on both targets.
+
+### G12. Schema, RLS and sync
+Nothing exists on the database side. Done: as described in `docs/supabase.md`.
+
+## P3: UI, tools and platforms
+
+### G13. Screens
+Only login, overview text and the account list render. Done: the screens in `docs/ui-design.md`,
+each traced to the spreadsheet.
+
+### G14. Text and number format
+UI strings are hardcoded Portuguese; amounts are not formatted by locale. Done: locale-aware
+number and date formatting; a decision on translation (`docs/architecture.md` › Open decisions).
+
+### G15. Visual check tool
+No offscreen snapshot example. Done: an `ui-egui` example that renders a screen with synthetic
+data to a PNG in both themes.
+
+### G16. Web and CLI apps
+`apps/oeconomicae-web` and `apps/oeconomicae-cli` do not exist.
+
+## Revision history
+
+- 2026-12-02: rewritten from the code as it is; removed items that were already done (workspace,
+  `xtask`) and items copied from another project's scale.
+- 2026-11-16: first version.

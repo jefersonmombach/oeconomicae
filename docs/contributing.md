@@ -26,30 +26,33 @@ the user can act on, never a panic.
 
 ## Money and dates
 
-- `Money` is `i128` minor units plus a `CurrencyCode` carrying its decimal scale. Arithmetic is
-  `checked_*` and fails on currency mismatch. Never use floats, `usize` or `isize` for amounts.
-- Currency is runtime data: JPY has 0 decimals, BHD 3, crypto up to 8. Test money logic at scales
-  0, 2, 4 and 8.
-- Conversion between currencies goes through an explicit rate snapshot, never an implicit one.
-- Dates are `oeconomicae_time::CivilDate` / `YearMonth`. Calendar arithmetic (month ends, leap
-  years, adding months) belongs in `oeconomicae-time`, built on `chrono`. The clock is injected,
-  so tests and projections are deterministic.
+- `Money` is integer minor units (centavos) with its `CurrencyCode`. Arithmetic is `checked_*`
+  and fails on currency mismatch. Never use floats, `usize` or `isize` for amounts.
+- The app works in BRL only. Keep the currency on `Money`, but do not build conversion or other
+  multi-currency features. In the database, amounts are `NUMERIC(14,2)`; convert to and from
+  centavos exactly, never through a float.
+- Splitting an amount (installments, shares) must keep the total: the leftover centavos go to the
+  first part. Test that the parts sum to the total.
+- Dates are `oeconomicae_time::CivilDate`; periods are cycles (free start and end dates, contiguous
+  within a fiscal year), not calendar months. Calendar arithmetic belongs in `oeconomicae-time`,
+  built on `chrono`. The clock is injected, so tests are deterministic.
 
 ## Privacy
 
-- Never commit the real spreadsheet, statements, account numbers, CPF/CNPJ, names or balances, in
-  code, fixtures, tests, logs or screenshots. `*.xlsx` and `private/` are gitignored for this
-  reason; un-ignore a synthetic fixture explicitly.
+- Never commit the real spreadsheet, statements, account numbers, CPF/CNPJ, balances, or names of
+  family members, employers or merchants, in code, fixtures, tests, logs or screenshots.
+  Spreadsheet and statement files (`*.xlsx`, `*.ods`, `*.ofx`) and `private/` are gitignored for
+  this reason; un-ignore a synthetic fixture explicitly.
 - Build fixtures from synthetic data with the same structure as the real file.
 - Do not log tokens, passwords or amounts with payee names.
 
 ## Layering
 
-Put logic in the lowest crate that fits: currency math in `money`, calendar in `time`, data shapes
-in `model`, reversible changes in `ops`, totals and balances in `analytics`, file parsing in
-`importers` (or the standalone `ofx` / `csv-table`), network and disk in `storage`. `engine` wires
-them into commands; `ui-egui` only draws and dispatches. Run `cargo xtask layers` after adding a
-dependency.
+Put logic in the lowest crate that fits: centavos math in `money`, dates and cycles in `time`,
+data shapes and their invariants in `model`, recurring items, installments and envelope reserves in
+`planning`, the cycle view and reports in `analytics`, Supabase calls in `storage`. `engine` wires
+them into commands; `ui-egui` only draws and dispatches. Planned crates are listed in
+`docs/architecture.md` › Crates and layers. Run `cargo xtask layers` after adding a dependency.
 
 ## Adding a command
 
@@ -64,18 +67,19 @@ exposed through that module's `specs()`:
 
 - `id`: `<domain>.<noun>.<verb>`, stable once released;
 - `label`, `menu` path and default `shortcut`;
-- `params`: a short schema string, e.g. `{"accountId":u64,"amountMinor":i128,"memo":str=""}`;
+- `params`: a short schema string, e.g. `{"plannedItemId":uuid,"amountMinor":i64,"date":date}`;
 - `enabled`: returns `Err(reason)` when the command is unavailable (greys the menu item);
-- `run`: validates params, returns JSON, records at most one history step, and refuses to change
-  locked accounts or closed periods.
+- `run`: validates params, writes through `storage` in one atomic call, returns JSON, and refuses
+  to change locked accounts or closed cycles.
 
-Tests for a command: behaviour, undo/redo restores the exact prior state, a locked account is
-rejected without changes, and empty / out-of-range / wrong-type params return `Err`.
+Tests for a command: behaviour against a fake store, a locked account or closed cycle is rejected
+without changes, and empty / out-of-range / wrong-type params return `Err`.
 
 ## UI
 
 - Colours and sizes come from `theme::Tokens`; add a token rather than a literal.
-- Check both themes. Until an offscreen snapshot tool exists, run the app and take a screenshot.
+- Check both themes and both layouts (wide and phone). Until an offscreen snapshot tool exists,
+  run the app and take a screenshot.
 - Use synthetic data in screenshots. Attach them to the PR description; do not commit them.
 
 ## Commits and pull requests
@@ -102,5 +106,7 @@ rejected without changes, and empty / out-of-range / wrong-type params return `E
 
 ## Revision history
 
+- 2026-12-02: aligned with `docs/sheets/gemini.md`: BRL only, cycles, planning layer, commands write
+  through Supabase (no undo history).
 - 2026-12-02: rewritten against the code that exists; removed references to tools and files that
   do not exist yet; added the privacy section.

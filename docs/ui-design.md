@@ -1,16 +1,15 @@
 # UI design
 
-Design tokens, screens and conventions for the `egui` shell (`crates/ui-egui`). The UI is thin:
-it draws what `Session` returns and sends changes through `Session`.
+Design tokens, screens and conventions for the `egui` UI (`crates/ui-egui`), which runs in the
+browser and on Android from one code base. The UI is thin: it draws what `Session` returns and
+sends changes through `Session`.
 
 ## Goals
 
-- **Spreadsheet-familiar, ledger-strict.** People coming from a spreadsheet expect dense tables,
-  keyboard entry (`Tab`, `Enter`, arrows), inline totals and month columns. The ledger still
-  refuses unbalanced entries.
-- **Same app everywhere.** One `egui` code base for Linux, Windows and the browser.
-- **Numbers line up.** Amounts are right-aligned with tabular figures and the currency's own
-  number of decimals.
+- **The spreadsheet, kept.** The main screen is the per-cycle view the family already uses:
+  Principal block with planned and actual columns, envelopes, card totals, carried balance.
+- **Quick entry on the phone.** Spending is entered in the field, in a few taps.
+- **Numbers line up.** Amounts are right-aligned with tabular figures, formatted `1.234,56`.
 
 ## Tokens
 
@@ -30,72 +29,57 @@ Tokens today:
 
 Add these as the screens that need them land:
 
-- `income`, `expense`, `transfer`, `reconciled`, `warning`, `danger`: financial states. Always pair
-  colour with a sign, icon or text.
+- `income`, `expense`, `transfer`, `executed`, `over_budget`: states in the cycle view. Always pair
+  colour with a sign, icon or text (the spreadsheet colours positive, negative and zero balances).
 - `focus`: keyboard focus ring.
-- `row_height`, spacing steps: register density.
+- `row_height`, `touch_target` (at least 48 dp on Android), spacing steps.
 
-## Shell and screens
+## Screens
 
-```text
-+--------------------------------------------------------------+
-| Oeconomicae   Período: 2026-11   [theme]   [user · Sair]      |
-+--------------+-----------------------------------------------+
-| Visão Geral  | Active screen                                 |
-| Contas       |                                               |
-| Lançamentos  |                                               |
-| Orçamentos   |                                               |
-| Relatórios   |                                               |
-| Conciliação  |                                               |
-| Configurações|                                               |
-+--------------+-----------------------------------------------+
-```
+The screens today are the `Screen` enum in `crates/ui-egui/src/state.rs` (Visão Geral, Contas,
+Lançamentos, Orçamentos, Relatórios, Conciliação, Configurações); only login, the overview text
+and the account list draw anything. The target set, from `docs/sheets/gemini.md`:
 
-The screens are the `Screen` enum in `crates/ui-egui/src/state.rs`. Today only the login screen,
-the overview text and the accounts list draw anything; the others say they are under construction.
-
-| Screen | Target content | Spreadsheet source |
+| Screen | Content | Requirement |
 |---|---|---|
-| Login | Supabase e-mail/password sign-in; local mode | — |
-| Visão Geral | balances, month income vs. expense, upcoming bills | see `docs/target-app-parity.md` |
-| Contas | account list with balances | |
-| Lançamentos | virtualized register with inline entry and split editor | |
-| Orçamentos | categories × months matrix: planned, actual, difference | |
-| Relatórios | cash flow and category charts | |
-| Conciliação | statement lines vs. ledger (later) | |
-| Configurações | theme, currency, Supabase account | |
+| Login | e-mail/password sign-in; clear error when offline | gemini.md §1 |
+| **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; card and envelope totals; envelope reserves; totals and cycle balance | §3.2, `docs/target-app-parity.md` |
+| Envelope | Débito, Crédito or Combustível: budget, entries, total, balance (may be negative) | §3.2.2 |
+| Cartão | statements; purchases and parcels per statement; check against the statement; move to next statement; pay | §3.2.3, §3.3 |
+| Lançar | quick entry: amount, description, envelope or card, date (defaults to today) | original.txt (entry in the field) |
+| Contábil | chart of accounts, ledger, trial balance, DRE, account statement | §2, §3.2 |
+| Configurações | fiscal year and cycles, chart of accounts, accounts and cards, recurring templates, household members, theme | §2, §3.1 |
 
-Fill in the "Spreadsheet source" column from `docs/target-app-parity.md` as each screen is
-designed, so every screen traces to something the spreadsheet does.
+## Layout
+
+- **Wide (browser, tablet):** sidebar with the screens; the cycle view as a table with all six
+  columns.
+- **Narrow (phone, below about 600 dp):** bottom navigation (Ciclo, Lançar, Cartão, Mais); the
+  cycle view as a list of blocks, each row showing description, executed state and the relevant
+  amount, with details on tap. "Lançar" is one tap from anywhere.
 
 ## Language and number format
 
-- UI text is Brazilian Portuguese today, hardcoded in `state.rs` and `lib.rs`. If the app is to be
-  translatable, move strings behind keys before there are many of them (open decision 3 in
-  `docs/architecture.md`).
-- Number and date display follow the user's locale (`1.234,56`, `dd/mm/aaaa` for pt-BR), separate
-  from the currency: the currency decides the decimals, the locale decides the separators.
+- UI text is Brazilian Portuguese, written directly in the code for now.
+- Amounts `1.234,56` (with `R$` where a column header does not say it); dates `dd/mm/aaaa`;
+  cycles as `24-Dez à 27-Jan`. Formatting lives in one place (gaps G15).
 
 ## Accessibility
 
-- Every action works by keyboard with no trap; keyboard navigation moves `egui` focus
+- Every action works by keyboard on the web with no trap; keyboard navigation moves `egui` focus
   (`request_focus`), not only a highlight.
 - Text contrast at least 4.5:1, controls 3:1, in both themes.
-- Colour is never the only signal (negative amounts also have a minus sign).
+- Colour is never the only signal (negative amounts also have a minus sign; executed items also
+  have a check).
 - Controls have a name that matches their visible label, so screen readers (AccessKit) read them.
-
-## Platforms
-
-- Desktop: HiDPI through `pixels_per_point`, native file dialogs through `rfd` (L6 only).
-- Web: the sidebar becomes a drawer below about 800 px; file open/save uses browser upload and
-  download.
 
 ## Visual checks
 
-Check both themes with synthetic data. There is no offscreen snapshot tool yet (gaps G15); run the
-app and screenshot it. Screenshots go in the PR description.
+Check both themes and both layouts with synthetic data. There is no offscreen snapshot tool yet
+(gaps G16); run the app and screenshot it. Screenshots go in the PR description.
 
 ## Revision history
 
-- 2026-12-02: rewritten to list the tokens and screens that exist; added language, number format
-  and accessibility sections.
+- 2026-12-02: aligned with `docs/sheets/gemini.md`: cycle view as the main screen, card and quick
+  entry screens, phone layout; desktop considerations removed.
+- 2026-12-02: rewritten to list the tokens and screens that exist.

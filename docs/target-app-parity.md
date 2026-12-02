@@ -1,55 +1,75 @@
 # Spreadsheet parity
 
-Status: **not started** · Last reviewed: 2026-12-02
+Status: **inventory done, nothing implemented** · Last reviewed: 2026-12-02
 
-The target is `finanças_2026.xlsx`, the spreadsheet Oeconomicae replaces. This document describes
-**what the spreadsheet does**, in our own words, and maps each part to a feature. It is how parity
-is measured (`ROADMAP.md`, gaps G2).
+What the spreadsheet does, in our own words, and the feature that replaces each part. The
+**source of truth for behaviour** is `docs/sheets/gemini.md` (with its decisions in section 5)
+and `docs/sheets/original.txt`. The spreadsheet itself (`docs/sheets/Financas_2027_Bradesco.xlsx`
+/ `.ods`, gitignored, never committed) is the reference for the current workflow; where it differs
+from `gemini.md`, `gemini.md` wins.
 
 ## Rules
 
-- **Structure only, never values.** Write tab names, what a row and a column mean, what a formula
-  computes and which cells are totals. Do not copy amounts, balances, account numbers, names,
-  payees or anything that identifies a person or bank account.
-- The spreadsheet itself is never committed (it is covered by `*.xlsx` in `.gitignore`).
+- **Structure only, never values.** Tab names, what rows and columns mean, what formulas compute.
+  No amounts, balances, account numbers, or names of people, employers or merchants.
 - Parity tests use a **synthetic fixture** with the same structure and made-up numbers.
 
-## Tabs
+## Workbook
 
-One row per tab.
+- One file per year and bank account (`Financas_<year>_<bank>`). Originally a Google Sheet (the
+  title uses the Apps Script function `getCurrentSheetName()`, which breaks in Excel and
+  LibreOffice); `.xlsx` and `.ods` exports have the same structure.
+- **Capa** (cover): title, household members, fiscal year.
+- **12 cycle tabs**, named by date range (`24-Dez à 27-Jan`, `28-Jan à 24-Fev`, …,
+  `29-Nov à 31-Dez`). Each has the same blocks, but row positions differ from tab to tab.
+- The 2027 cycles have a gap (28-Jul is in no tab) and overlaps (27–28-Ago in two tabs; the last
+  cycle ends 31-Dez while next year's first starts 24-Dez).
 
-| Tab | Purpose | Rows are | Columns are | Feature in Oeconomicae | Status |
+## Cycle tab blocks
+
+| # | Block | Columns | Behaviour | Feature | Status |
 |---|---|---|---|---|---|
-| _(to fill in)_ | | | | | missing |
+| 1 | Header | — | `Capa title - tab name / fiscal year` | cycle title | missing |
+| 2 | Saldo Transferido do Mês Anterior | Entrada Prev., Entrada Realiz. | first cycle: typed (= bank balance); later: previous tab's "Saldo à Transferir" | opening entry (first cycle) and carried balance | missing |
+| 3 | Lançamentos Mensais (Principal) | Histórico, Executado (check), Entrada Prev., Saída Prev., Entrada Realiz., Saída Realiz. | Realiz. = `if(Executado, Prev., "")`; income, transfers in and fixed/recurring expenses; items vary per cycle | planned items from recurring templates; "Executado" posts to the ledger | missing |
+| 4 | Gastos com Cartão de Crédito e Sub-Planilhas com Orçamento | Saída Prev., Saída Realiz. | one row per sub-sheet: Crédito (Prev. total, Realiz. total), Parceladas (Prev., Realiz.), Combustível (total in both), Débito (total in both) | block totals in the cycle view | missing |
+| 5 | Saldos dos Orçamentos | Saída Prev. | per envelope (Débito, Crédito, Combustível): `max(0, Orçamento − Total)` | envelope reserve in the forecast | missing |
+| 6 | Total | all four | sums of rows 3–5 | cycle totals | missing |
+| 7 | Saldo do Mês | Prev., Realiz. | `Saldo Transferido + Entradas − Saídas` | cycle balance, planned and actual | missing |
+| 8 | Poupança, Saldo à Transferir | Prev., Realiz. | sweeps a positive balance to "Poupança" | **dropped** (gemini.md §5): the whole balance carries over | n/a |
+| 9 | Gastos Dia-a-Dia - Débito | Histórico, Previsto | Orçamento; Total = sum; Saldo = Orçamento − Total (may go negative) | debit envelope; entries post immediately | missing |
+| 10 | Gastos Dia-a-Dia - Crédito | Histórico, Previsto, Realizado | Orçamento; Total Prev./Realiz.; Saldo = Orçamento − Total Prev. | credit envelope; purchases post at purchase date against the card | missing |
+| 11 | Gastos Cartão - Despesas Parceladas | Histórico, Previsto, Realizado | no budget; installments as text (`6/10`, `x/10`), some values computed inline (`=price/2`); subscriptions too | installment plans and card subscriptions; one expense per installment | missing |
+| 12 | Gastos Combustível | Histórico, Realizado | Orçamento; Total; Saldo | fuel envelope; entries post immediately | missing |
 
-## Calculations
+## Known spreadsheet defects (not carried over)
 
-One row per distinct formula pattern (not per cell).
+| Defect | In the system |
+|---|---|
+| The mortgage and reserve-fund rows of block 3 have no Realizado formula, so ticking them changes nothing | every executed item counts; the reserve fund is a transfer from its own asset account |
+| Cycle gap and overlaps | cycles are contiguous and validated |
+| No dates on any entry | every entry has a date; the cycle comes from the date |
+| Installment numbers are free text | installment plans generate numbered parcels |
 
-| Where | What it computes | Inputs | Feature / crate | Status |
-|---|---|---|---|---|
-| _(to fill in)_ | | | | missing |
+## Workflows (from original.txt)
 
-## Views and reports
-
-Charts, summaries, conditional formatting that carries meaning (e.g. red when over budget).
-
-| Where | What it shows | Screen in Oeconomicae | Status |
-|---|---|---|---|
-| _(to fill in)_ | | | missing |
-
-## Workflows
-
-How the spreadsheet is used month to month: what is typed in, what is copied from bank
-statements, what is rolled over to the next month.
-
-- _(to fill in)_
+1. New year: create the cycles; type the opening balance to match the bank account.
+2. Each cycle starts with estimated amounts for recurring items. When a bill arrives, the
+   estimate is corrected; when it is paid, the item is ticked (executed).
+3. Debit and fuel spending is entered as it happens and reduces the envelope.
+4. Credit purchases made in the current cycle are entered in the **next** cycle's Crédito or
+   Parceladas block, as planned.
+5. When the card statement arrives, the planned credit items are checked against it; the totals
+   must match. A purchase made just before closing that the statement did not include moves to
+   the following statement. When the statement is paid, the actual amounts are filled in.
+6. Envelopes can go negative inside their block; in the Principal block their reserve never goes
+   below zero.
 
 ## Status summary
 
-Status per row: `missing`, `partial` or `done`. Parity = done rows / all rows, counted over the
-three tables above.
+0 of 11 blocks done (block 8 is dropped). Parity = done blocks / 11, plus the defects table.
 
 ## Revision history
 
+- 2026-12-02: inventory from `Financas_2027_Bradesco` and `docs/sheets/`; defects table added.
 - 2026-12-02: template created.

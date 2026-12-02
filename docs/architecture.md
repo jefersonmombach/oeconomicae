@@ -2,75 +2,146 @@
 
 Last reviewed: 2026-12-02
 
-This document has two parts: what the code does **today**, and the **target design** it grows
-towards. Anything not in "Current state" is planned, not built. Keep the two apart: when a planned
-piece lands, move it up.
+Two parts: what the code does **today**, and the **target design**. Anything not in "Current
+state" is planned. The requirements behind the target design are `docs/sheets/gemini.md` and
+`docs/sheets/original.txt`; this document says how the code meets them.
 
 ## Current state (2026-12-02)
 
 | Crate | Layer | What it does |
 |---|---|---|
 | `oeconomicae-money` | L0 | `CurrencyCode` (3 ASCII letters + decimal scale), `Money` (`i128` minor units), `checked_add` / `checked_sub` / `checked_neg` with currency-mismatch and overflow errors |
-| `oeconomicae-time` | L0 | `CivilDate`, `YearMonth`, validation. Calendar math is hand-written (see gaps G3) |
-| `oeconomicae-model` | L1 | `Account`, `AccountKind`, `Split`, `Transaction::try_new` (rejects unbalanced or mixed-currency splits) |
+| `oeconomicae-time` | L0 | `CivilDate`, `YearMonth`, validation. Calendar math is hand-written (gaps G3) |
+| `oeconomicae-model` | L1 | `Account`, `AccountKind` (asset, liability, income, expense, equity), `Split`, `Transaction::try_new` (rejects unbalanced or mixed-currency splits) |
 | `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `SupabaseAuthClient::sign_in_with_password` over `ureq` on native targets, an "unsupported" error on `wasm32` |
 | `oeconomicae-engine` | L5 | `Session` with two hardcoded demo accounts, an overview summary, Supabase session state, and `dispatch` for `app.noop` and `auth.signOut` |
-| `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven screens (placeholders), `theme::Tokens` dark/light, `UiState` |
-| `apps/oeconomicae` | app | Desktop binary; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties` |
+| `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
+| `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties` |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
 
-There is no ledger persistence, no command registry, no importer and no web app yet.
+No domain model beyond accounts and transactions, no database schema, no web or Android app.
 
 ## Target design
 
 ### Principles
 
-- **Engine first.** Every feature is reachable without a GUI: from tests, a CLI and (later) an
-  automation interface. The GUI is one client of `Session`.
-- **Everything is a command.** Each user-visible action has a stable id
-  (`<domain>.<noun>.<verb>`, e.g. `ledger.transaction.record`), typed JSON params, an `enabled`
-  predicate and a `run` function. Menus, shortcuts and the CLI dispatch the same ids.
-- **No floating-point money.** Fixed-point minor units with the currency carried alongside;
-  conversions go through explicit FX rate snapshots.
-- **Double entry.** Every transaction's splits sum to zero per currency. Unbalanced data cannot be
-  committed.
-- **Determinism.** The same operations, rates and clock give the same output on every target. The
-  clock is injected; nothing below `engine` reads the system time.
-- **Portable.** Linux, Windows `x86_64` and `i686`, `wasm32-unknown-unknown`. Platform I/O (files,
-  HTTP, secrets, clock) reaches the engine through traits the app injects.
+- **Double entry underneath, spreadsheet on top.** The ledger is strict double entry; the main
+  screen is the spreadsheet's per-cycle view, computed from the ledger and the planning layer.
+- **Ledger and planning are separate.** The ledger holds only what happened (and real card
+  liabilities). Planned values, budgets and future installments live in the planning layer and
+  never touch the trial balance.
+- **Online only.** Supabase is the single store. No local database, no sync, no offline queue.
+- **Rules in Rust, atomicity in the database.** The Rust core validates and builds entries; one
+  database function writes an entry with all its lines in a transaction, and a constraint rejects
+  unbalanced entries.
+- **Exact money.** Integer centavos in Rust, `NUMERIC(14,2)` in PostgreSQL. BRL only.
+- **Everything is a command.** Each user action has a stable id (`<domain>.<noun>.<verb>`), JSON
+  params, an `enabled` predicate and a `run` function, so the UI and tests use the same path.
+- **One UI code base.** `egui`/`eframe` compiled to WebAssembly for the browser and to Android;
+  iOS later. A desktop build exists for development.
+
+### Domain model
+
+**Household and fiscal years**
+
+- `Household`: the family; `Member`: a Supabase user who belongs to it. All data belongs to a
+  household. Every row records who created and last changed it.
+- `FiscalYear`: a year's set of **cycles**. The 2027 fiscal year starts with the first 2027
+  cycle (24-Dez-2026), not on 1 January.
+- `Cycle`: start and end date. Cycles of a fiscal year are contiguous and do not overlap; every
+  date maps to exactly one cycle.
+- `ChartOfAccounts`: several may exist; exactly one is active per fiscal year.
+
+**Ledger**
+
+- `Account`: kind (asset, liability, equity, income, expense), belongs to a chart of accounts.
+  Initial accounts: Bradesco checking (asset), one credit card (liability), Fundo de Reserva
+  (asset), opening balance (equity), and income/expense categories.
+- `JournalEntry`: date, description, two or more `JournalLine`s (account, debit or credit amount).
+  Debits equal credits.
+
+**Planning**
+
+- `RecurringTemplate`: an item that repeats each cycle (salary, bills, subscriptions), with an
+  estimated amount and the accounts it posts to.
+- `PlannedItem`: one item in one cycle's Principal block: description, planned in/out amount,
+  `executed` flag and, once executed, the journal entry it produced. Created from a template or
+  by hand.
+- `Envelope`: budget per cycle for Débito, Crédito and Combustível, with its spending entries.
+- `InstallmentPlan`: card purchase, total, number of installments; generates one parcel per
+  statement (`1/10`…`10/10`), with the leftover centavos on the first.
+
+**Cards**
+
+- `Card`: a liability account plus closing and due days.
+- `Statement`: one per card per closing: closing date, due date, items, paid amount.
+- A credit purchase belongs to one statement; "move to next statement" changes that link, never
+  the purchase date.
+
+### How the spreadsheet maps to entries
+
+| Action | Ledger entry |
+|---|---|
+| Opening balance (first cycle) | debit checking, credit equity |
+| Execute an income item | debit checking, credit income |
+| Execute an expense item | debit expense, credit checking |
+| Reserve-fund withdrawal | debit checking, credit Fundo de Reserva |
+| Débito or Combustível spending | debit expense, credit checking, when entered |
+| Crédito purchase | debit expense, credit card, on the purchase date |
+| Installment parcel | debit expense, credit card, one parcel per statement |
+| Pay a statement | debit card, credit checking |
+
+### Cycle view (the spreadsheet screen)
+
+Computed for one cycle from planned items, envelopes, statements and the ledger:
+
+1. **Saldo Transferido**: the previous cycle's closing balance, planned and actual (first cycle:
+   the opening entry).
+2. **Principal**: planned items with planned and actual columns.
+3. **Card and envelope totals**: Crédito (statement planned / actual), Parceladas, Combustível,
+   Débito.
+4. **Envelope reserves**: `max(0, budget − spent)` for each envelope, planned column only.
+5. **Totals and cycle balance**: `carried + in − out`, planned and actual. The whole balance
+   carries over (the spreadsheet's "Poupança" sweep is dropped).
+
+Inside an envelope block the balance may go negative; in the Principal block the reserve never
+does.
+
+### Accounting views
+
+Chart of accounts, general ledger, trial balance, income statement (DRE) and account statement,
+per cycle or fiscal year.
 
 ### Crates and layers
 
-`cargo xtask layers` enforces the layers registered in `xtask/src/layers.rs`. A crate depends only
-on lower layers. Planned crates are created only when there is code for them.
+`cargo xtask layers` enforces the layers registered in `xtask/src/layers.rs`. The "`core` crate"
+of `gemini.md` is the set of crates up to `engine`. Planned crates are created only when there is
+code for them; a new one is registered in `layers.rs` first.
 
 ```text
-L0  money, time                      built
-    ofx, csv-table                   planned: standalone parsers, no workspace deps
-L1  model                            built (minimal)
-L2  ops                              planned: reversible operations, undo/redo
-    analytics                        planned: balances and monthly totals the spreadsheet computes
-    reconcile, autocat, forecast,    later: see ROADMAP.md › Later
-    triggers
-L3  format                           planned: native file format
-    viewmodels, charting             planned: UI-ready tables and series
-L4  storage                          built (auth only); planned: local store + Supabase sync
-    importers                        planned: spreadsheet import first, then OFX/CSV
-    exporters                        later
-L5  engine                           built (minimal)
-L6  ui-egui                          built (shell)
-    automation, testkit              planned
-app oeconomicae                      built
-    oeconomicae-cli, oeconomicae-web planned
+L0  money                built: centavos arithmetic
+    time                 built: dates; planned: cycles, fiscal years (on chrono)
+L1  model                built (minimal); planned: household, ledger, planning and card types
+L2  planning             planned: recurring instances, installment schedules, envelope reserves
+    analytics            planned: cycle view, trial balance, DRE, account statements
+    reconcile            later: matching statement lines to planned items
+L4  storage              built (auth); planned: PostgREST reads, RPC writes, async transport
+    importers            later: spreadsheet import (optional), card statement PDF
+L5  engine               built (minimal); planned: command registry, session over storage
+L6  ui-egui              built (shell)
+    testkit              planned: synthetic households and spreadsheets for tests
+app oeconomicae          built: desktop, for development
+    oeconomicae-web      planned: wasm32 build
+    oeconomicae-android  planned: Android build
 ```
 
 Rules:
 
 1. Nothing below L6 depends on `egui`, `eframe`, `winit` or `rfd`.
-2. `ofx` and `csv-table` depend on no workspace crate, so they stay reusable.
-3. Everything up to `engine` builds for `wasm32-unknown-unknown`. Native-only code (blocking HTTP,
-   SQLite) sits behind `cfg(not(target_arch = "wasm32"))` or a Cargo feature.
-4. C dependencies only behind features in I/O crates, never on by default for `wasm32`.
+2. Everything up to `engine` builds for `wasm32-unknown-unknown`. Native-only code sits behind
+   `cfg(not(target_arch = "wasm32"))`.
+3. Network calls go through a transport trait the app injects, so the same code runs natively, in
+   the browser and on Android. The UI never blocks on the network.
 
 ### Engine / UI seam
 
@@ -78,60 +149,32 @@ Rules:
 impl Session {
     pub fn dispatch(&mut self, id: &str, params: &serde_json::Value) -> Result<serde_json::Value, EngineError>;
     pub fn commands(&self) -> &[CommandSpec];
-    // read-only projections for the UI: overview, register rows, monthly matrix…
+    // read-only projections: cycle view, statements, ledger, reports…
 }
 ```
 
-Pure view state (active screen, theme, window size, form text) lives in `ui-egui/src/state.rs`.
-Anything that changes numbers, filters or selection goes through `Session`.
-
-### Document model
-
-- `Transaction { date, description, splits }`, `Split { account_id, amount, memo }`,
-  `Account { id, name, kind, currency, locked }`. Categories are accounts of kind income/expense.
-- Budgets, payees and attachments are added when a spreadsheet feature needs them
-  (`docs/target-app-parity.md`).
-- Transactions are partitioned by `YearMonth` so a change in one month only recomputes that month
-  and the running balances after it. Partitions are `Arc`-shared so snapshots (undo, background
-  work) are cheap.
-
-### Operations and history
-
-Every change is an operation that returns its inverse. A user action records at most one history
-step (a whole import is one step). Undo/redo works on those steps.
-
-### Analytics
-
-Monthly totals per category and running balances per account, computed incrementally per
-partition. A naive full recomputation is kept as a test oracle: tests on generated ledgers check
-that the incremental result equals the naive one.
-
-### Persistence and sync
-
-See `docs/supabase.md`. Local storage keeps the app usable offline; Supabase holds the account,
-sync data and attachments.
+Pure view state (active screen, theme, form text) lives in `ui-egui/src/state.rs`.
 
 ### Testing
 
 | Kind | What |
 |---|---|
-| Unit | Per crate, next to the code: money arithmetic across scales, calendar edge cases, zero-sum |
-| Oracle | Incremental analytics vs. naive recomputation on generated ledgers |
-| Engine | One integration binary per crate (`tests/it/main.rs`): dispatch commands, check balances, undo, redo |
+| Unit | Next to the code: centavos arithmetic, cycle contiguity, installment split with leftover centavos, zero-sum |
+| Cycle view | A synthetic household whose cycle view matches hand-computed spreadsheet totals |
+| Engine | One integration binary per crate (`tests/it/main.rs`): dispatch commands against a fake store |
 | Hostile input | Every command with empty, out-of-range and wrong-type params returns `Err`, never panics |
-| Import | Synthetic spreadsheet fixture imports with cent-exact totals |
+| Database | RLS and the posting function tested against a local Supabase (`supabase start`) |
 
 ## Open decisions
 
-1. **Source of truth.** Local-first (local store is authoritative, Supabase syncs) or
-   server-first (Supabase is authoritative, local store is a cache). This decides the sync and
-   conflict design in `docs/supabase.md`. Leaning: local-first.
-2. **Local store.** SQLite on native and OPFS on the web, or one portable snapshot format on both.
-3. **UI language.** Portuguese only, or translatable with English keys (see `docs/ui-design.md`).
+1. **When an installment parcel posts:** at statement closing, or when the statement is checked.
+2. **Spreadsheet import:** whether the 2027 spreadsheet is imported or the app starts fresh.
+3. **iOS:** when, given `egui`'s limited iOS support.
 
 ## Revision history
 
-- 2026-12-02: rewritten. Split current state from target design; removed features copied from
-  another project's scale (Monte Carlo, Bayesian classifier, portfolio returns, 150+ commands);
-  added open decisions.
+- 2026-12-02: aligned with `docs/sheets/gemini.md`: online only, egui on web and Android, cycles
+  instead of months, ledger/planning split, household, cards and statements; dropped local
+  persistence, undo history, multi-currency and desktop targets.
+- 2026-12-02: split current state from target design.
 - 2026-11-16: first version.

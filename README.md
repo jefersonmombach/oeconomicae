@@ -1,15 +1,17 @@
 # Oeconomicae
 
-A personal finance spreadsheet, rebuilt as a native double-entry finance app in Rust.
+A family finance spreadsheet, rebuilt as a double-entry finance app in Rust that keeps the
+spreadsheet's per-cycle view.
 
 > **Status: pre-alpha.** The app starts, signs in to Supabase and shows a navigation shell. It does
 > not store transactions yet. See [ROADMAP.md](ROADMAP.md).
 
-- **Native and portable:** `egui`/`eframe` on `wgpu`, for Linux and Windows (64- and 32-bit), and
-  the same code in the browser through WebAssembly (planned). No Electron, no web view.
-- **Exact money:** amounts are fixed-point integers with their currency; no floating point.
-- **Double entry:** every transaction balances to zero.
-- **Supabase:** sign-in today; sync between devices and attachments planned.
+- **Spreadsheet view on a real ledger:** each pay cycle shows planned and actual amounts,
+  budgets and card statements, on top of strict double-entry accounting.
+- **One Rust code base:** `egui`/`eframe` in the browser (WebAssembly) and on Android (planned).
+  No Electron, no web view.
+- **Exact money:** integer centavos; no floating point.
+- **Supabase:** login and data for the whole household, online only.
 
 ## Get started
 
@@ -17,7 +19,7 @@ A personal finance spreadsheet, rebuilt as a native double-entry finance app in 
 git clone https://github.com/jefersonmombach/oeconomicae.git
 cd oeconomicae
 cp supabase.properties.example supabase.properties   # fill in your project's URL and anon key
-cargo run -p oeconomicae
+cargo run -p oeconomicae      # desktop build, for development
 ```
 
 Linux needs a few system packages first; see [docs/development.md](docs/development.md).
@@ -26,13 +28,14 @@ Linux needs a few system packages first; see [docs/development.md](docs/developm
 
 | Read | For |
 |---|---|
+| [docs/sheets/gemini.md](docs/sheets/gemini.md), [original.txt](docs/sheets/original.txt) | what the app must do (source of truth) |
 | [ROADMAP.md](ROADMAP.md) | stage, milestones, current focus |
 | [docs/architecture.md](docs/architecture.md) | what is built today and the target design |
 | [docs/development.md](docs/development.md) | build, run, configure, test |
 | [docs/contributing.md](docs/contributing.md) | rules, adding a command, PR checklist |
 | [docs/gaps.md](docs/gaps.md) | ranked work list |
-| [docs/target-app-parity.md](docs/target-app-parity.md) | what the spreadsheet does, and how far along we are |
-| [docs/supabase.md](docs/supabase.md) | auth, schema, security rules, sync |
+| [docs/target-app-parity.md](docs/target-app-parity.md) | how the spreadsheet works, and how far along we are |
+| [docs/supabase.md](docs/supabase.md) | auth, schema, security rules, database functions |
 | [docs/ui-design.md](docs/ui-design.md) | tokens, screens, accessibility |
 | [AGENTS.md](AGENTS.md) | rules for coding agents |
 | [SECURITY.md](SECURITY.md) | reporting a vulnerability |

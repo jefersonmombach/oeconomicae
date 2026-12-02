@@ -9,18 +9,21 @@ Build, run, configure and test Oeconomicae. Rules are in `AGENTS.md` and `docs/c
   ```sh
   sudo apt install pkg-config libxkbcommon-dev libwayland-dev libx11-dev libegl1-mesa-dev
   ```
-- Extra targets, when you need them:
+- The web target, for `cargo xtask wasm`:
   ```sh
-  rustup target add wasm32-unknown-unknown        # cargo xtask wasm
-  rustup target add i686-pc-windows-msvc x86_64-pc-windows-msvc
+  rustup target add wasm32-unknown-unknown
   ```
+  Android build instructions arrive with the Android app (gaps G14).
 
 ## Build and run
 
 ```sh
-cargo run -p oeconomicae                                   # desktop app
+cargo run -p oeconomicae                                   # desktop build, for development
 cargo run -p oeconomicae -- --config supabase.properties   # with a Supabase project
 ```
+
+The app targets the browser and Android; the desktop build is the quickest way to run it while
+developing. The web and Android apps do not exist yet (gaps G14).
 
 The app looks for its Supabase configuration in this order:
 
@@ -28,8 +31,8 @@ The app looks for its Supabase configuration in this order:
 2. the `OECONOMICAE_CONFIG` environment variable;
 3. `./supabase.properties`, if it exists.
 
-Without one, the login screen shows a hint to pass `--config` and sign-in does nothing. A local
-mode without Supabase is planned (gaps G6).
+Without one, the login screen shows a hint to pass `--config` and sign-in does nothing. The app is
+online only: there is no mode without Supabase.
 
 ### Supabase configuration
 
@@ -51,7 +54,7 @@ stay usable. Use `--release` for timing.
 ```sh
 cargo xtask layers    # check crate layering against xtask/src/layers.rs
 cargo xtask wasm      # cargo check --workspace --target wasm32-unknown-unknown (excluding xtask);
-                      # currently fails on apps/oeconomicae, the crates pass (gaps G17)
+                      # currently fails on apps/oeconomicae, the crates pass (gaps G6)
 cargo xtask ci        # fmt --check, clippy -D warnings, tests, layers
 cargo xtask version   # print the workspace version
 ```
@@ -71,18 +74,17 @@ them, go in one binary per crate: `crates/<name>/tests/it/main.rs`.
 
 ```sh
 cargo xtask wasm
-cargo check --workspace --exclude xtask --target i686-pc-windows-msvc   # needs the target installed
 ```
-
-Cross-checking Windows from Linux only type-checks; linking needs a Windows toolchain.
 
 ## Debugging
 
 - `RUST_LOG` is not wired yet; there is no logging crate in the workspace.
-- To try sign-in without your real project, create a separate Supabase project (or a local one
-  with the Supabase CLI) and point `--config` at it.
+- To try sign-in without your real project, run a local Supabase with the Supabase CLI
+  (`supabase start`) and point `--config` at it. Never test against the household's real data.
 
 ## Revision history
 
+- 2026-12-02: targets are web and Android (desktop for development); online only; Windows
+  cross-checks removed.
 - 2026-12-02: rewritten to describe only commands and flags that exist. Removed the planned CLI,
   control channel, MCP, corpus, web build and debug variables; they return here when they land.

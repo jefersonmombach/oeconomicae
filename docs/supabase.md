@@ -1,7 +1,8 @@
 # Supabase
 
-How Oeconomicae uses Supabase: what works today, the target design, and the rules that keep user
-data safe.
+How Oeconomicae uses Supabase: what works today, the target design, and the rules that keep the
+household's data safe. Supabase is the **only** store: the app is online only and talks to it
+through its API (Auth, PostgREST, RPC).
 
 ## Today
 
@@ -9,65 +10,75 @@ data safe.
   `supabase.anon_key`, parsed by `SupabaseConfig` in `crates/storage`. See
   `docs/development.md` › Supabase configuration.
 - **Sign-in:** `SupabaseAuthClient::sign_in_with_password` posts to
-  `/auth/v1/token?grant_type=password` over `ureq` with the platform certificate verifier. Native
-  only; on `wasm32` it returns an "unsupported" error (gaps G11).
-- **Session:** access and refresh tokens, user id, e-mail and display name, held in memory by
-  `Session`. No refresh, no persistence (gaps G10).
-- Nothing else: no tables, policies, buckets or sync.
+  `/auth/v1/token?grant_type=password` over `ureq`. Native only; on `wasm32` it returns an
+  "unsupported" error (gaps G9).
+- **Session:** tokens and user info held in memory by `Session`. No refresh (gaps G8).
+- Nothing else: no tables, policies, functions or buckets.
 
 ## Security rules
 
 1. The app only ever holds the **anon (publishable) key**. The `service_role` key never goes in the
    app, the repository, `supabase.properties` or a log.
-2. **Every table has Row Level Security enabled**, with policies that limit rows to their owner
-   (`user_id = auth.uid()`). A table without RLS is a bug.
-3. Storage buckets are **private**; object paths start with the owner's user id and policies check
-   it.
-4. Tokens are stored with the OS keyring on desktop. Passwords are never stored.
-5. Changes to the live project (schema, policies, buckets, keys) are made through migrations in the
-   repository and need the owner's approval.
+2. **Every table has Row Level Security enabled.** Rows belong to a household; policies allow
+   access only to members of that household. A table without RLS is a bug.
+3. Writes to the ledger go through the posting function, not direct inserts, so an entry and its
+   lines are written together or not at all.
+4. Storage buckets (statement PDFs, later) are **private**; object paths start with the household
+   id and policies check membership.
+5. Passwords are never stored. On the web, the session lives in browser storage; on Android, in
+   the platform's secure storage.
+6. Changes to the live project (schema, policies, functions, buckets, keys) are made through
+   migrations in the repository and need the owner's approval.
 
-## Target design
+## Schema (draft)
 
-### Schema (draft)
-
-Mirror the document model, one row per entity, all with `user_id uuid not null references
-auth.users`, `id uuid primary key`, `updated_at timestamptz`:
+All tables have `id uuid primary key`, `household_id uuid not null`, `created_by` and
+`updated_by uuid references auth.users`, `created_at` and `updated_at timestamptz`. Amounts are
+`NUMERIC(14,2)`, never floating point.
 
 | Table | Holds |
 |---|---|
-| `ledgers` | a book of accounts (a user may have several) |
-| `accounts` | accounts and categories, with currency code and scale |
-| `transactions` | date, description, ledger |
-| `splits` | transaction, account, `amount_minor numeric` (not float), memo |
-| `budgets` | planned amount per category per month |
+| `households`, `household_members` | the family and its users (`user_id`, role) |
+| `fiscal_years` | year label |
+| `cycles` | fiscal year, start date, end date; an exclusion constraint forbids overlaps |
+| `charts_of_accounts` | name, fiscal year, `active` (one active per fiscal year) |
+| `accounts` | chart, code, name, kind (asset, liability, equity, income, expense) |
+| `journal_entries` | date, description, cycle (derived from the date) |
+| `journal_lines` | entry, account, debit, credit |
+| `recurring_templates` | description, estimated amount, direction, accounts |
+| `planned_items` | cycle, template (optional), description, planned in/out, executed, entry (once executed) |
+| `envelopes` | cycle, kind (débito, crédito, combustível), budget |
+| `envelope_items` | envelope, date, description, amount, entry |
+| `cards` | liability account, closing day, due day |
+| `statements` | card, closing date, due date, paid entry |
+| `statement_items` | statement, purchase entry or installment parcel, checked |
+| `installment_plans` | card, purchase date, description, total, count |
 
-Amounts are stored as integers in minor units with the currency's scale on the account, never as
-floating point. Whether the zero-sum rule is also enforced in the database (a constraint trigger
-per transaction) is part of the sync decision below.
+### Invariants enforced in the database
 
-### Migrations
+- A journal entry's lines balance: a deferred constraint trigger checks
+  `sum(debit) = sum(credit)` per entry at commit.
+- Cycles of a fiscal year do not overlap (exclusion constraint on the date range); contiguity is
+  checked by the Rust core when cycles are created.
+- One active chart of accounts per fiscal year (partial unique index).
 
-SQL migrations live in `supabase/migrations/` and are applied with the Supabase CLI (`supabase db
-push` against the project, `supabase start` for a local stack). Each migration that adds a table
-also enables RLS and adds its policies in the same file.
+### Functions (RPC)
 
-### Sync
+- `post_entry(entry jsonb)`: inserts an entry and its lines in one transaction and returns its id.
+- `execute_planned_item(item uuid, amount numeric, date date)`: posts the entry and marks the item
+  executed, atomically.
 
-Open decision 1 in `docs/architecture.md` decides between local-first and server-first. Either way
-the design must answer, before code is written:
+Each function checks household membership itself (`security invoker`, so RLS applies).
 
-- What is the unit of sync? A whole transaction with its splits, so a partial sync can never leave
-  an unbalanced transaction.
-- How are conflicts resolved when two devices edit the same transaction offline? Last-write-wins
-  per transaction is the simplest option that keeps the zero-sum rule.
-- How are deletions propagated (tombstones)?
-- How does the app show sync state (online, offline queue, error)?
+## Migrations
 
-### Storage
-
-Receipts and backups go in a private bucket, at `<user_id>/<ledger_id>/<content hash>`.
+SQL migrations live in `supabase/migrations/` and are applied with the Supabase CLI: `supabase
+start` for a local stack, `supabase db push` for the project. A migration that adds a table also
+enables RLS and adds its policies in the same file. RLS and functions are tested against the local
+stack.
 
 ## Revision history
 
-- 2026-12-02: first version, from the code and the sync section of the old architecture doc.
+- 2026-12-02: aligned with `docs/sheets/gemini.md`: online only (sync section removed), household
+  RLS, posting functions, schema for cycles, planning and cards.
+- 2026-12-02: first version.

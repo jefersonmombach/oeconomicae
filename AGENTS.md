@@ -93,7 +93,7 @@ SHOULD, say so and why in the PR.
 Oeconomicae turns a family finance spreadsheet into an app with the same per-cycle view, built
 from sections configured per fiscal year: Rust and `egui` on the web and Android, Supabase for login
 and data. The product name is **Oeconomicae**; crates, binaries and file names are lowercase
-(`oeconomicae-*`). Stage: **M1** (see `ROADMAP.md`).
+(`oeconomicae-*`). Stage: **M2** (see `ROADMAP.md`).
 
 What exists today (everything else in `docs/architecture.md` is planned):
 
@@ -105,9 +105,11 @@ crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), F
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
 crates/storage   L4  SupabaseConfig (.properties), SupabaseAuthClient (password sign-in, native only)
-crates/engine    L5  Session: demo accounts, overview; command registry (`commands.rs`, `auth.signOut`)
+crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
+                     cycle_totals); command registry (`commands.rs`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState
-apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`)
+apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,
+                     `--demo`); the only place that reads the clock (`LocalClock`)
 xtask/               cargo xtask layers | ci | wasm | version
 ```
 

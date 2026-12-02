@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use chrono::{Datelike, Days, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeError {
@@ -144,14 +144,33 @@ impl CivilDate {
             .ok_or(TimeError::OutOfRange)
     }
 
+    /// The same day `months` months later; clamped to the month's last day (31-Jan + 1 = 28/29-Feb).
+    pub fn checked_add_months(self, months: u32) -> Result<Self, TimeError> {
+        self.0
+            .checked_add_months(Months::new(months))
+            .map(Self)
+            .ok_or(TimeError::OutOfRange)
+    }
+
     /// The next day.
     pub fn succ(self) -> Result<Self, TimeError> {
         self.0.succ_opt().map(Self).ok_or(TimeError::OutOfRange)
     }
 
+    /// The previous day.
+    pub fn pred(self) -> Result<Self, TimeError> {
+        self.0.pred_opt().map(Self).ok_or(TimeError::OutOfRange)
+    }
+
     /// Signed number of days from `self` to `other` (positive when `other` is later).
     pub fn days_until(self, other: Self) -> i64 {
         other.0.signed_duration_since(self.0).num_days()
+    }
+}
+
+impl From<NaiveDate> for CivilDate {
+    fn from(value: NaiveDate) -> Self {
+        Self(value)
     }
 }
 
@@ -312,6 +331,9 @@ mod tests {
         assert_eq!(YearMonth::new(2026, 13), Err(TimeError::InvalidMonth(13)));
         assert_eq!(d(2026, 12, 31).succ(), Ok(d(2027, 1, 1)));
         assert_eq!(d(2024, 2, 28).checked_add_days(1), Ok(d(2024, 2, 29)));
+        assert_eq!(d(2027, 1, 1).pred(), Ok(d(2026, 12, 31)));
+        assert_eq!(d(2026, 12, 24).checked_add_months(2), Ok(d(2027, 2, 24)));
+        assert_eq!(d(2027, 1, 31).checked_add_months(1), Ok(d(2027, 2, 28)));
         assert_eq!(d(2026, 12, 24).days_until(d(2027, 1, 27)), 34);
         assert_eq!(d(2026, 12, 24).to_string(), "2026-12-24");
     }
@@ -321,6 +343,8 @@ mod tests {
         let last = CivilDate(NaiveDate::MAX);
         assert_eq!(last.succ(), Err(TimeError::OutOfRange));
         assert_eq!(last.checked_add_days(u32::MAX), Err(TimeError::OutOfRange));
+        assert_eq!(last.checked_add_months(1), Err(TimeError::OutOfRange));
+        assert_eq!(CivilDate(NaiveDate::MIN).pred(), Err(TimeError::OutOfRange));
         assert!(CivilDate::new(i32::MAX, 1, 1).is_err());
     }
 

@@ -1,6 +1,6 @@
 # Oeconomicae roadmap
 
-**Stage: M1, domain model** · Last reviewed: 2026-12-02
+**Stage: M2, Supabase** · Last reviewed: 2026-12-02
 
 Oeconomicae turns a family finance spreadsheet into an app that keeps its per-cycle view, built
 from sections the family configures per fiscal year: Rust and `egui` in the browser and on
@@ -16,8 +16,8 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 | Milestone | Scope | Done when | Status |
 |---|---|---|---|
 | **M0** Skeleton | Workspace, lints, `xtask`, `money`, `time`, `model`, Supabase sign-in, `egui` shell | the app starts, signs in and checks pass | **done** |
-| **M1** Domain model | Command registry; cycles and fiscal years on `chrono`; household; configuration (money accounts, sections with their attributes, recurring templates); entries, transfers, budgets, installments, statements, adjustments; balance rules | a synthetic household configured like the spreadsheet produces, in tests, the spreadsheet's cycle totals | **in progress** |
-| **M2** Supabase | Schema, household RLS, constraints, audit log, functions, migrations; session refresh; async transport | the domain model reads and writes a local Supabase with RLS and constraints tested | planned |
+| **M1** Domain model | Command registry; cycles and fiscal years on `chrono`; household; configuration (money accounts, sections with their attributes, recurring templates); entries, transfers, budgets, installments, statements, adjustments; balance rules | a synthetic household configured like the spreadsheet produces, in tests, the spreadsheet's cycle totals | **done** |
+| **M2** Supabase | Schema, household RLS, constraints, audit log, functions, migrations; session refresh; async transport | the domain model reads and writes a local Supabase with RLS and constraints tested | **in progress** |
 | **M3** Configuration | Fiscal-year setup screens: money accounts, sections, cycles, templates; start the year; copy to the next year | a fiscal year is configured and started in the app | planned |
 | **M4** Cycle view | The spreadsheet screen: Principal with "Executado", budgets, subsheet totals, transfers, carried balance, cycle closing against the bank balance | a cycle is planned, executed and closed in the app | planned |
 | **M5** Cards | Statements, move item to next statement, manual checking, automatic installments, statement payment | a card statement is checked and paid in the app | planned |
@@ -27,12 +27,12 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 
 ## Current focus
 
-1. ~~Command registry in `engine` (gaps G1)~~ — done 2026-12-02.
-2. ~~Cycles and fiscal years in `oeconomicae-time`, on `chrono` (gaps G3)~~ — done 2026-12-02.
-3. ~~Configuration and operation types in `oeconomicae-model` (gaps G2)~~ — done 2026-12-02.
-4. ~~Balances, budget reserves and cycle totals in a new `analytics` crate (gaps G20)~~ — done
-   2026-12-02.
-5. Remove the engine's hardcoded accounts and period (gaps G4).
+M1 finished on 2026-12-02 (gaps G1, G2, G3, G4, G20). Next, for M2:
+
+1. Schema, household RLS, constraints, audit log and functions as migrations, tested against a
+   local Supabase (gaps G7).
+2. Async HTTP transport for auth, PostgREST and RPC on every target (gaps G9).
+3. Session refresh and storage; password cleared after every attempt (gaps G8).
 
 ## Later
 
@@ -42,6 +42,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-02: M1 done; stage M2.
 - 2026-12-02: no double entry; new M3 for fiscal-year configuration before operation; accounting
   views (old M5) removed.
 - 2026-12-02: no spreadsheet import and no iOS version.

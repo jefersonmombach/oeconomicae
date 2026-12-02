@@ -34,8 +34,10 @@ with gaps and overlaps rejected. Was: `crates/time/src/lib.rs` implemented leap 
 `oeconomicae-time` wraps `chrono` and adds `Cycle` and `FiscalYear`, checked with
 `cargo xtask wasm`.
 
-### G4. Engine hardcodes data and has non-terminating fallbacks
-`Session::with_supabase_config` creates two demo accounts and fixes the period to 2026-11.
+### G4. Engine hardcodes data and has non-terminating fallbacks — done 2026-12-02
+`Session::new(clock, config)` starts empty; `load_demo` loads a synthetic household whose year holds
+today; the app injects `LocalClock`; the recursive fallbacks are gone. Loading real data waits for
+G7. Was: `Session::with_supabase_config` created two demo accounts and fixes the period to 2026-11.
 `unreachable_fallback_currency` and `fallback_period` call themselves if construction fails, which
 would overflow the stack instead of returning an error. Done: data comes from storage (or a demo
 constructor used by tests), the current date from an injected clock, and the fallbacks are
@@ -120,6 +122,7 @@ to a PNG in both themes.
 
 ## Revision history
 
+- 2026-12-02: G4 done; M1 complete.
 - 2026-12-02: G20 done.
 - 2026-12-02: G2 and G3 done; balances moved from G2 to the new G20.
 - 2026-12-02: G1 done.

@@ -1,10 +1,26 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use oeconomicae_engine::{EngineError, Session, SupabaseSession};
+use std::sync::Arc;
+
+use oeconomicae_engine::{EngineError, FixedClock, Session, SupabaseSession};
+use oeconomicae_time::CivilDate;
 use serde_json::{Value, json};
 
+fn empty() -> Session {
+    Session::new(
+        Arc::new(FixedClock(CivilDate::new(2027, 1, 10).unwrap())),
+        None,
+    )
+}
+
+fn with_demo() -> Session {
+    let mut session = empty();
+    session.load_demo().unwrap();
+    session
+}
+
 fn signed_in() -> Session {
-    let mut session = Session::new();
+    let mut session = with_demo();
     session.set_supabase_session(SupabaseSession {
         access_token: "tok".to_string(),
         refresh_token: "ref".to_string(),
@@ -43,8 +59,8 @@ fn hostile_params() -> Vec<Value> {
 
 #[test]
 fn every_command_survives_hostile_params_in_every_state() {
-    let sessions = [Session::new(), signed_in()];
-    for spec in Session::new().commands() {
+    let sessions = [empty(), with_demo(), signed_in()];
+    for spec in empty().commands() {
         for base in &sessions {
             for params in hostile_params() {
                 let mut session = base.clone();
@@ -62,7 +78,7 @@ fn every_command_survives_hostile_params_in_every_state() {
 
 #[test]
 fn command_ids_are_unique_and_well_formed() {
-    let commands = Session::new().commands();
+    let commands = empty().commands();
     assert!(!commands.is_empty());
     let mut seen = std::collections::HashSet::new();
     for spec in commands {
@@ -84,7 +100,7 @@ fn command_ids_are_unique_and_well_formed() {
 
 #[test]
 fn dispatch_refuses_unknown_and_disabled_commands_without_changing_state() {
-    let mut session = Session::new();
+    let mut session = empty();
     assert!(matches!(
         session.dispatch("no.such", &Value::Null),
         Err(EngineError::UnknownCommand(_))

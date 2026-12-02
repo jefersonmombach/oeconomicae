@@ -20,6 +20,7 @@ Build, run, configure and test Oeconomicae. Rules are in `AGENTS.md` and `docs/c
 ```sh
 cargo run -p oeconomicae                                   # desktop build, for development
 cargo run -p oeconomicae -- --config supabase.properties   # with a Supabase project
+cargo run -p oeconomicae -- --demo                         # synthetic demo household, no sign-in
 ```
 
 The app targets the browser and Android; the desktop build is the quickest way to run it while
@@ -84,6 +85,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-02: `--demo` flag.
 - 2026-12-02: targets are web and Android (desktop for development); online only; Windows
   cross-checks removed.
 - 2026-12-02: rewritten to describe only commands and flags that exist. Removed the planned CLI,

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+oeconomicae-analytics = { path = "../analytics" }
 oeconomicae-model = { path = "../model" }
 oeconomicae-money = { path = "../money" }
 oeconomicae-storage = { path = "../storage" }

@@ -16,9 +16,9 @@ says how the code meets them.
 | `oeconomicae-model` | L1 | Typed UUID ids; `Configuration` (`MoneyAccount`, `Section` with its attributes, `RecurringTemplate`) and its validation; `FiscalYearBook` (configuring → operating → closed, frozen configuration, copy to next year, entry and transfer checks); `Entry`, `Transfer`, `Budget`, `InstallmentPlan` (parcels), `Statement`, `Adjustment`; `settles_into` (the checking account a section's entries count in) |
 | `oeconomicae-analytics` | L2 | `Records` of a year; `balance` (opening + settled entries + transfers + adjustments up to a date); `entry_cycle` and `budget_cycle_for` (card entries count in the cycle their statement is paid, the open statement for new purchases); `budget_status` (budget, spent, remaining, reserve); `cycle_totals` (carried, Principal, transfers, sub-sheets, reserves, adjustments, planned and actual closing) |
 | `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `SupabaseAuthClient::sign_in_with_password` over `ureq` on native targets, an "unsupported" error on `wasm32` |
-| `oeconomicae-engine` | L5 | `Session` with two hardcoded demo accounts, an overview summary, Supabase session state, and the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`); one command, `auth.signOut` |
+| `oeconomicae-engine` | L5 | `Session`: injected `Clock` (`FixedClock` for tests), the loaded fiscal year and its records (`YearData`; empty until storage loads one, or the synthetic demo household via `load_demo`), current cycle, `cycle_totals`, overview, Supabase session state, and the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`); one command, `auth.signOut` |
 | `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
-| `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties` |
+| `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties`; `--demo` loads the demo household and skips sign-in; `LocalClock` gives today's local date |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
 
 Reports by section are not computed yet. No database schema, no web or Android app.
@@ -151,7 +151,7 @@ L2  planning             planned: recurring instances, installment schedules, bu
     reconcile            later: matching statement PDF lines to entries
 L4  storage              built (auth); planned: PostgREST reads, RPC writes, async transport
     importers            later: card statement PDF
-L5  engine               built: command registry; planned: session over storage
+L5  engine               built: command registry, session over a loaded year; planned: loading from storage
 L6  ui-egui              built (shell)
     testkit              planned: synthetic households for tests
 app oeconomicae          built: desktop, for development
@@ -199,6 +199,7 @@ None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › 
 
 ## Revision history
 
+- 2026-12-02: G4 done: injected clock, session holds the loaded fiscal year, demo household.
 - 2026-12-02: analytics built (G20); cards name the checking account they are paid from, and
   card entries settle into it.
 - 2026-12-02: no double entry: money accounts, configurable sections (per fiscal year, set before

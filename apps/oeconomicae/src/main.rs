@@ -11,7 +11,11 @@ use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use std::sync::Arc;
+
+use oeconomicae_engine::Clock;
 use oeconomicae_storage::SupabaseConfig;
+use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
 fn resolve_config_path() -> Option<PathBuf> {
@@ -41,22 +45,28 @@ fn resolve_config_path() -> Option<PathBuf> {
     None
 }
 
+/// Today's date in the machine's local time zone. The only place the app reads the clock.
+#[derive(Debug)]
+struct LocalClock;
+
+impl Clock for LocalClock {
+    fn today(&self) -> CivilDate {
+        CivilDate::from(chrono::Local::now().date_naive())
+    }
+}
+
 fn load_launch_config() -> AppLaunchConfig {
+    let mut launch = AppLaunchConfig::new(Arc::new(LocalClock));
+    launch.demo = env::args().skip(1).any(|arg| arg == "--demo");
     let Some(path) = resolve_config_path() else {
-        return AppLaunchConfig::default();
+        return launch;
     };
 
-    let label = path.display().to_string();
-    match SupabaseConfig::from_properties_file(&path) {
-        Ok(cfg) => AppLaunchConfig {
-            supabase_config: Ok(Some(cfg)),
-            config_source_label: label,
-        },
-        Err(err) => AppLaunchConfig {
-            supabase_config: Err(err.to_string()),
-            config_source_label: label,
-        },
-    }
+    launch.config_source_label = path.display().to_string();
+    launch.supabase_config = SupabaseConfig::from_properties_file(&path)
+        .map(Some)
+        .map_err(|err| err.to_string());
+    launch
 }
 
 fn main() -> ExitCode {

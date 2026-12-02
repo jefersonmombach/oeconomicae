@@ -5,9 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+chrono = { workspace = true, features = ["clock"] }
 eframe.workspace = true
 egui.workspace = true
+oeconomicae-engine = { path = "../../crates/engine" }
 oeconomicae-storage = { path = "../../crates/storage" }
+oeconomicae-time = { path = "../../crates/time" }
 oeconomicae-ui-egui = { path = "../../crates/ui-egui" }
 
 [lints]

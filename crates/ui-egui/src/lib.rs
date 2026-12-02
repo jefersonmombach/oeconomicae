@@ -10,10 +10,11 @@
 pub mod state;
 pub mod theme;
 
+use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
-use oeconomicae_engine::{Session, SupabaseConfig, SupabaseSession, Value};
+use oeconomicae_engine::{Clock, Session, SupabaseConfig, SupabaseSession, Value};
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
 
@@ -22,13 +23,19 @@ use theme::Tokens;
 pub struct AppLaunchConfig {
     pub supabase_config: Result<Option<SupabaseConfig>, String>,
     pub config_source_label: String,
+    /// Today's date in the user's time zone.
+    pub clock: Arc<dyn Clock>,
+    /// Load the synthetic demo household and skip sign-in (development only).
+    pub demo: bool,
 }
 
-impl Default for AppLaunchConfig {
-    fn default() -> Self {
+impl AppLaunchConfig {
+    pub fn new(clock: Arc<dyn Clock>) -> Self {
         Self {
             supabase_config: Ok(None),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
+            clock,
+            demo: false,
         }
     }
 }
@@ -62,8 +69,16 @@ impl OeconomicaeApp {
         };
         tokens.apply_visuals(&cc.egui_ctx, ui_state.dark_mode);
 
+        let mut session = Session::new(launch.clock, supabase_config);
+        if launch.demo {
+            match session.load_demo() {
+                Ok(()) => ui_state.auth_state = AuthScreenState::LocalMode,
+                Err(err) => ui_state.last_error = Some(err.to_string()),
+            }
+        }
+
         Self {
-            session: Session::with_supabase_config(supabase_config),
+            session,
             ui_state,
             pending_login: None,
         }
@@ -228,7 +243,17 @@ impl eframe::App for OeconomicaeApp {
             ui.horizontal(|ui| {
                 ui.heading("Oeconomicae");
                 ui.separator();
-                ui.label(format!("Período: {}", overview.active_period));
+                match (overview.fiscal_year, overview.current_cycle) {
+                    (Some(year), Some(cycle)) => {
+                        ui.label(format!("Exercício {year} · Ciclo {cycle}"));
+                    }
+                    (Some(year), None) => {
+                        ui.label(format!("Exercício {year} · hoje está fora dos ciclos"));
+                    }
+                    (None, _) => {
+                        ui.colored_label(tokens.text_muted, "Nenhum exercício carregado");
+                    }
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let theme_label = if self.ui_state.dark_mode {
                         "Tema: Escuro"

@@ -14,7 +14,11 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   `/auth/v1/token?grant_type=password` over `ureq`. Native only; on `wasm32` it returns an
   "unsupported" error (gaps G9).
 - **Session:** tokens and user info held in memory by `Session`. No refresh (gaps G8).
-- Nothing else: no tables, policies, functions or buckets.
+- **Database:** the schema, policies, triggers and functions below exist as migrations in
+  `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
+  They are not applied to the live project, and the app does not read or write them yet (gaps
+  G9, G19).
+- No storage buckets.
 
 ## Security rules
 
@@ -31,69 +35,106 @@ model; the requirements are `docs/sheets/gemini.md` §2.
 6. Changes to the live project (schema, policies, functions, buckets, keys) are made through
    migrations in the repository and need the owner's approval.
 
-## Schema (draft)
+## Schema
 
-All tables have `id uuid primary key`, `household_id uuid not null`, `created_by` and
-`updated_by uuid references auth.users`, `created_at` and `updated_at timestamptz`. Amounts are
-`NUMERIC(14,2)`, never floating point.
+Migrations: `20261202000001_households.sql` (households, members, audit log, helpers),
+`20261202000002_fiscal_years.sql` (configuration and records, invariants, RLS),
+`20261202000003_functions.sql` (RPC).
+
+Every table of a fiscal year has `id uuid primary key`, `household_id`, `fiscal_year_id`,
+`created_at` and `updated_at`. Foreign keys include `fiscal_year_id`, and
+`(fiscal_year_id, household_id)` references `fiscal_years`, so a row can only point at rows of its
+own year and household. Who changed what is in `audit_log`, not in per-row columns. Amounts are
+`NUMERIC(14,2)`, never floating point; the currency is BRL. Helpers live in the `private` schema,
+which the Data API does not expose.
 
 | Table | Holds |
 |---|---|
-| `households`, `household_members` | the family and its users (`user_id`, role) |
-| `fiscal_years` | label, state (`configuring`, `operating`, `closed`), copied-from year |
-| `cycles` | fiscal year, start date, end date, state (`open`, `closed`), bank balance entered at closing |
-| `money_accounts` | fiscal year, name, kind (`checking`, `card`), closing and due days and `paid_from` checking account (cards), opening balance |
-| `sections` | fiscal year, name, order, `display`, `direction`, `means` (money account), `settlement`, default budget (null = no budget), `installments_allowed` |
-| `recurring_templates` | fiscal year, section, description, estimated amount, direction |
-| `budgets` | cycle, section, amount |
-| `entries` | cycle, section, date, description, direction, planned amount, settled amount, executed, settled_at, statement, installment plan and number |
+| `households`, `household_members` | the family and its users (`user_id`, role `owner` or `member`) |
+| `fiscal_years` | label, state (`configuring`, `operating`, `closed`), `copied_from` year |
+| `cycles` | start and end dates; `closed_at`, `bank_account_id` and `bank_balance`, set by `close_cycle` |
+| `money_accounts` | name, kind (`checking`, `card`), `closing_day`, `due_day` and `paid_from_account_id` (cards only), opening balance |
+| `sections` | name, `position`, `display`, `direction`, `means_account_id`, `settlement`, default `budget` (null = no budget), `installments_allowed` |
+| `recurring_templates` | section, description, flow, estimated amount |
+| `budgets` | cycle, section, amount (overrides the section's default) |
+| `statements` | card account, closing and due dates; `paid_amount` and `paid_at`, set by `pay_statement` |
+| `installment_plans` | section, purchase date, description, total, `installment_count` (2 to 120) |
+| `entries` | section, date, description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count |
 | `transfers` | date, from account, to account, amount |
-| `installment_plans` | section, purchase date, description, total, count |
-| `statements` | card account, closing date, due date, paid amount, paid_at |
-| `adjustments` | cycle, money account, amount, reason |
-| `audit_log` | table, row id, user, time, previous values (written by triggers) |
+| `adjustments` | account, date, amount, reason |
+| `audit_log` | household, table, row id, action, user, time, old and new row (written by a trigger) |
 
 ### Invariants enforced in the database
 
-- Cycles of a fiscal year do not overlap (exclusion constraint on the date range); contiguity is
-  checked by the Rust core when cycles are created.
-- Configuration tables (`money_accounts`, `sections`, `recurring_templates`, `cycles`) accept
-  inserts and updates only while their fiscal year is `configuring` (trigger).
-- `entries`, `transfers`, `budgets` and `adjustments` reject changes in a closed cycle (trigger).
-- `transfers.from_account <> to_account`, `amount > 0` (check constraints).
-- A section with `settlement = 'on_statement_payment'` has a card as its means; other settlements
-  have a checking account (trigger).
-- An installment number is between 1 and the plan's count (check constraint).
-- Every change to an operational table writes `audit_log` (trigger).
+- **Membership.** Every table has RLS: a member of a household reads and writes its rows, nobody
+  else does; `anon` has no privileges. Households are created by `create_household`; adding
+  members waits for gaps G13.
+- **Cycles** never overlap, within a year or across the household's years (exclusion constraint).
+  Contiguity is checked when the year starts.
+- **Frozen configuration.** `cycles`, `money_accounts`, `sections` and `recurring_templates`
+  change only while their year is `configuring` (trigger). A year is deleted only while
+  configuring.
+- **Records** (`entries`, `transfers`, `adjustments`, `budgets`, `statements`,
+  `installment_plans`) change only while their year is `operating`, and never in a closed cycle,
+  old or new dates (trigger). Their date must fall inside their year. The one exception: settling
+  an entry (`settled_*` from null to set) is checked by its settlement date only, so paying a card
+  statement settles purchases dated in a closed cycle.
+- **States move only through functions.** Users cannot write `fiscal_years.state` or a cycle's
+  closing columns (column grants).
+- **Entries** respect their section: direction allows the flow; a statement only with a card
+  section and that card; installments only where the section allows them (trigger). A transfer
+  has two different accounts and a positive amount; an installment number is between 1 and the
+  count (check constraints).
+- **Audit.** Every change to a fiscal-year table writes `audit_log`, with the user; users can
+  read their household's log and cannot write it.
 
-Balances are not stored; a view computes them as opening balance + settled entries + transfers +
-adjustments.
+The rest of the configuration rules (a checking account exists, a card is paid from a checking
+account, a card settlement exactly when the means is a card, installments only on cards, templates
+fit their section) are checked by `start_fiscal_year`, the same as `Configuration::validate`.
+
+Balances are not stored. The app computes them (`oeconomicae-analytics`); `close_cycle` computes
+the same balance in SQL (`private.account_balance`) to compare it with the bank's.
 
 ### Functions (RPC)
 
-Each function is `security invoker`, so RLS applies, and runs in one transaction.
+Single-row writes (entries, transfers, budgets, statements, settling a Principal item) go straight
+through the Data API, checked by RLS and the triggers. Functions are for operations that move a
+state or touch several rows; each runs in one transaction.
 
-- `start_fiscal_year(year uuid)`: checks the configuration is complete and moves the year to
-  `operating`.
-- `copy_fiscal_year(from uuid, label text)`: creates the next year in `configuring` with a copy of
-  the configuration.
-- `execute_entry(entry uuid, amount numeric, date date)`: settles a Principal item.
-- `record_transfer(from uuid, to uuid, amount numeric, date date)`.
-- `pay_statement(statement uuid, date date)`: settles every item of the statement and takes the
-  paid amount from checking.
-- `close_cycle(cycle uuid, bank_balance numeric, adjustment_reason text)`: compares the computed
-  checking balance with the bank balance, records an adjustment if a reason is given, refuses
-  otherwise, and locks the cycle.
+- `create_household(name) → uuid`: the household, with the caller as owner.
+- `start_fiscal_year(year)`: validates the configuration and cycles (contiguous; the day after the
+  `copied_from` year) and moves the year to `operating`. Security definer, checks membership.
+- `copy_fiscal_year(from, label) → uuid`: the next year in `configuring`, with a copy of the money
+  accounts, sections and templates. Its cycles are set afterwards.
+- `pay_statement(statement, date) → numeric`: settles every unsettled item of the statement at its
+  planned (checked) amount on `date` and records the paid amount.
+- `close_cycle(cycle, account, bank_balance, reason) → numeric`: compares the computed balance of
+  a checking account at the cycle's end with the bank's; a difference needs a reason and is
+  recorded as an adjustment; earlier cycles must be closed first; then the cycle is locked.
+  Security definer, checks membership. Returns the difference.
+
+Not done yet: creating an installment plan with its parcels in one call (gaps G11), closing a
+fiscal year, and card items that cross the year boundary (a December purchase paid in January).
 
 ## Migrations
 
-SQL migrations live in `supabase/migrations/` and are applied with the Supabase CLI: `supabase
-start` for a local stack, `supabase db push` for the project. A migration that adds a table also
-enables RLS and adds its policies in the same file. RLS, constraints and functions are tested
-against the local stack.
+SQL migrations live in `supabase/migrations/` and pgTAP tests in `supabase/tests/database/`. A
+migration that adds a table also enables RLS and adds its policies in the same file. Run them
+against the local stack (`docs/development.md` › Database):
+
+```sh
+supabase start
+supabase db reset     # applies every migration to the local database
+supabase test db      # runs the pgTAP tests
+```
+
+`supabase db push` applies them to the live project, only with the owner's approval.
 
 ## Revision history
 
+- 2026-12-02: G7: schema, RLS, invariants and functions as migrations, tested with pgTAP;
+  per-row `created_by`/`updated_by` replaced by the audit log; `execute_entry` and
+  `record_transfer` dropped (single-row writes); `create_household` added.
 - 2026-12-02: `money_accounts.paid_from` for cards.
 - 2026-12-02: no double entry: schema rebuilt around fiscal-year configuration (money accounts,
   sections, templates), entries, transfers, adjustments and an audit log; functions for starting

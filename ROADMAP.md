@@ -27,12 +27,11 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 
 ## Current focus
 
-M1 finished on 2026-12-02 (gaps G1, G2, G3, G4, G20). Next, for M2:
+M1 finished on 2026-12-02 (gaps G1, G2, G3, G4, G20). For M2, the database migrations are done
+(G7, local stack only). Next:
 
-1. Schema, household RLS, constraints, audit log and functions as migrations, tested against a
-   local Supabase (gaps G7).
-2. Async HTTP transport for auth, PostgREST and RPC on every target (gaps G9).
-3. Session refresh and storage; password cleared after every attempt (gaps G8).
+1. Async HTTP transport for auth, PostgREST and RPC on every target (gaps G9).
+2. Session refresh and storage; password cleared after every attempt (gaps G8).
 
 ## Later
 
@@ -42,6 +41,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-02: G7 done.
 - 2026-12-02: M1 done; stage M2.
 - 2026-12-02: no double entry; new M3 for fiscal-year configuration before operation; accounting
   views (old M5) removed.

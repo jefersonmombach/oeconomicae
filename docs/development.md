@@ -14,6 +14,7 @@ Build, run, configure and test Oeconomicae. Rules are in `AGENTS.md` and `docs/c
   rustup target add wasm32-unknown-unknown
   ```
   Android build instructions arrive with the Android app (gaps G14).
+- For the database: Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
 
 ## Build and run
 
@@ -71,6 +72,22 @@ cargo test -p oeconomicae-money --lib    # skip doctests while iterating
 Unit tests live next to the code in `#[cfg(test)] mod tests`. Integration tests, when a crate needs
 them, go in one binary per crate: `crates/<name>/tests/it/main.rs`.
 
+## Database
+
+The schema, policies and functions are migrations in `supabase/migrations/`; their pgTAP tests are
+in `supabase/tests/database/`. Run them against a local stack (Docker); nothing reaches the live
+project:
+
+```sh
+supabase start -x realtime,storage-api,imgproxy,mailpit,studio,edge-runtime,logflare,vector,supavisor
+supabase db reset     # re-applies every migration
+supabase test db      # pgTAP
+supabase stop
+```
+
+`-x` skips the services the app does not use. Tests use synthetic users and data and roll back.
+`supabase db push` to the live project needs the owner's approval (`AGENTS.md` rule 2).
+
 ## Cross-platform checks
 
 ```sh
@@ -80,11 +97,12 @@ cargo xtask wasm
 ## Debugging
 
 - `RUST_LOG` is not wired yet; there is no logging crate in the workspace.
-- To try sign-in without your real project, run a local Supabase with the Supabase CLI
-  (`supabase start`) and point `--config` at it. Never test against the household's real data.
+- To try sign-in without your real project, point `--config` at the local stack: `supabase
+  status` prints its URL and anon key. Never test against the household's real data.
 
 ## Revision history
 
+- 2026-12-02: Database section: local stack, migrations and pgTAP tests.
 - 2026-12-02: `--demo` flag.
 - 2026-12-02: targets are web and Android (desktop for development); online only; Windows
   cross-checks removed.

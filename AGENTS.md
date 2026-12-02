@@ -111,6 +111,7 @@ crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens,
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,
                      `--demo`); the only place that reads the clock (`LocalClock`)
 xtask/               cargo xtask layers | ci | wasm | version
+supabase/            migrations (schema, RLS, triggers, RPC) and pgTAP tests; local stack only
 ```
 
 Checks:
@@ -121,6 +122,7 @@ cargo clippy -p <crates> --all-targets -- -D warnings
 cargo xtask layers
 cargo xtask wasm      # if you touched crates/ (fails on apps/oeconomicae until gaps G6)
 cargo xtask ci        # full gate: fmt, clippy, tests, layers
+supabase db reset && supabase test db   # if you touched supabase/ (local stack running)
 ```
 
 There is no CI yet; `cargo xtask ci` is the gate.

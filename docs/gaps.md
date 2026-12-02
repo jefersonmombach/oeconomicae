@@ -64,9 +64,13 @@ sum across accounts.
 
 ## P1: Supabase
 
-### G7. Schema, RLS, constraints and functions
-Nothing exists on the database side. Done: `docs/supabase.md` › Schema, invariants and functions
-as migrations in `supabase/migrations/`, tested against a local stack.
+### G7. Schema, RLS, constraints and functions — done 2026-12-02
+Migrations in `supabase/migrations/` (households, fiscal-year configuration and records, RLS by
+household, frozen configuration, closed-cycle locks, audit log, `create_household`,
+`start_fiscal_year`, `copy_fiscal_year`, `pay_statement`, `close_cycle`) with pgTAP tests in
+`supabase/tests/database/`, run against a local stack. Not applied to the live project. Left for
+later: installment plans with their parcels in one call (G11), closing a fiscal year, card items
+that cross the year boundary (G21).
 
 ### G8. Session handling
 The session lives only in memory: no token refresh, no persistence, no password reset. The password
@@ -115,6 +119,12 @@ pt-BR number and date formatting in one place.
 No offscreen snapshot example. Done: an `ui-egui` example that renders a screen with synthetic data
 to a PNG in both themes.
 
+### G21. Card items across the year boundary
+A purchase in the last cycle is paid on the next year's first statement, but entries, statements
+and money accounts belong to one fiscal year (the next year's accounts are copies with new ids).
+Done: a rule for where such items live and how the next year's opening balance follows from the
+previous year's closing, in the model, analytics and database.
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -122,6 +132,7 @@ to a PNG in both themes.
 
 ## Revision history
 
+- 2026-12-02: G7 done; G21 (card items across the year boundary) added.
 - 2026-12-02: G4 done; M1 complete.
 - 2026-12-02: G20 done.
 - 2026-12-02: G2 and G3 done; balances moved from G2 to the new G20.

@@ -20,8 +20,9 @@ says how the code meets them.
 | `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in on a background thread), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
 | `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties`; `--demo` loads the demo household and skips sign-in; `LocalClock` gives today's local date |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
+| `supabase/` | database | Migrations: schema, RLS by household, invariants (frozen configuration, closed-cycle locks, audit log) and functions (`create_household`, `start_fiscal_year`, `copy_fiscal_year`, `pay_statement`, `close_cycle`); pgTAP tests. Local only; the app does not use them yet |
 
-Reports by section are not computed yet. No database schema, no web or Android app.
+Reports by section are not computed yet. No web or Android app.
 
 ## Target design
 
@@ -199,6 +200,7 @@ None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › 
 
 ## Revision history
 
+- 2026-12-02: database migrations and pgTAP tests (G7).
 - 2026-12-02: G4 done: injected clock, session holds the loaded fiscal year, demo household.
 - 2026-12-02: analytics built (G20); cards name the checking account they are paid from, and
   card entries settle into it.

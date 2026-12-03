@@ -1,6 +1,6 @@
 # Oeconomicae roadmap
 
-**Stage: M2, Supabase** · Last reviewed: 2026-12-02
+**Stage: M3, Configuration** · Last reviewed: 2026-12-03
 
 Oeconomicae turns a family finance spreadsheet into an app that keeps its per-cycle view, built
 from sections the family configures per fiscal year: Rust and `egui` in the browser and on
@@ -17,7 +17,7 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 |---|---|---|---|
 | **M0** Skeleton | Workspace, lints, `xtask`, `money`, `time`, `model`, Supabase sign-in, `egui` shell | the app starts, signs in and checks pass | **done** |
 | **M1** Domain model | Command registry; cycles and fiscal years on `chrono`; household; configuration (money accounts, sections with their attributes, recurring templates); entries, transfers, budgets, installments, statements, adjustments; balance rules | a synthetic household configured like the spreadsheet produces, in tests, the spreadsheet's cycle totals | **done** |
-| **M2** Supabase | Schema, household RLS, constraints, audit log, functions, migrations; session refresh; async transport | the domain model reads and writes a local Supabase with RLS and constraints tested | **in progress** |
+| **M2** Supabase | Schema, household RLS, constraints, audit log, functions, migrations; session refresh; async transport | the domain model reads and writes a local Supabase with RLS and constraints tested | **done** |
 | **M3** Configuration | Fiscal-year setup screens: money accounts, sections, cycles, templates; start the year; copy to the next year | a fiscal year is configured and started in the app | planned |
 | **M4** Cycle view | The spreadsheet screen: Principal with "Executado", budgets, subsheet totals, transfers, carried balance, cycle closing against the bank balance | a cycle is planned, executed and closed in the app | planned |
 | **M5** Cards | Statements, move item to next statement, manual checking, automatic installments, statement payment | a card statement is checked and paid in the app | planned |
@@ -27,10 +27,11 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 
 ## Current focus
 
-M1 finished on 2026-12-02 (gaps G1, G2, G3, G4, G20). For M2, the database migrations (G7, local
-stack only), the non-blocking client for Auth, PostgREST and RPC (G9) and session refresh and
-storage (G8) are done. M2's "done when" also needs the engine to read and write the domain model
-through that client; that work has no gap entry yet.
+M2 finished on 2026-12-03 (gaps G7, G8, G9, G22): migrations tested on the local stack, the
+non-blocking client, session refresh and the saved sign-in, and the domain model read and written
+through the client. The migrations are not applied to the live project yet. Next, for M3:
+
+1. Fiscal-year configuration screens (gaps G19).
 
 ## Later
 
@@ -40,6 +41,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-03: G22 done; M2 done; stage M3.
 - 2026-12-03: G8 done.
 - 2026-12-02: G9 done.
 - 2026-12-02: G7 done.

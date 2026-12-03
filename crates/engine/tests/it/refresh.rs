@@ -48,6 +48,10 @@ fn signed_in() -> (
         .unwrap();
     transport.answer(200, &session_json("tok-1", "ref-1"));
     assert_eq!(session.poll(), vec![SessionEvent::SignedIn]);
+    // The household has no fiscal year yet; the year list is the second request.
+    transport.answer(200, "[]");
+    assert_eq!(session.poll(), vec![SessionEvent::NoFiscalYear]);
+    assert_eq!(sent_count(&transport), 2);
     (session, transport, clock, store)
 }
 
@@ -63,17 +67,17 @@ fn a_sign_in_is_saved_and_refreshed_a_minute_before_it_expires() {
 
     clock.advance(3539);
     session.poll();
-    assert_eq!(sent_count(&transport), 1);
+    assert_eq!(sent_count(&transport), 2);
 
     clock.advance(1);
     assert_eq!(session.poll(), vec![]);
-    assert_eq!(sent_count(&transport), 2);
+    assert_eq!(sent_count(&transport), 3);
     assert!(last_url(&transport).ends_with("grant_type=refresh_token"));
     assert!(session.is_busy());
     // One refresh at a time.
     clock.advance(10);
     session.poll();
-    assert_eq!(sent_count(&transport), 2);
+    assert_eq!(sent_count(&transport), 3);
 
     transport.answer(200, &session_json("tok-2", "ref-2"));
     assert_eq!(session.poll(), vec![]);
@@ -85,7 +89,7 @@ fn a_sign_in_is_saved_and_refreshed_a_minute_before_it_expires() {
 
     // The new access token is the one used from now on.
     session.dispatch("auth.signOut", &Value::Null).unwrap();
-    assert_eq!(bearer(&transport, 2).as_deref(), Some("Bearer tok-2"));
+    assert_eq!(bearer(&transport, 3).as_deref(), Some("Bearer tok-2"));
 }
 
 #[test]
@@ -121,7 +125,7 @@ fn a_refresh_that_fails_on_the_way_keeps_the_session_and_tries_again() {
 
     clock.advance(30);
     session.poll();
-    assert_eq!(sent_count(&transport), 3);
+    assert_eq!(sent_count(&transport), 4);
 }
 
 #[test]

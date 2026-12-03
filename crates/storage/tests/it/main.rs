@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod client;
 #[cfg(test)]
+mod rows;
+#[cfg(test)]
 mod token_store;
 #[cfg(test)]
 mod transport;

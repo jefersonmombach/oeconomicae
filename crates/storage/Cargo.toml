@@ -5,8 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+oeconomicae-model = { path = "../model" }
+oeconomicae-money = { path = "../money" }
+oeconomicae-time = { path = "../time" }
 serde.workspace = true
 serde_json.workspace = true
+uuid.workspace = true
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq.workspace = true

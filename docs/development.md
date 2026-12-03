@@ -98,6 +98,13 @@ refuses non-local URLs):
 eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-storage --example local_stack
 ```
+
+`year_round_trip` writes a synthetic fiscal year through the row codec, starts it, records one of
+each record and checks that it reads back the same (same variables):
+
+```sh
+API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-storage --example year_round_trip
+```
  Tests use synthetic users and data and roll back.
 `supabase db push` to the live project needs the owner's approval (`AGENTS.md` rule 2).
 
@@ -115,6 +122,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-03: `year_round_trip` example; the desktop build remembers the sign-in.
 - 2026-12-02: `local_stack` example for the HTTP client.
 - 2026-12-02: Database section: local stack, migrations and pgTAP tests.
 - 2026-12-02: `--demo` flag.

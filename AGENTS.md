@@ -94,23 +94,25 @@ SHOULD, say so and why in the PR.
 Oeconomicae turns a family finance spreadsheet into an app with the same per-cycle view, built
 from sections configured per fiscal year: Rust and `egui` on the web and Android, Supabase for login
 and data. The product name is **Oeconomicae**; crates, binaries and file names are lowercase
-(`oeconomicae-*`). Stage: **M2** (see `ROADMAP.md`).
+(`oeconomicae-*`). Stage: **M3** (see `ROADMAP.md`).
 
 What exists today (everything else in `docs/architecture.md` is planned):
 
 ```text
-crates/money     L0  Money (i128 minor units), CurrencyCode, checked arithmetic, split
-crates/time      L0  CivilDate (on chrono), YearMonth, Cycle, FiscalYear (contiguous cycles)
+crates/money     L0  Money (i128 minor units), CurrencyCode (BRL), checked arithmetic, split,
+                     decimal text
+crates/time      L0  CivilDate (on chrono, ISO text), YearMonth, Cycle, FiscalYear (contiguous cycles)
 crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
                      (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
 crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
-                     SupabaseClient (password sign-in, refresh, sign-out, PostgREST, RPC),
+                     SupabaseClient (password sign-in, refresh, sign-out, PostgREST, RPC,
+                     list_years / load_year), row codec (RowWriter, LoadedYear),
                      TokenStore (file / localStorage)
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
                      cycle_totals, background requests applied by `poll`, token refresh and
-                     saved sign-in); command registry
+                     saved sign-in, the fiscal year loaded after sign-in); command registry
                      (`commands.rs`, `auth.signIn`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,

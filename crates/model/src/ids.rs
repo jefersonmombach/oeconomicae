@@ -43,6 +43,14 @@ id_type!(
     UserId
 );
 id_type!(
+    /// A household's fiscal year (its database row).
+    FiscalYearId
+);
+id_type!(
+    /// One cycle of a fiscal year (its database row).
+    CycleId
+);
+id_type!(
     /// A money account: checking account or credit card.
     AccountId
 );

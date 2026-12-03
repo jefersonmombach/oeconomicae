@@ -129,6 +129,12 @@ impl OeconomicaeApp {
                     self.ui_state.last_error =
                         Some(format!("O login não ficará salvo neste aparelho: {err}"));
                 }
+                // The top bar shows the loaded year, or that none is loaded.
+                SessionEvent::YearLoaded(_) | SessionEvent::NoFiscalYear => {}
+                SessionEvent::YearLoadFailed(err) => {
+                    self.ui_state.last_error =
+                        Some(format!("Não foi possível carregar o exercício: {err}"));
+                }
             }
         }
         if self.session.is_busy() {
@@ -243,6 +249,9 @@ impl eframe::App for OeconomicaeApp {
                     }
                     (Some(year), None) => {
                         ui.label(format!("Exercício {year} · hoje está fora dos ciclos"));
+                    }
+                    (None, _) if overview.loading_year => {
+                        ui.colored_label(tokens.text_muted, "Carregando o exercício...");
                     }
                     (None, _) => {
                         ui.colored_label(tokens.text_muted, "Nenhum exercício carregado");

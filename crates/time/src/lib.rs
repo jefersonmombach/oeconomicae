@@ -40,6 +40,8 @@ pub enum TimeError {
         previous_end: CivilDate,
         next_start: CivilDate,
     },
+    /// Text that is not a `YYYY-MM-DD` date.
+    InvalidDateText,
 }
 
 impl fmt::Display for TimeError {
@@ -65,6 +67,7 @@ impl fmt::Display for TimeError {
                 f,
                 "cycles overlap: one ends {previous_end}, the next starts {next_start}"
             ),
+            Self::InvalidDateText => write!(f, "not a YYYY-MM-DD date"),
         }
     }
 }
@@ -160,6 +163,31 @@ impl CivilDate {
     /// The previous day.
     pub fn pred(self) -> Result<Self, TimeError> {
         self.0.pred_opt().map(Self).ok_or(TimeError::OutOfRange)
+    }
+
+    /// Parses a `YYYY-MM-DD` date, the form PostgreSQL writes `date` in.
+    pub fn parse_iso(text: &str) -> Result<Self, TimeError> {
+        let bytes = text.as_bytes();
+        let shape = bytes.len() == 10
+            && bytes.iter().enumerate().all(|(i, b)| {
+                if i == 4 || i == 7 {
+                    *b == b'-'
+                } else {
+                    b.is_ascii_digit()
+                }
+            });
+        let number = |range: std::ops::Range<usize>| {
+            text.get(range)
+                .and_then(|part| part.parse::<u16>().ok())
+                .ok_or(TimeError::InvalidDateText)
+        };
+        if !shape {
+            return Err(TimeError::InvalidDateText);
+        }
+        let year = i32::from(number(0..4)?);
+        let month = u8::try_from(number(5..7)?).map_err(|_| TimeError::InvalidDateText)?;
+        let day = u8::try_from(number(8..10)?).map_err(|_| TimeError::InvalidDateText)?;
+        Self::new(year, month, day).map_err(|_| TimeError::InvalidDateText)
     }
 
     /// Signed number of days from `self` to `other` (positive when `other` is later).
@@ -309,6 +337,33 @@ mod tests {
 
     fn c(start: CivilDate, end: CivilDate) -> Cycle {
         Cycle::new(start, end).unwrap()
+    }
+
+    #[test]
+    fn parses_only_iso_dates() {
+        assert_eq!(
+            CivilDate::parse_iso("2026-12-24"),
+            Ok(CivilDate::new(2026, 12, 24).unwrap())
+        );
+        assert_eq!(CivilDate::parse_iso("2024-02-29").unwrap().day(), 29);
+        for text in [
+            "",
+            "2026-2-4",
+            "2026-02-30",
+            "2026-13-01",
+            "26-12-24",
+            "2026/12/24",
+            "2026-12-24T00",
+            " 2026-12-2",
+            "+2026-12-2",
+            "２０２６-12-24",
+        ] {
+            assert_eq!(
+                CivilDate::parse_iso(text),
+                Err(TimeError::InvalidDateText),
+                "{text:?}"
+            );
+        }
     }
 
     #[test]

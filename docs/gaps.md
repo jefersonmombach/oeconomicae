@@ -90,6 +90,19 @@ password sign-in, PostgREST (`rest`) and RPC (`rpc`) on top of it. `Session` own
 spawns threads. Checked natively against the local stack (`examples/local_stack.rs`); the web
 build compiles but has not run in a browser (no web app yet, G14).
 
+### G22. Domain model over Supabase — done 2026-12-03
+`oeconomicae-storage` has a row codec (`rows.rs`): `RowWriter` turns each model type into its
+table's row, and `SupabaseClient::list_years` / `load_year` read a whole fiscal year (one
+request, child tables embedded) back into a `LoadedYear` checked by the model's constructors.
+Amounts travel as decimal text both ways (`NUMERIC` cast to `text` in the select,
+`Money::from_decimal_str` / `to_decimal_string`); a JSON number for an amount is refused. After
+sign-in the engine loads the year that holds today, else the latest with cycles; years of more
+than one household are refused as unsupported. `examples/year_round_trip.rs` writes a synthetic
+year through the codec, starts it, records one of each record and reads it back equal on the
+local stack. Write commands come with the features that need them (G19, G10, G11), and so does
+the choice of how new rows get their ids on every target. Cycle closing state (`closed_at`, bank
+balance) is not read yet; the model has no place for it until G10.
+
 ## P2: features
 
 ### G19. Fiscal-year configuration
@@ -142,7 +155,8 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
-- 2026-12-03: G8 done.
+- 2026-12-03: G22 done; M2 complete.
+- 2026-12-03: G8 done; G22 (domain model over Supabase) added.
 - 2026-12-02: G9 done; G8 no longer needs to clear the password.
 - 2026-12-02: G7 done; G21 (card items across the year boundary) added.
 - 2026-12-02: G4 done; M1 complete.

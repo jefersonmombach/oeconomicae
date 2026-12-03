@@ -25,8 +25,10 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   app keeps on the device.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
-  They are not applied to the live project, and the app does not read or write them yet (gaps
-  G19, G10).
+  They are not applied to the live project. After sign-in the app reads the fiscal year that
+  holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
+  `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
+  and the write commands come with G19 and G10.
 - No storage buckets.
 
 ## Security rules
@@ -141,6 +143,7 @@ supabase test db      # runs the pgTAP tests
 
 ## Revision history
 
+- 2026-12-03: G22: fiscal years read and written through the row codec.
 - 2026-12-03: G8: token refresh, saved sign-in, server-side sign-out.
 - 2026-12-02: G9: non-blocking client for Auth, PostgREST and RPC on every target.
 - 2026-12-02: G7: schema, RLS, invariants and functions as migrations, tested with pgTAP;

@@ -20,6 +20,8 @@ pub enum MoneyError {
     Overflow,
     /// `Money::split` was asked for zero parts or more than [`Money::MAX_SPLIT_PARTS`].
     InvalidSplit(u32),
+    /// Text that is not a decimal amount in the currency's scale.
+    InvalidDecimal,
 }
 
 impl fmt::Display for MoneyError {
@@ -31,6 +33,7 @@ impl fmt::Display for MoneyError {
             }
             Self::Overflow => write!(f, "monetary arithmetic overflow"),
             Self::InvalidSplit(parts) => write!(f, "cannot split an amount into {parts} parts"),
+            Self::InvalidDecimal => write!(f, "invalid decimal amount"),
         }
     }
 }
@@ -45,6 +48,12 @@ pub struct CurrencyCode {
 }
 
 impl CurrencyCode {
+    /// The Brazilian real, the only currency the app works in (`AGENTS.md` rule 5).
+    pub const BRL: Self = Self {
+        code: *b"BRL",
+        scale: 2,
+    };
+
     pub fn new(code: &str, scale: u8) -> Result<Self, MoneyError> {
         let bytes = code.as_bytes();
         if bytes.len() != 3 || !bytes.iter().all(u8::is_ascii_uppercase) {
@@ -167,6 +176,65 @@ impl Money {
             currency: self.currency,
         })
     }
+
+    /// Longest decimal text accepted by [`Money::from_decimal_str`].
+    pub const MAX_DECIMAL_CHARS: usize = 40;
+
+    /// Parses decimal text such as `-1234.5` or `1234.50` (as PostgreSQL writes `NUMERIC`): an
+    /// optional `-`, digits, and at most the currency's scale of decimals after a `.`.
+    pub fn from_decimal_str(text: &str, currency: CurrencyCode) -> Result<Self, MoneyError> {
+        if text.len() > Self::MAX_DECIMAL_CHARS {
+            return Err(MoneyError::InvalidDecimal);
+        }
+        let (negative, digits) = match text.strip_prefix('-') {
+            Some(rest) => (true, rest),
+            None => (false, text),
+        };
+        let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+        let scale = usize::from(currency.scale());
+        let all_digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+        if whole.is_empty()
+            || !all_digits(whole)
+            || !all_digits(fraction)
+            || fraction.len() > scale
+            || (digits.contains('.') && fraction.is_empty())
+        {
+            return Err(MoneyError::InvalidDecimal);
+        }
+        let mut minor: i128 = 0;
+        let padding = scale.saturating_sub(fraction.len());
+        for byte in whole
+            .bytes()
+            .chain(fraction.bytes())
+            .chain(std::iter::repeat_n(b'0', padding))
+        {
+            minor = minor
+                .checked_mul(10)
+                .and_then(|m| m.checked_add(i128::from(byte - b'0')))
+                .ok_or(MoneyError::Overflow)?;
+        }
+        if negative {
+            minor = minor.checked_neg().ok_or(MoneyError::Overflow)?;
+        }
+        Ok(Self { minor, currency })
+    }
+
+    /// The amount as decimal text with the currency's scale (`-1234.50`), the form PostgreSQL
+    /// reads into `NUMERIC` without passing through floating point.
+    pub fn to_decimal_string(self) -> String {
+        let scale = u32::from(self.currency.scale());
+        let sign = if self.minor < 0 { "-" } else { "" };
+        let magnitude = self.minor.unsigned_abs();
+        match 10_u128.checked_pow(scale) {
+            Some(unit) if scale > 0 => format!(
+                "{sign}{}.{:0width$}",
+                magnitude / unit,
+                magnitude % unit,
+                width = usize::try_from(scale).unwrap_or(0)
+            ),
+            _ => format!("{sign}{magnitude}"),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -233,6 +301,59 @@ mod tests {
             Money::new(1, brl).split(Money::MAX_SPLIT_PARTS + 1),
             Err(MoneyError::InvalidSplit(Money::MAX_SPLIT_PARTS + 1))
         );
+    }
+
+    #[test]
+    fn decimal_text_round_trips_without_floating_point() {
+        let brl = CurrencyCode::new("BRL", 2).unwrap();
+        for (text, minor, written) in [
+            ("1234.50", 123_450, "1234.50"),
+            ("1234.5", 123_450, "1234.50"),
+            ("1234", 123_400, "1234.00"),
+            ("-0.01", -1, "-0.01"),
+            ("0", 0, "0.00"),
+            ("999999999999.99", 99_999_999_999_999, "999999999999.99"),
+        ] {
+            let money = Money::from_decimal_str(text, brl).unwrap();
+            assert_eq!(money.minor(), minor, "{text}");
+            assert_eq!(money.to_decimal_string(), written);
+        }
+        let jpy = CurrencyCode::new("JPY", 0).unwrap();
+        assert_eq!(Money::new(-1500, jpy).to_decimal_string(), "-1500");
+        assert_eq!(Money::from_decimal_str("1500", jpy).unwrap().minor(), 1500);
+    }
+
+    #[test]
+    fn rejects_text_that_is_not_an_amount() {
+        let brl = CurrencyCode::new("BRL", 2).unwrap();
+        for text in [
+            "", "-", ".", "1.", ".5", "1.234", "1,50", "1e3", "+1", "--1", " 1", "1 ", "NaN",
+            "0x10", "1.5.0", "١٢",
+        ] {
+            assert_eq!(
+                Money::from_decimal_str(text, brl),
+                Err(MoneyError::InvalidDecimal),
+                "{text:?}"
+            );
+        }
+        assert_eq!(
+            Money::from_decimal_str(&"9".repeat(39), brl),
+            Err(MoneyError::Overflow)
+        );
+        assert_eq!(
+            Money::from_decimal_str(&"9".repeat(41), brl),
+            Err(MoneyError::InvalidDecimal)
+        );
+        assert_eq!(
+            Money::new(i128::MIN, brl).to_decimal_string(),
+            "-1701411834604692317316873037158841057.28"
+        );
+    }
+
+    #[test]
+    fn the_brl_constant_is_the_validated_code() {
+        assert_eq!(CurrencyCode::BRL, CurrencyCode::new("BRL", 2).unwrap());
+        assert_eq!(CurrencyCode::BRL.as_str(), "BRL");
     }
 
     #[test]

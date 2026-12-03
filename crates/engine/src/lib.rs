@@ -19,13 +19,13 @@ use std::sync::mpsc::{self, Receiver, Sender};
 pub use clock::{Clock, FixedClock};
 use oeconomicae_analytics::{AnalyticsError, CycleTotals, Records};
 use oeconomicae_model::{
-    AccountId, Adjustment, Budget, Entry, FiscalYearBook, ModelError, MoneyAccount, Statement,
-    Transfer,
+    AccountId, Adjustment, Budget, Entry, FiscalYearBook, FiscalYearId, InstallmentPlan,
+    ModelError, MoneyAccount, Statement, Transfer,
 };
-use oeconomicae_storage::StorageError;
 pub use oeconomicae_storage::{
     HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession, TokenStore,
 };
+use oeconomicae_storage::{LoadedYear, StorageError, YearSummary};
 use oeconomicae_time::{CivilDate, Cycle};
 /// Command params and results are JSON values.
 pub use serde_json::{Value, json};
@@ -96,11 +96,13 @@ pub struct OverviewSummary {
     pub supabase_connected: bool,
     /// A sign-in request is on its way.
     pub signing_in: bool,
+    /// The fiscal year is being loaded from Supabase.
+    pub loading_year: bool,
     pub user_email: Option<String>,
     pub user_display_name: Option<String>,
 }
 
-/// The records of the loaded fiscal year (loaded from storage once it exists, gaps G7).
+/// The records of the loaded fiscal year.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct YearData {
     pub entries: Vec<Entry>,
@@ -108,6 +110,7 @@ pub struct YearData {
     pub adjustments: Vec<Adjustment>,
     pub budgets: Vec<Budget>,
     pub statements: Vec<Statement>,
+    pub installment_plans: Vec<InstallmentPlan>,
 }
 
 impl YearData {
@@ -132,6 +135,11 @@ pub enum SessionEvent {
     SignedOut(String),
     /// Signed in, but the sign-in could not be saved for the next run.
     NotRemembered(String),
+    /// The fiscal year with this label was loaded from Supabase.
+    YearLoaded(i32),
+    /// The household has no fiscal year with cycles yet.
+    NoFiscalYear,
+    YearLoadFailed(String),
 }
 
 /// Why an Auth request was made.
@@ -154,6 +162,14 @@ enum Completion {
         /// makes the answer stale.
         epoch: u64,
         result: Result<SupabaseSession, StorageError>,
+    },
+    Years {
+        epoch: u64,
+        result: Result<Vec<YearSummary>, StorageError>,
+    },
+    Year {
+        epoch: u64,
+        result: Result<LoadedYear, StorageError>,
     },
 }
 
@@ -180,6 +196,8 @@ pub struct Session {
     signing_in: bool,
     /// A refresh of the current session is on its way.
     refreshing: bool,
+    /// The year list or a fiscal year is on its way.
+    loading_year: bool,
     /// When the current session should be refreshed (Unix seconds).
     refresh_at: Option<i64>,
     /// Bumped by each sign-out, so answers to earlier requests are dropped.
@@ -201,6 +219,7 @@ impl Session {
             token_store: None,
             signing_in: false,
             refreshing: false,
+            loading_year: false,
             refresh_at: None,
             auth_epoch: 0,
             inbox_tx,
@@ -243,6 +262,24 @@ impl Session {
                         self.apply_auth(request, result, &mut events);
                     }
                 }
+                Completion::Years { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.apply_years(result, &mut events);
+                    }
+                }
+                Completion::Year { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.loading_year = false;
+                        match result {
+                            Ok(loaded) => {
+                                events
+                                    .push(SessionEvent::YearLoaded(loaded.book.calendar().label()));
+                                self.year = Some(year_parts(loaded));
+                            }
+                            Err(err) => events.push(SessionEvent::YearLoadFailed(err.to_string())),
+                        }
+                    }
+                }
             }
         }
         self.refresh_if_due();
@@ -251,7 +288,7 @@ impl Session {
 
     /// True while a request has not come back.
     pub fn is_busy(&self) -> bool {
-        self.signing_in || self.refreshing
+        self.signing_in || self.refreshing || self.loading_year
     }
 
     /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI
@@ -281,6 +318,7 @@ impl Session {
                 let save = self.accept_session(session);
                 if request != AuthRequest::Refresh {
                     events.push(SessionEvent::SignedIn);
+                    self.begin_load_year();
                 }
                 if let Err(err) = save {
                     events.push(SessionEvent::NotRemembered(err.to_string()));
@@ -312,6 +350,57 @@ impl Session {
                         .now_unix_seconds()
                         .saturating_add(REFRESH_RETRY_SECONDS),
                 );
+            }
+        }
+    }
+
+    /// Starts loading the fiscal year to show: first the list, then the chosen year.
+    fn begin_load_year(&mut self) {
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            return;
+        };
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.loading_year = true;
+        client.list_years(
+            &session.access_token,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Years { epoch, result });
+            }),
+        );
+    }
+
+    fn apply_years(
+        &mut self,
+        result: Result<Vec<YearSummary>, StorageError>,
+        events: &mut Vec<SessionEvent>,
+    ) {
+        let chosen = result
+            .map_err(|err| err.to_string())
+            .and_then(|years| choose_year(&years, self.clock.today()));
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            self.loading_year = false;
+            return;
+        };
+        match chosen {
+            Ok(Some(id)) => {
+                let inbox = self.inbox_tx.clone();
+                let epoch = self.auth_epoch;
+                client.load_year(
+                    &session.access_token,
+                    id,
+                    Box::new(move |result| {
+                        let _ = inbox.send(Completion::Year { epoch, result });
+                    }),
+                );
+            }
+            Ok(None) => {
+                self.loading_year = false;
+                events.push(SessionEvent::NoFiscalYear);
+            }
+            Err(err) => {
+                self.loading_year = false;
+                events.push(SessionEvent::YearLoadFailed(err));
             }
         }
     }
@@ -368,12 +457,14 @@ impl Session {
         })
     }
 
-    /// Drops the current session and anything still on its way for it.
+    /// Drops the current session, the data it loaded and anything still on its way for it.
     fn end_session(&mut self) {
         self.supabase_session = None;
+        self.year = None;
         self.refresh_at = None;
         self.refreshing = false;
         self.signing_in = false;
+        self.loading_year = false;
         self.auth_epoch = self.auth_epoch.wrapping_add(1);
     }
 
@@ -468,6 +559,7 @@ impl Session {
             supabase_configured: self.supabase.is_some(),
             supabase_connected: self.supabase_session.is_some(),
             signing_in: self.signing_in,
+            loading_year: self.loading_year,
             user_email: self.supabase_session.as_ref().map(|s| s.email.clone()),
             user_display_name: self
                 .supabase_session
@@ -496,6 +588,37 @@ impl Session {
         let spec = self.check_enabled(id)?;
         (spec.run)(self, params)
     }
+}
+
+/// The fiscal year to show on `today`: the one whose cycles hold it, else the latest with cycles.
+/// Years without cycles are still being set up and are skipped. Years of more than one
+/// household are not supported yet.
+fn choose_year(years: &[YearSummary], today: CivilDate) -> Result<Option<FiscalYearId>, String> {
+    let usable: Vec<&YearSummary> = years.iter().filter(|y| y.calendar.is_some()).collect();
+    if let Some(first) = usable.first()
+        && usable.iter().any(|y| y.household != first.household)
+    {
+        return Err("mais de uma família por usuário ainda não é suportado".to_string());
+    }
+    let holding_today = usable
+        .iter()
+        .find(|y| y.calendar.as_ref().is_some_and(|c| c.contains(today)));
+    let latest = usable.iter().max_by_key(|y| y.label);
+    Ok(holding_today.or(latest).map(|y| y.id))
+}
+
+fn year_parts(loaded: LoadedYear) -> (FiscalYearBook, YearData) {
+    (
+        loaded.book,
+        YearData {
+            entries: loaded.entries,
+            transfers: loaded.transfers,
+            adjustments: loaded.adjustments,
+            budgets: loaded.budgets,
+            statements: loaded.statements,
+            installment_plans: loaded.installment_plans,
+        },
+    )
 }
 
 /// The refresh token saved for the project at `config`, if `saved` holds one.

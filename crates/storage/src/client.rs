@@ -7,7 +7,10 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use oeconomicae_model::FiscalYearId;
+
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone};
+use crate::rows::{self, LoadedYear, YearSummary};
 use crate::{StorageError, SupabaseConfig};
 
 /// Longest accepted e-mail, password and refresh token, so a hostile input never builds a huge
@@ -241,6 +244,32 @@ impl SupabaseClient {
             percent_encode_into(&mut url, value);
         }
         self.send_json(access_token, method, url, body, on_done);
+    }
+
+    /// The fiscal years the signed-in user can see, with their cycles, newest first.
+    pub fn list_years(&self, access_token: &str, on_done: OnDone<Vec<YearSummary>>) {
+        self.rest(
+            access_token,
+            Method::Get,
+            "fiscal_years",
+            &[("select", rows::YEAR_LIST_SELECT), ("order", "label.desc")],
+            None,
+            Box::new(move |result| on_done(result.and_then(rows::decode_year_list))),
+        );
+    }
+
+    /// Fiscal year `id` with its configuration, cycles and records, in one request (so one
+    /// consistent snapshot).
+    pub fn load_year(&self, access_token: &str, id: FiscalYearId, on_done: OnDone<LoadedYear>) {
+        let filter = format!("eq.{id}");
+        self.rest(
+            access_token,
+            Method::Get,
+            "fiscal_years",
+            &[("select", rows::YEAR_SELECT), ("id", &filter)],
+            None,
+            Box::new(move |result| on_done(result.and_then(rows::decode_year))),
+        );
     }
 
     /// Calls database function `function` with named `args` as the signed-in user.

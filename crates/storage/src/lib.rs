@@ -13,6 +13,7 @@
 
 mod client;
 pub mod http;
+mod rows;
 mod token_store;
 
 use std::collections::HashMap;
@@ -22,6 +23,7 @@ use std::path::Path;
 
 pub use client::{MAX_REFRESH_TOKEN_CHARS, SupabaseClient, SupabaseSession, parse_auth_response};
 pub use http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone, platform_transport};
+pub use rows::{LoadedYear, RowWriter, YearSummary, year_row};
 #[cfg(target_arch = "wasm32")]
 pub use token_store::BrowserTokenStore;
 #[cfg(not(target_arch = "wasm32"))]

@@ -9,3 +9,5 @@ mod commands;
 mod refresh;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod year;

@@ -44,6 +44,18 @@ fn typed_amounts_become_the_engines_decimal_form() {
 }
 
 #[test]
+fn an_empty_field_asks_for_its_value() {
+    assert_eq!(
+        parse_amount("  "),
+        Err("informe o valor (ex.: 1.234,56)".to_string())
+    );
+    assert_eq!(
+        parse_date(""),
+        Err("informe a data (dd/mm/aaaa)".to_string())
+    );
+}
+
+#[test]
 fn text_that_is_not_an_amount_is_refused() {
     for typed in [
         "",

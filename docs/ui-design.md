@@ -26,11 +26,12 @@ Tokens today:
 | `text_primary`, `text_muted` | body text, secondary text |
 | `accent` | active widget, links |
 | `status_online`, `status_offline` | Supabase connection state |
+| `over_budget` | negative amounts and overspent budgets, always with a minus sign or text |
 | `sidebar_width`, `radius_md` | layout |
 
 Add these as the screens that need them land:
 
-- `inflow`, `outflow`, `transfer`, `executed`, `over_budget`, `closed`: states in the cycle view. Always pair
+- `inflow`, `outflow`, `transfer`, `executed`, `closed`: states in the cycle view. Always pair
   colour with a sign, icon or text (the spreadsheet colours positive, negative and zero balances).
 - `focus`: keyboard focus ring.
 - `row_height`, `touch_target` (at least 48 dp on Android), spacing steps.
@@ -38,8 +39,8 @@ Add these as the screens that need them land:
 ## Screens
 
 The screens today are the `Screen` enum in `crates/ui-egui/src/state.rs` (Visão Geral, Contas,
-Lançamentos, Orçamentos, Relatórios, Conciliação, Configurações); login, the overview text, the
-account list and Configurações draw something. After sign-in, a user with no household or no
+Lançamentos, Orçamentos, Relatórios, Conciliação, Configurações); login, Ciclo (the main screen,
+first in the sidebar), the account list and Configurações draw something. After sign-in, a user with no household or no
 fiscal year lands on Configurações. Forms take amounts as `1.234,56` (also `1234,56` or `12.50`)
 and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The target set, from
 `docs/sheets/gemini.md`:
@@ -84,6 +85,7 @@ Check both themes and both layouts with synthetic data. There is no offscreen sn
 
 ## Revision history
 
+- 2026-12-03: the Ciclo screen replaces Visão Geral; `over_budget` token.
 - 2026-12-03: the Configurações screen exists; pt-BR input for amounts and dates.
 - 2026-12-02: no double entry: Contábil screen replaced by Relatórios; Configurações holds the
   fiscal-year setup; sections instead of envelopes.

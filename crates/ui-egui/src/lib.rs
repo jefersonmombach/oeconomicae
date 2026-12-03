@@ -7,6 +7,7 @@
     clippy::unreachable
 )]
 
+pub mod cycle;
 pub mod format;
 pub mod forms;
 pub mod settings;
@@ -140,7 +141,7 @@ impl OeconomicaeApp {
                         Some(format!("O login não ficará salvo neste aparelho: {err}"));
                 }
                 // The top bar shows the loaded year, or that none is loaded.
-                SessionEvent::YearLoaded(_) => {}
+                SessionEvent::YearLoaded(label) => self.ui_state.cycle.on_year_loaded(label),
                 // Nothing to show yet: setting up comes first.
                 SessionEvent::NoFiscalYear | SessionEvent::NoHousehold => {
                     self.ui_state.active_screen = Screen::Settings;
@@ -148,10 +149,12 @@ impl OeconomicaeApp {
                 SessionEvent::Saved => {
                     self.ui_state.last_error = None;
                     self.ui_state.settings.on_saved();
+                    self.ui_state.cycle.on_saved();
                 }
                 SessionEvent::SaveFailed(err) => {
                     let message = format!("Não foi possível salvar: {err}");
                     self.ui_state.settings.on_failed(message.clone());
+                    self.ui_state.cycle.on_failed(message.clone());
                     self.ui_state.last_error = Some(message);
                 }
                 SessionEvent::YearLoadFailed(err) => {
@@ -351,17 +354,8 @@ impl eframe::App for OeconomicaeApp {
             ui.heading(self.ui_state.active_screen.label());
             ui.add_space(8.0);
             match self.ui_state.active_screen {
-                Screen::Overview => {
-                    egui::Frame::group(ui.style())
-                        .fill(tokens.bg_card)
-                        .corner_radius(tokens.radius_md)
-                        .show(ui, |ui| {
-                            ui.label("Bem-vindo ao Oeconomicae.");
-                            ui.colored_label(
-                                tokens.text_muted,
-                                "Núcleo financeiro Rust + egui/wgpu pronto para integrar contas, lançamentos, relatórios e Supabase.",
-                            );
-                        });
+                Screen::Cycle => {
+                    cycle::show(ui, &mut self.session, &mut self.ui_state.cycle, tokens);
                 }
                 Screen::Settings => {
                     settings::show(ui, &mut self.session, &mut self.ui_state.settings, tokens);

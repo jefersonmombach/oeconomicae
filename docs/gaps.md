@@ -118,20 +118,21 @@ before one request writes it, and errors name the accounts and sections. Model, 
 error messages are in Portuguese. Checked in the app against the local stack (resumed sign-in,
 remove refused and allowed, start, copy form); typing into fields could not be automated there.
 
-### G10. Cycle view
-Login, the overview text, the account list and Configurações render. Done: the spreadsheet screen in
-`docs/architecture.md` › Cycle view, built from the configured sections, with "Executado"
-settling through the engine, transfers, the open statement's Crédito budget shown while spending,
-and cycle closing against the bank balance.
-
-Engine side done 2026-12-03: `entry.add` (settles at once in a section that settles
-immediately), `entry.update` (once settled, the actual amount follows the planned one),
-`entry.execute` / `entry.unexecute` (Executado), `entry.remove`, `transfer.add/remove`,
-`budget.set` (a section's budget in one cycle), `cycle.addRecurring` (one planned entry per
-template not yet in the cycle) and `cycle.close` (the computed balance against the bank's; a
-difference needs a reason and becomes an adjustment; earlier cycles close first). Changes in a
-closed cycle are refused before any request; the codec reads each cycle's closed state. Card
-statements are G11. Remaining: the screen.
+### G10. Cycle view — done 2026-12-03
+The Ciclo screen (`crates/ui-egui/src/cycle.rs`) is the main one. For a chosen cycle and
+checking account it shows Saldo transferido, the Principal items with "Executado" (ticking
+records today kept inside the cycle), transfers, each sub-sheet's total spent and its budget
+reserve, closing adjustments and the cycle's balance, in planned and actual inflow and outflow
+columns. Each sub-sheet opens with its budget (spent, remaining, an overspending alert), its
+spendings, a quick entry and a per-cycle budget change; a card sub-sheet also shows the open
+statement's budget (the next cycle's), which purchases made now count against. Items are added,
+edited and removed, transfers added and removed, recurring items generated, and the cycle closed
+against the bank balance (the difference and its reason shown before sending). A closed cycle is
+read-only. The engine commands behind it check every change with the model and against closed
+cycles. The table's rows are built by a pure, tested function. Checked in the app against the
+local stack (recurring items, Executado ticked and unticked, sub-sheet forms, validation);
+closing was not clicked through there because typing into fields could not be automated, and is
+covered by the engine tests and the `configure_year` example. Card statements are G11.
 
 ### G11. Cards and statements
 Done: statements per card, moving an item to the next statement, manual checking against the
@@ -172,6 +173,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G10 done; M4 complete.
 - 2026-12-03: G10 engine side done; the screen remains.
 - 2026-12-03: G19 done; M3 complete.
 - 2026-12-03: G19 engine side done; the screens remain.

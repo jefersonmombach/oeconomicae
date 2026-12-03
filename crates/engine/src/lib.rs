@@ -23,11 +23,14 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 pub use clock::{Clock, FixedClock};
 pub use ids::{IdSource, SequentialIds};
-use oeconomicae_analytics::{AnalyticsError, CycleTotals, Records};
+use oeconomicae_analytics::{AnalyticsError, Records};
+/// The cycle view's numbers.
+pub use oeconomicae_analytics::{BudgetStatus, Column, CycleTotals, Reserve, SubsheetTotal};
 use oeconomicae_model::{
     AccountId, Adjustment, Budget, CycleId, Entry, FiscalYearBook, FiscalYearId, HouseholdId,
-    InstallmentPlan, ModelError, MoneyAccount, Statement, Transfer, YearState,
+    InstallmentPlan, ModelError, MoneyAccount, SectionId, Statement, Transfer, YearState,
 };
+use oeconomicae_money::Money;
 pub use oeconomicae_storage::{
     HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession, TokenStore,
 };
@@ -831,6 +834,53 @@ impl Session {
             &data.records(),
             account,
             cycle,
+        )?)
+    }
+
+    /// The entries of `section` that count in cycle `cycle`, by date (a card entry counts in the
+    /// cycle its statement is paid in; one not yet on a statement, in the next cycle).
+    pub fn entries_in(&self, section: SectionId, cycle: usize) -> Vec<Entry> {
+        let Some((year, data)) = self.year.as_ref() else {
+            return Vec::new();
+        };
+        let records = data.records();
+        let mut entries: Vec<Entry> = data
+            .entries
+            .iter()
+            .filter(|e| e.section == section)
+            .filter(|e| {
+                oeconomicae_analytics::entry_cycle(year, &records, e)
+                    .is_ok_and(|c| c == Some(cycle))
+            })
+            .cloned()
+            .collect();
+        entries.sort_by_key(|e| (e.date, e.id));
+        entries
+    }
+
+    /// `section`'s budget in cycle `cycle` and how much of it is used; `None` without a budget.
+    pub fn budget_status(
+        &self,
+        section: SectionId,
+        cycle: usize,
+    ) -> Result<Option<BudgetStatus>, EngineError> {
+        let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::budget_status(
+            year,
+            &data.records(),
+            section,
+            cycle,
+        )?)
+    }
+
+    /// Balance of `account` at the end of `as_of`.
+    pub fn balance(&self, account: AccountId, as_of: CivilDate) -> Result<Money, EngineError> {
+        let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::balance(
+            year,
+            &data.records(),
+            account,
+            as_of,
         )?)
     }
 

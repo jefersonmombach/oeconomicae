@@ -1,6 +1,6 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Overview,
+    Cycle,
     Accounts,
     Register,
     Budgets,
@@ -11,7 +11,7 @@ pub enum Screen {
 
 impl Screen {
     pub const ALL: &[Self] = &[
-        Self::Overview,
+        Self::Cycle,
         Self::Accounts,
         Self::Register,
         Self::Budgets,
@@ -22,7 +22,7 @@ impl Screen {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Overview => "Visão Geral",
+            Self::Cycle => "Ciclo",
             Self::Accounts => "Contas",
             Self::Register => "Lançamentos",
             Self::Budgets => "Orçamentos",
@@ -40,6 +40,7 @@ pub enum AuthScreenState {
     Authenticated,
 }
 
+use crate::cycle::CycleState;
 use crate::settings::SettingsState;
 
 /// Pure UI state owned by the `egui` shell (`docs/architecture.md`).
@@ -57,12 +58,14 @@ pub struct UiState {
     pub last_error: Option<String>,
     /// The Configurações screen's forms.
     pub settings: SettingsState,
+    /// The Ciclo screen's choices and forms.
+    pub cycle: CycleState,
 }
 
 impl Default for UiState {
     fn default() -> Self {
         Self {
-            active_screen: Screen::Overview,
+            active_screen: Screen::Cycle,
             dark_mode: false,
             auth_state: AuthScreenState::Login,
             login_email: String::new(),
@@ -71,6 +74,7 @@ impl Default for UiState {
             config_error: None,
             last_error: None,
             settings: SettingsState::default(),
+            cycle: CycleState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
         }
     }

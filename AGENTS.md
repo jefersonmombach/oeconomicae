@@ -94,7 +94,7 @@ SHOULD, say so and why in the PR.
 Oeconomicae turns a family finance spreadsheet into an app with the same per-cycle view, built
 from sections configured per fiscal year: Rust and `egui` on the web and Android, Supabase for login
 and data. The product name is **Oeconomicae**; crates, binaries and file names are lowercase
-(`oeconomicae-*`). Stage: **M4** (see `ROADMAP.md`).
+(`oeconomicae-*`). Stage: **M5** (see `ROADMAP.md`).
 
 What exists today (everything else in `docs/architecture.md` is planned):
 
@@ -115,7 +115,7 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
                      command registry (`commands.rs`: auth, household/year, account/section/
                      template configuration, entries/transfers/budgets/cycle close)
-crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, Configurações (settings.rs;
+crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, Ciclo (cycle.rs), Configurações (settings.rs;
                      forms.rs and format.rs turn pt-BR input into command params),
                      theme::Tokens, UiState
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,

@@ -35,7 +35,10 @@ pub fn amount(money: Money) -> String {
 pub fn parse_amount(text: &str) -> Result<String, String> {
     let invalid = || format!("valor inválido: “{}” (use 1.234,56)", text.trim());
     let trimmed = text.trim();
-    if trimmed.is_empty() || trimmed.chars().count() > MAX_INPUT_CHARS {
+    if trimmed.is_empty() {
+        return Err("informe o valor (ex.: 1.234,56)".to_string());
+    }
+    if trimmed.chars().count() > MAX_INPUT_CHARS {
         return Err(invalid());
     }
     let trimmed = trimmed.strip_prefix("R$").unwrap_or(trimmed).trim_start();
@@ -86,6 +89,9 @@ pub fn date(date: CivilDate) -> String {
 /// Typed date text (`24/12/2026`, `4/1/2027`, or `2026-12-24`) to `YYYY-MM-DD`.
 pub fn parse_date(text: &str) -> Result<String, String> {
     let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("informe a data (dd/mm/aaaa)".to_string());
+    }
     let invalid = || format!("data inválida: “{trimmed}” (use dd/mm/aaaa)");
     if trimmed.chars().count() > MAX_INPUT_CHARS {
         return Err(invalid());

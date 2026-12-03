@@ -1,0 +1,1041 @@
+//! Ciclo: the spreadsheet view of one cycle for one checking account (`docs/sheets/gemini.md`
+//! §3.2, `docs/architecture.md` › Cycle view). Saldo transferido, the Principal items with
+//! "Executado", transfers, the sub-sheets' totals and budget reserves, the cycle's balance, the
+//! sub-sheets with their spendings, and closing the cycle against the bank balance. Every change
+//! goes through `Session::dispatch`; the numbers come from the engine.
+
+use std::collections::BTreeMap;
+
+use oeconomicae_engine::{EngineError, Session, Value, json};
+use oeconomicae_model::{
+    AccountId, Entry, FiscalYearBook, Flow, SectionDisplay, Settlement, YearState,
+};
+use oeconomicae_money::Money;
+use oeconomicae_time::{CivilDate, Cycle};
+
+use crate::format;
+use crate::theme::Tokens;
+
+/// What a row of the cycle table is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RowKind {
+    Carried,
+    /// A Principal item; `executable` when it has an "Executado" box.
+    Entry {
+        id: String,
+        executable: bool,
+        executed: bool,
+    },
+    Transfer {
+        id: String,
+    },
+    /// A sub-sheet's total spent.
+    Subsheet,
+    /// What a budget still reserves (`max(0, budget − spent)`).
+    Reserve,
+    Adjustments,
+    Balance,
+}
+
+/// One row of the cycle table: the planned and actual inflow and outflow (empty cells are
+/// `None`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub kind: RowKind,
+    pub label: String,
+    pub planned_in: Option<Money>,
+    pub planned_out: Option<Money>,
+    pub actual_in: Option<Money>,
+    pub actual_out: Option<Money>,
+}
+
+impl Row {
+    fn new(kind: RowKind, label: impl Into<String>) -> Self {
+        Self {
+            kind,
+            label: label.into(),
+            planned_in: None,
+            planned_out: None,
+            actual_in: None,
+            actual_out: None,
+        }
+    }
+}
+
+/// The cycle that holds `today`; before the year its first, after it its last.
+pub fn default_cycle(book: &FiscalYearBook, today: CivilDate) -> usize {
+    let calendar = book.calendar();
+    calendar
+        .cycle_index_of(today)
+        .unwrap_or_else(|| match calendar.start() {
+            Some(start) if today < start => 0,
+            _ => calendar.cycles().len().saturating_sub(1),
+        })
+}
+
+/// The checking account the Principal block moves, else the first checking account.
+pub fn default_account(book: &FiscalYearBook) -> Option<AccountId> {
+    let config = book.config();
+    config
+        .sections
+        .iter()
+        .filter(|s| s.display == SectionDisplay::PrincipalRows)
+        .find_map(|s| config.settles_into(s.id).ok())
+        .or_else(|| config.accounts.iter().find(|a| !a.is_card()).map(|a| a.id))
+}
+
+/// The date "Executado" records: today, kept inside the cycle being viewed, so the item counts
+/// in that cycle's balance.
+pub fn execute_date(cycle: Cycle, today: CivilDate) -> CivilDate {
+    today.clamp(cycle.start(), cycle.end())
+}
+
+/// The rows of cycle `cycle` for `account`, in the spreadsheet's order.
+pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<Row>, EngineError> {
+    let book = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
+    let config = book.config();
+    let range = book
+        .calendar()
+        .cycles()
+        .get(cycle)
+        .copied()
+        .ok_or(EngineError::NoFiscalYear)?;
+    let totals = session.cycle_totals(account, cycle)?;
+    let name_of = |id: AccountId| {
+        config
+            .account(id)
+            .map_or_else(|| "?".to_string(), |a| a.name.clone())
+    };
+    let mut rows = Vec::new();
+
+    let mut carried = Row::new(RowKind::Carried, "Saldo transferido do ciclo anterior");
+    carried.planned_in = Some(totals.carried_planned);
+    carried.actual_in = Some(totals.carried_actual);
+    rows.push(carried);
+
+    let mut sections: Vec<_> = config
+        .sections
+        .iter()
+        .filter(|s| s.display == SectionDisplay::PrincipalRows)
+        .filter(|s| config.settles_into(s.id).is_ok_and(|a| a == account))
+        .collect();
+    sections.sort_by_key(|s| s.order);
+    for section in sections {
+        for entry in session.entries_in(section.id, cycle) {
+            rows.push(entry_row(
+                &entry,
+                section.settlement == Settlement::OnExecute,
+            ));
+        }
+    }
+
+    if let Some(data) = session.year_data() {
+        for transfer in data.transfers.iter().filter(|t| range.contains(t.date())) {
+            let kind = RowKind::Transfer {
+                id: transfer.id().to_string(),
+            };
+            if transfer.to() == account {
+                let mut row = Row::new(
+                    kind.clone(),
+                    format!("Transferência de {}", name_of(transfer.from())),
+                );
+                row.planned_in = Some(transfer.amount());
+                row.actual_in = Some(transfer.amount());
+                rows.push(row);
+            }
+            if transfer.from() == account {
+                let mut row = Row::new(
+                    kind,
+                    format!("Transferência para {}", name_of(transfer.to())),
+                );
+                row.planned_out = Some(transfer.amount());
+                row.actual_out = Some(transfer.amount());
+                rows.push(row);
+            }
+        }
+    }
+
+    let section_name = |id| config.section(id).map_or("?", |s| s.name.as_str());
+    for subsheet in &totals.subsheets {
+        let mut row = Row::new(
+            RowKind::Subsheet,
+            format!("Total gasto — {}", section_name(subsheet.section)),
+        );
+        row.planned_out = Some(subsheet.planned);
+        row.actual_out = Some(subsheet.actual);
+        rows.push(row);
+    }
+    for reserve in &totals.reserves {
+        let mut row = Row::new(
+            RowKind::Reserve,
+            format!(
+                "Saldo restante do orçamento — {}",
+                section_name(reserve.section)
+            ),
+        );
+        row.planned_out = Some(reserve.amount);
+        rows.push(row);
+    }
+    if !totals.adjustments.is_zero() {
+        let mut row = Row::new(RowKind::Adjustments, "Ajustes de fechamento");
+        if totals.adjustments.minor() > 0 {
+            row.actual_in = Some(totals.adjustments);
+        } else {
+            row.actual_out = totals.adjustments.checked_neg().ok();
+        }
+        rows.push(row);
+    }
+
+    let mut balance = Row::new(RowKind::Balance, "Saldo do ciclo");
+    balance.planned_in = Some(totals.closing_planned);
+    balance.actual_in = Some(totals.closing_actual);
+    rows.push(balance);
+    Ok(rows)
+}
+
+fn entry_row(entry: &Entry, executable: bool) -> Row {
+    let settled = entry.settled();
+    let mut row = Row::new(
+        RowKind::Entry {
+            id: entry.id.to_string(),
+            executable,
+            executed: settled.is_some(),
+        },
+        entry.description.clone(),
+    );
+    // Once settled the planned column shows the settled amount, as the totals do.
+    let planned = settled.map_or(entry.planned, |s| s.amount);
+    let actual = settled.map(|s| s.amount);
+    match entry.flow {
+        Flow::In => {
+            row.planned_in = Some(planned);
+            row.actual_in = actual;
+        }
+        Flow::Out => {
+            row.planned_out = Some(planned);
+            row.actual_out = actual;
+        }
+    }
+    row
+}
+
+/// An item being added (`id` is `None`) or changed: in Principal or in a sub-sheet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryDraft {
+    pub id: Option<String>,
+    /// Its section (id).
+    pub section: Option<String>,
+    pub date: String,
+    pub description: String,
+    pub flow: Flow,
+    pub planned: String,
+}
+
+impl EntryDraft {
+    /// A new item in `section`, dated `date`.
+    pub fn new_in(section: Option<String>, date: CivilDate, flow: Flow) -> Self {
+        Self {
+            id: None,
+            section,
+            date: format::date(date),
+            description: String::new(),
+            flow,
+            planned: String::new(),
+        }
+    }
+
+    pub fn from_entry(entry: &Entry) -> Self {
+        Self {
+            id: Some(entry.id.to_string()),
+            section: Some(entry.section.to_string()),
+            date: format::date(entry.date),
+            description: entry.description.clone(),
+            flow: entry.flow,
+            planned: format::amount(entry.planned),
+        }
+    }
+
+    /// The command (`entry.add` or `entry.update`) and its params.
+    pub fn command(&self) -> Result<(&'static str, Value), String> {
+        let mut params = json!({
+            "date": format::parse_date(&self.date)?,
+            "description": self.description,
+            "flow": match self.flow {
+                Flow::In => "in",
+                Flow::Out => "out",
+            },
+            "planned": format::parse_amount(&self.planned)?,
+        });
+        match &self.id {
+            Some(id) => {
+                params["id"] = json!(id);
+                Ok(("entry.update", params))
+            }
+            None => {
+                params["section"] = json!(self.section.as_deref().ok_or("escolha a seção")?);
+                Ok(("entry.add", params))
+            }
+        }
+    }
+}
+
+/// A transfer being added.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransferDraft {
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub date: String,
+    pub amount: String,
+}
+
+impl TransferDraft {
+    /// Params of `transfer.add`.
+    pub fn params(&self) -> Result<Value, String> {
+        Ok(json!({
+            "date": format::parse_date(&self.date)?,
+            "from": self.from.as_deref().ok_or("escolha a conta de origem")?,
+            "to": self.to.as_deref().ok_or("escolha a conta de destino")?,
+            "amount": format::parse_amount(&self.amount)?,
+        }))
+    }
+}
+
+/// Closing the cycle: the bank's balance and, when it differs, why.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CloseDraft {
+    pub bank_balance: String,
+    pub reason: String,
+}
+
+impl CloseDraft {
+    /// Params of `cycle.close` for cycle `cycle` and `account`.
+    pub fn params(&self, cycle: usize, account: AccountId) -> Result<Value, String> {
+        let reason = self.reason.trim();
+        Ok(json!({
+            "cycle": cycle,
+            "account": account.to_string(),
+            "bankBalance": format::parse_amount(&self.bank_balance)?,
+            "reason": if reason.is_empty() { Value::Null } else { json!(reason) },
+        }))
+    }
+}
+
+/// The Ciclo screen's choices, forms and last error.
+#[derive(Debug, Clone, Default)]
+pub struct CycleState {
+    /// The fiscal year the choices belong to (its label).
+    pub year: Option<i32>,
+    /// The cycle shown; `None` until a year is loaded (then the one holding today).
+    pub cycle: Option<usize>,
+    pub account: Option<AccountId>,
+    /// The Principal item being added or changed.
+    pub entry: Option<EntryDraft>,
+    /// A spending being added to a sub-sheet, by section id.
+    pub spending: BTreeMap<String, EntryDraft>,
+    /// A sub-sheet's budget being changed: (section id, amount).
+    pub budget: Option<(String, String)>,
+    pub transfer: Option<TransferDraft>,
+    pub close: Option<CloseDraft>,
+    pub error: Option<String>,
+}
+
+impl CycleState {
+    /// A change was saved: the forms close; the cycle and account stay.
+    pub fn on_saved(&mut self) {
+        *self = Self {
+            year: self.year,
+            cycle: self.cycle,
+            account: self.account,
+            ..Self::default()
+        };
+    }
+
+    pub fn on_failed(&mut self, reason: String) {
+        self.error = Some(reason);
+    }
+
+    /// Fiscal year `label` was loaded: a different year starts from its own default cycle and
+    /// account; the same year (reloaded after a change) keeps them.
+    pub fn on_year_loaded(&mut self, label: i32) {
+        if self.year != Some(label) {
+            *self = Self {
+                year: Some(label),
+                ..Self::default()
+            };
+        }
+    }
+}
+
+fn send(session: &mut Session, state: &mut CycleState, id: &str, params: Result<Value, String>) {
+    let result = params.and_then(|params| {
+        session
+            .dispatch(id, &params)
+            .map_err(|err| session.explain(&err))
+    });
+    state.error = result.err();
+}
+
+fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Tokens) {
+    ui.with_layout(
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| match amount {
+            Some(amount) if amount.minor() < 0 => {
+                ui.colored_label(tokens.over_budget, format::amount(amount));
+            }
+            Some(amount) => {
+                ui.label(format::amount(amount));
+            }
+            None => {
+                ui.label("");
+            }
+        },
+    );
+}
+
+pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, tokens: Tokens) {
+    let Some(book) = session.fiscal_year().cloned() else {
+        ui.colored_label(
+            tokens.text_muted,
+            "Nenhum exercício carregado. Configure um em Configurações.",
+        );
+        return;
+    };
+    if book.state() == YearState::Configuring {
+        ui.colored_label(
+            tokens.text_muted,
+            "Este exercício ainda está em configuração; inicie-o em Configurações para lançar.",
+        );
+        return;
+    }
+    let today = session.today();
+    let cycle = *state
+        .cycle
+        .get_or_insert_with(|| default_cycle(&book, today));
+    let Some(account) = state.account.or_else(|| default_account(&book)) else {
+        ui.colored_label(tokens.text_muted, "O exercício não tem conta corrente.");
+        return;
+    };
+    state.account = Some(account);
+    let Some(range) = book.calendar().cycles().get(cycle).copied() else {
+        state.cycle = None;
+        return;
+    };
+    let closed = session.is_cycle_closed(cycle);
+    let editable = !closed && book.state() == YearState::Operating;
+
+    header(ui, session, state, tokens, &book, cycle, range, closed);
+    if let Some(error) = &state.error {
+        ui.colored_label(tokens.status_offline, error);
+    }
+    ui.add_space(6.0);
+
+    egui::ScrollArea::both().show(ui, |ui| {
+        match rows(session, account, cycle) {
+            Ok(rows) => table(ui, session, state, tokens, &rows, range, today, editable),
+            Err(err) => {
+                ui.colored_label(tokens.status_offline, session.explain(&err));
+            }
+        }
+        if editable {
+            principal_form(ui, session, state, tokens, &book, account, range, today);
+            transfer_form(ui, session, state, tokens, &book, range, today);
+        }
+        ui.add_space(10.0);
+        subsheets(
+            ui, session, state, tokens, &book, account, cycle, range, today, editable,
+        );
+        ui.add_space(10.0);
+        close_form(ui, session, state, tokens, account, cycle, range, closed);
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn header(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    cycle: usize,
+    range: Cycle,
+    closed: bool,
+) {
+    let label = |index: usize, c: &Cycle| {
+        format!(
+            "Ciclo {} · {} a {}",
+            index + 1,
+            format::date(c.start()),
+            format::date(c.end())
+        )
+    };
+    ui.horizontal(|ui| {
+        egui::ComboBox::from_id_salt("cycle_picker")
+            .selected_text(label(cycle, &range))
+            .show_ui(ui, |ui| {
+                for (index, c) in book.calendar().cycles().iter().enumerate() {
+                    let mut text = label(index, c);
+                    if session.is_cycle_closed(index) {
+                        text.push_str(" · fechado");
+                    }
+                    if ui.selectable_label(index == cycle, text).clicked() {
+                        state.on_saved();
+                        state.cycle = Some(index);
+                    }
+                }
+            });
+        let checking: Vec<_> = book
+            .config()
+            .accounts
+            .iter()
+            .filter(|a| !a.is_card())
+            .collect();
+        if checking.len() > 1 {
+            let current = state.account;
+            egui::ComboBox::from_id_salt("account_picker")
+                .selected_text(
+                    checking
+                        .iter()
+                        .find(|a| Some(a.id) == current)
+                        .map_or("", |a| a.name.as_str()),
+                )
+                .show_ui(ui, |ui| {
+                    for account in &checking {
+                        ui.selectable_value(&mut state.account, Some(account.id), &account.name);
+                    }
+                });
+        }
+        if closed {
+            ui.colored_label(
+                tokens.status_online,
+                "Ciclo fechado (conferido com o banco)",
+            );
+        } else if ui.button("Gerar itens recorrentes").clicked() {
+            send(
+                session,
+                state,
+                "cycle.addRecurring",
+                Ok(json!({"cycle": cycle})),
+            );
+        }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn table(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    rows: &[Row],
+    range: Cycle,
+    today: CivilDate,
+    editable: bool,
+) {
+    egui::Grid::new("cycle_table")
+        .striped(true)
+        .min_col_width(90.0)
+        .show(ui, |ui| {
+            for title in [
+                "Executado",
+                "Descrição",
+                "Entrada prevista",
+                "Saída prevista",
+                "Entrada realizada",
+                "Saída realizada",
+                "",
+            ] {
+                ui.strong(title);
+            }
+            ui.end_row();
+            for row in rows {
+                match &row.kind {
+                    RowKind::Entry {
+                        id,
+                        executable: true,
+                        executed,
+                    } => {
+                        let mut checked = *executed;
+                        let response =
+                            ui.add_enabled(editable, egui::Checkbox::new(&mut checked, ""));
+                        if response.changed() {
+                            if checked {
+                                let date = execute_date(range, today).to_string();
+                                send(
+                                    session,
+                                    state,
+                                    "entry.execute",
+                                    Ok(json!({"id": id, "date": date})),
+                                );
+                            } else {
+                                send(session, state, "entry.unexecute", Ok(json!({"id": id})));
+                            }
+                        }
+                    }
+                    _ => {
+                        ui.label("");
+                    }
+                }
+                match row.kind {
+                    RowKind::Carried | RowKind::Balance => {
+                        ui.strong(&row.label);
+                    }
+                    RowKind::Subsheet | RowKind::Reserve | RowKind::Adjustments => {
+                        ui.colored_label(tokens.text_muted, &row.label);
+                    }
+                    _ => {
+                        ui.label(&row.label);
+                    }
+                }
+                for amount in [
+                    row.planned_in,
+                    row.planned_out,
+                    row.actual_in,
+                    row.actual_out,
+                ] {
+                    money_cell(ui, amount, tokens);
+                }
+                match &row.kind {
+                    RowKind::Entry { id, .. } if editable => {
+                        if ui.small_button("Editar").clicked() {
+                            let entry = session
+                                .year_data()
+                                .and_then(|d| d.entries.iter().find(|e| e.id.to_string() == *id))
+                                .map(EntryDraft::from_entry);
+                            state.entry = entry;
+                        }
+                    }
+                    RowKind::Transfer { id } if editable => {
+                        if ui.small_button("Remover").clicked() {
+                            send(session, state, "transfer.remove", Ok(json!({"id": id})));
+                        }
+                    }
+                    _ => {
+                        ui.label("");
+                    }
+                }
+                ui.end_row();
+            }
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn principal_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    account: AccountId,
+    range: Cycle,
+    today: CivilDate,
+) {
+    let config = book.config();
+    let principal: Vec<_> = config
+        .sections
+        .iter()
+        .filter(|s| s.display == SectionDisplay::PrincipalRows)
+        .filter(|s| config.settles_into(s.id).is_ok_and(|a| a == account))
+        .collect();
+    ui.add_space(6.0);
+    if state.entry.is_none() && ui.button("Novo item no Principal").clicked() {
+        state.entry = Some(EntryDraft::new_in(
+            principal.first().map(|s| s.id.to_string()),
+            execute_date(range, today),
+            Flow::Out,
+        ));
+    }
+    let Some(mut draft) = state.entry.take() else {
+        return;
+    };
+    let mut keep = true;
+    egui::Frame::group(ui.style())
+        .fill(tokens.bg_card)
+        .show(ui, |ui| {
+            egui::Grid::new("entry_form").show(ui, |ui| {
+                if draft.id.is_none() && principal.len() > 1 {
+                    ui.label("Seção");
+                    egui::ComboBox::from_id_salt("entry_section")
+                        .selected_text(
+                            principal
+                                .iter()
+                                .find(|s| Some(s.id.to_string()) == draft.section)
+                                .map_or("", |s| s.name.as_str()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for section in &principal {
+                                ui.selectable_value(
+                                    &mut draft.section,
+                                    Some(section.id.to_string()),
+                                    &section.name,
+                                );
+                            }
+                        });
+                    ui.end_row();
+                }
+                ui.label("Descrição");
+                ui.text_edit_singleline(&mut draft.description);
+                ui.end_row();
+                ui.label("Data");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.date).min_size(egui::vec2(100.0, 0.0)),
+                );
+                ui.end_row();
+                ui.label("Movimento");
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut draft.flow, Flow::In, "entrada");
+                    ui.radio_value(&mut draft.flow, Flow::Out, "saída");
+                });
+                ui.end_row();
+                ui.label("Previsto (R$)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.planned).min_size(egui::vec2(100.0, 0.0)),
+                );
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Salvar item").clicked() {
+                    let command = draft.command();
+                    match command {
+                        Ok((id, params)) => send(session, state, id, Ok(params)),
+                        Err(err) => state.error = Some(err),
+                    }
+                }
+                if let Some(id) = draft.id.clone()
+                    && ui.button("Remover item").clicked()
+                {
+                    send(session, state, "entry.remove", Ok(json!({"id": id})));
+                }
+                if ui.button("Cancelar").clicked() {
+                    keep = false;
+                }
+            });
+        });
+    if keep {
+        state.entry = Some(draft);
+    }
+}
+
+fn transfer_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    range: Cycle,
+    today: CivilDate,
+) {
+    let accounts: Vec<_> = book
+        .config()
+        .accounts
+        .iter()
+        .filter(|a| !a.is_card())
+        .collect();
+    if accounts.len() < 2 {
+        return;
+    }
+    if state.transfer.is_none() && ui.button("Nova transferência").clicked() {
+        state.transfer = Some(TransferDraft {
+            date: format::date(execute_date(range, today)),
+            ..TransferDraft::default()
+        });
+    }
+    let Some(mut draft) = state.transfer.take() else {
+        return;
+    };
+    let mut keep = true;
+    let name = |id: &Option<String>| {
+        accounts
+            .iter()
+            .find(|a| Some(a.id.to_string()) == *id)
+            .map_or("(escolha)".to_string(), |a| a.name.clone())
+    };
+    egui::Frame::group(ui.style())
+        .fill(tokens.bg_card)
+        .show(ui, |ui| {
+            egui::Grid::new("transfer_form").show(ui, |ui| {
+                for (label, slot, salt) in [
+                    ("De", &mut draft.from, "transfer_from"),
+                    ("Para", &mut draft.to, "transfer_to"),
+                ] {
+                    ui.label(label);
+                    let shown = name(slot);
+                    egui::ComboBox::from_id_salt(salt)
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            for account in &accounts {
+                                ui.selectable_value(
+                                    slot,
+                                    Some(account.id.to_string()),
+                                    &account.name,
+                                );
+                            }
+                        });
+                    ui.end_row();
+                }
+                ui.label("Data");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.date).min_size(egui::vec2(100.0, 0.0)),
+                );
+                ui.end_row();
+                ui.label("Valor (R$)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.amount).min_size(egui::vec2(100.0, 0.0)),
+                );
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Transferir").clicked() {
+                    send(session, state, "transfer.add", draft.params());
+                }
+                if ui.button("Cancelar").clicked() {
+                    keep = false;
+                }
+            });
+        });
+    if keep {
+        state.transfer = Some(draft);
+    }
+}
+
+/// Each sub-sheet that settles into the account: its budget, its spendings in the cycle, and a
+/// form to add one. A card section also shows the open statement's budget (the next cycle's),
+/// which purchases made now count against.
+#[allow(clippy::too_many_arguments)]
+fn subsheets(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    account: AccountId,
+    cycle: usize,
+    range: Cycle,
+    today: CivilDate,
+    editable: bool,
+) {
+    let config = book.config();
+    let mut sections: Vec<_> = config
+        .sections
+        .iter()
+        .filter(|s| s.display == SectionDisplay::Subsheet)
+        .filter(|s| config.settles_into(s.id).is_ok_and(|a| a == account))
+        .collect();
+    sections.sort_by_key(|s| s.order);
+    for section in sections {
+        let id = section.id.to_string();
+        let card = section.settlement == Settlement::OnStatementPayment;
+        let entries = session.entries_in(section.id, cycle);
+        let status = session.budget_status(section.id, cycle).ok().flatten();
+        let mut title = section.name.clone();
+        if let Some(status) = status {
+            title.push_str(&format!(
+                " · orçamento R$ {} · gasto R$ {} · resta R$ {}",
+                format::amount(status.budget),
+                format::amount(status.spent),
+                format::amount(status.remaining)
+            ));
+        }
+        egui::CollapsingHeader::new(title)
+            .id_salt(&id)
+            .default_open(false)
+            .show(ui, |ui| {
+                if let Some(status) = status
+                    && status.remaining.minor() < 0
+                {
+                    ui.colored_label(tokens.over_budget, "Gasto acima do orçamento.");
+                }
+                if card {
+                    ui.colored_label(
+                        tokens.text_muted,
+                        "Compras pagas na fatura deste ciclo. As compras feitas agora vão para a fatura aberta.",
+                    );
+                    let next = cycle.saturating_add(1);
+                    if let Ok(Some(open)) = session.budget_status(section.id, next) {
+                        ui.label(format!(
+                            "Fatura aberta (ciclo {}): orçamento R$ {}, gasto R$ {}, resta R$ {}",
+                            next + 1,
+                            format::amount(open.budget),
+                            format::amount(open.spent),
+                            format::amount(open.remaining)
+                        ));
+                    }
+                }
+                egui::Grid::new(format!("entries_{id}")).striped(true).show(ui, |ui| {
+                    for entry in &entries {
+                        ui.label(format::date(entry.date));
+                        ui.label(&entry.description);
+                        let amount = match entry.flow {
+                            Flow::Out => entry.planned,
+                            Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),
+                        };
+                        money_cell(ui, Some(amount), tokens);
+                        let removable = editable && !(card && entry.is_settled());
+                        if removable && ui.small_button("Remover").clicked() {
+                            let entry_id = entry.id.to_string();
+                            send(session, state, "entry.remove", Ok(json!({"id": entry_id})));
+                        }
+                        ui.end_row();
+                    }
+                });
+                if !editable {
+                    return;
+                }
+                spending_form(ui, session, state, &id, range, today);
+                if status.is_some() {
+                    budget_form(ui, session, state, &id, cycle);
+                }
+            });
+    }
+}
+
+fn spending_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    section: &str,
+    range: Cycle,
+    today: CivilDate,
+) {
+    let mut draft = state.spending.remove(section).unwrap_or_else(|| {
+        EntryDraft::new_in(
+            Some(section.to_string()),
+            execute_date(range, today),
+            Flow::Out,
+        )
+    });
+    ui.horizontal(|ui| {
+        ui.add(egui::TextEdit::singleline(&mut draft.date).desired_width(90.0));
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.description)
+                .hint_text("descrição")
+                .desired_width(180.0),
+        );
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.planned)
+                .hint_text("valor")
+                .desired_width(90.0),
+        );
+        if ui.button("Lançar").clicked() {
+            match draft.command() {
+                Ok((id, params)) => send(session, state, id, Ok(params)),
+                Err(err) => state.error = Some(err),
+            }
+        }
+    });
+    state.spending.insert(section.to_string(), draft);
+}
+
+fn budget_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    section: &str,
+    cycle: usize,
+) {
+    match state.budget.take() {
+        Some((id, mut amount)) if id == section => {
+            let mut keep = true;
+            ui.horizontal(|ui| {
+                ui.label("Orçamento deste ciclo (R$)");
+                ui.add(egui::TextEdit::singleline(&mut amount).desired_width(90.0));
+                if ui.button("Salvar orçamento").clicked() {
+                    let params = format::parse_amount(&amount).map(
+                        |amount| json!({"section": section, "cycle": cycle, "amount": amount}),
+                    );
+                    send(session, state, "budget.set", params);
+                }
+                if ui.button("Cancelar").clicked() {
+                    keep = false;
+                }
+            });
+            if keep {
+                state.budget = Some((id, amount));
+            }
+        }
+        other => {
+            state.budget = other;
+            if ui.small_button("Ajustar orçamento deste ciclo").clicked() {
+                state.budget = Some((section.to_string(), String::new()));
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn close_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    account: AccountId,
+    cycle: usize,
+    range: Cycle,
+    closed: bool,
+) {
+    if closed {
+        return;
+    }
+    if (0..cycle).any(|earlier| !session.is_cycle_closed(earlier)) {
+        ui.colored_label(
+            tokens.text_muted,
+            "Para fechar este ciclo, feche antes os anteriores.",
+        );
+        return;
+    }
+    let computed = session.balance(account, range.end());
+    if state.close.is_none() && ui.button("Fechar ciclo").clicked() {
+        state.close = Some(CloseDraft::default());
+    }
+    let Some(mut draft) = state.close.take() else {
+        return;
+    };
+    let mut keep = true;
+    egui::Frame::group(ui.style())
+        .fill(tokens.bg_card)
+        .show(ui, |ui| {
+            ui.label(format!(
+                "Fechar o ciclo em {}: o saldo calculado da conta deve bater com o do banco.",
+                format::date(range.end())
+            ));
+            if let Ok(computed) = computed {
+                ui.label(format!("Saldo calculado: R$ {}", format::amount(computed)));
+            }
+            ui.horizontal(|ui| {
+                ui.label("Saldo do banco (R$)");
+                ui.add(egui::TextEdit::singleline(&mut draft.bank_balance).desired_width(110.0));
+            });
+            let difference = format::parse_amount(&draft.bank_balance)
+                .ok()
+                .and_then(|text| {
+                    Money::from_decimal_str(&text, oeconomicae_money::CurrencyCode::BRL).ok()
+                })
+                .zip(computed.as_ref().ok().copied())
+                .and_then(|(bank, computed)| bank.checked_sub(computed).ok());
+            if let Some(difference) = difference
+                && !difference.is_zero()
+            {
+                ui.colored_label(
+                    tokens.over_budget,
+                    format!(
+                        "Diferença de R$ {}: será registrada como ajuste.",
+                        format::amount(difference)
+                    ),
+                );
+                ui.horizontal(|ui| {
+                    ui.label("Motivo");
+                    ui.text_edit_singleline(&mut draft.reason);
+                });
+            }
+            ui.horizontal(|ui| {
+                if ui.button("Fechar ciclo").clicked() {
+                    send(session, state, "cycle.close", draft.params(cycle, account));
+                }
+                if ui.button("Cancelar").clicked() {
+                    keep = false;
+                }
+            });
+        });
+    if keep {
+        state.close = Some(draft);
+    }
+}

@@ -12,6 +12,8 @@ pub struct Tokens {
     pub accent: Color32,
     pub status_offline: Color32,
     pub status_online: Color32,
+    /// Negative amounts and overspent budgets; always paired with a minus sign or text.
+    pub over_budget: Color32,
     pub sidebar_width: f32,
     pub radius_md: f32,
 }
@@ -28,6 +30,7 @@ impl Tokens {
             accent: Color32::from_rgb(76, 154, 255),
             status_offline: Color32::from_rgb(224, 168, 72),
             status_online: Color32::from_rgb(72, 199, 142),
+            over_budget: Color32::from_rgb(248, 113, 113),
             sidebar_width: 210.0,
             radius_md: 8.0,
         }
@@ -44,6 +47,7 @@ impl Tokens {
             accent: Color32::from_rgb(37, 99, 235),
             status_offline: Color32::from_rgb(196, 128, 24),
             status_online: Color32::from_rgb(22, 163, 74),
+            over_budget: Color32::from_rgb(185, 28, 28),
             sidebar_width: 210.0,
             radius_md: 8.0,
         }

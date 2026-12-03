@@ -379,3 +379,36 @@ fn a_configuring_year_takes_no_records() {
     ));
     assert!(sent(&transport).is_empty());
 }
+
+#[test]
+fn the_cycle_view_reads_entries_budgets_and_balances_per_cycle() {
+    use oeconomicae_model::SectionId;
+    use oeconomicae_time::CivilDate;
+
+    let (session, _) = operating(false);
+    let principal = SectionId::new(uuid::Uuid::parse_str(PRINCIPAL).unwrap());
+    let debit = SectionId::new(uuid::Uuid::parse_str(DEBIT).unwrap());
+    let checking = oeconomicae_model::AccountId::new(uuid::Uuid::parse_str(CHECKING).unwrap());
+    let names: Vec<String> = session
+        .entries_in(principal, 0)
+        .into_iter()
+        .map(|e| e.description)
+        .collect();
+    assert_eq!(names, ["Salário", "Luz"]);
+    assert!(session.entries_in(principal, 1).is_empty());
+    // The default budget in cycle 1, the override in cycle 2; Principal has none.
+    let minor = |cycle| {
+        session
+            .budget_status(debit, cycle)
+            .unwrap()
+            .map(|s| s.budget.minor())
+    };
+    assert_eq!((minor(0), minor(1)), (Some(60_000), Some(55_000)));
+    assert_eq!(session.budget_status(principal, 0), Ok(None));
+    assert_eq!(
+        session
+            .balance(checking, CivilDate::new(2027, 1, 27).unwrap())
+            .map(|m| m.minor()),
+        Ok(650_000)
+    );
+}

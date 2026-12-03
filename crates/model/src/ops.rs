@@ -74,6 +74,8 @@ pub struct Entry {
     /// The card statement the entry belongs to (card sections only).
     pub statement: Option<StatementId>,
     pub installment: Option<(InstallmentPlanId, Installment)>,
+    /// Checked against the card statement ("conferido"); it never changes a balance.
+    pub checked: bool,
 }
 
 impl Entry {
@@ -99,6 +101,7 @@ impl Entry {
             settled: None,
             statement: None,
             installment: None,
+            checked: false,
         })
     }
 

@@ -166,6 +166,7 @@ fn year() -> (LoadedYear, Value) {
     )
     .unwrap();
     parcel.statement = Some(statement.id());
+    parcel.checked = true;
     parcel.installment = Some((plan.id(), Installment::new(1, 3).unwrap()));
     let transfer = Transfer::new(
         TransferId::from_u128(60),

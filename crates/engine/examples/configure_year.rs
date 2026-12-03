@@ -22,6 +22,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use oeconomicae_engine::{
     FixedClock, IdSource, Session, SessionEvent, SupabaseClient, SupabaseConfig, Value, json,
 };
+use oeconomicae_model::AccountId;
 use oeconomicae_storage::{HttpRequest, Method, platform_transport};
 use oeconomicae_time::CivilDate;
 
@@ -52,6 +53,15 @@ fn settle(session: &mut Session) -> Res<Vec<SessionEvent>> {
         }
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// The id of the loaded year's entry described `description`.
+fn entry_id(session: &Session, description: &str) -> Res<String> {
+    session
+        .year_data()
+        .and_then(|data| data.entries.iter().find(|e| e.description == description))
+        .map(|e| e.id.to_string())
+        .ok_or_else(|| format!("no entry {description}").into())
 }
 
 /// Runs a command, waits for it and fails on a refused save.
@@ -163,13 +173,14 @@ fn main() -> Res<()> {
                "means": checking, "settlement": "onExecute", "installmentsAllowed": false}),
     )?;
     let principal = principal["id"].as_str().unwrap_or_default().to_string();
-    run(
+    let credit = run(
         &mut session,
         "section.save",
         json!({"name": "Crédito", "order": 1, "display": "subsheet", "direction": "out",
                "means": card, "settlement": "onStatementPayment", "budget": "900.00",
                "installmentsAllowed": true}),
     )?;
+    let credit = credit["id"].as_str().unwrap_or_default().to_string();
     let debit = run(
         &mut session,
         "section.save",
@@ -188,7 +199,8 @@ fn main() -> Res<()> {
         &mut session,
         "year.setCycles",
         json!({"cycles": [{"start": "2026-12-24", "end": "2027-01-23"},
-                          {"start": "2027-01-24", "end": "2027-02-24"}]}),
+                          {"start": "2027-01-24", "end": "2027-02-24"},
+                          {"start": "2027-02-25", "end": "2027-03-24"}]}),
     )?;
     run(&mut session, "year.start", json!({}))?;
     if session
@@ -221,6 +233,44 @@ fn main() -> Res<()> {
         "entry.add",
         json!({"section": debit, "date": "2027-01-05", "description": "Padaria",
                "flow": "out", "planned": "23.40"}),
+    )?;
+    // On the card: a purchase and an installment purchase, then the statement paid in cycle 2
+    // (due 10-Feb) collects the purchase and the first parcel; checking corrects the purchase.
+    run(
+        &mut session,
+        "entry.add",
+        json!({"section": credit, "date": "2027-01-05", "description": "Farmácia",
+               "flow": "out", "planned": "87.30"}),
+    )?;
+    run(
+        &mut session,
+        "installment.add",
+        json!({"section": credit, "date": "2027-01-06", "description": "Geladeira",
+               "total": "300.01", "count": 2}),
+    )?;
+    let card_id = AccountId::new(uuid::Uuid::parse_str(&card)?);
+    let (closing, due) = session
+        .default_statement(card_id, 1)
+        .ok_or("no default statement")?;
+    let first_statement = run(
+        &mut session,
+        "statement.create",
+        json!({"card": card, "closing": closing.to_string(), "due": due.to_string()}),
+    )?;
+    if first_statement["collected"] != 2 {
+        return Err(format!("statement collected {first_statement}").into());
+    }
+    let pharmacy = entry_id(&session, "Farmácia")?;
+    run(
+        &mut session,
+        "entry.check",
+        json!({"id": pharmacy, "checked": true}),
+    )?;
+    run(
+        &mut session,
+        "entry.update",
+        json!({"id": pharmacy, "date": "2027-01-05", "description": "Farmácia",
+               "flow": "out", "planned": "85.90"}),
     )?;
     run(
         &mut session,
@@ -273,10 +323,60 @@ fn main() -> Res<()> {
         return Err("a closed cycle changed".into());
     }
     println!("cycle 1 closed with one adjustment of -12,50");
+
+    // A purchase dated in the closed cycle, not yet paid, is still added and moved to the next
+    // statement; then the first statement is paid.
+    run(
+        &mut session,
+        "entry.add",
+        json!({"section": credit, "date": "2027-01-20", "description": "Livro",
+               "flow": "out", "planned": "45.00"}),
+    )?;
+    let (closing, due) = session
+        .default_statement(card_id, 2)
+        .ok_or("no default statement")?;
+    run(
+        &mut session,
+        "statement.create",
+        json!({"card": card, "closing": closing.to_string(), "due": due.to_string()}),
+    )?;
+    let book = entry_id(&session, "Livro")?;
+    run(
+        &mut session,
+        "entry.moveToNextStatement",
+        json!({"id": book}),
+    )?;
+    let first_id = first_statement["id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    run(
+        &mut session,
+        "statement.pay",
+        json!({"id": first_id, "date": "2027-02-10"}),
+    )?;
+    let data = session.year_data().ok_or("no records")?;
+    let paid = data
+        .statements
+        .iter()
+        .find(|s| s.id().to_string() == first_id)
+        .and_then(|s| s.paid())
+        .map(|p| p.amount.minor());
+    let balance = session
+        .balance(
+            AccountId::new(uuid::Uuid::parse_str(&checking)?),
+            CivilDate::new(2027, 2, 24)?,
+        )?
+        .minor();
+    // 85,90 + 150,01 paid; 7.322,11 (the closing) − 235,91 = 7.086,20.
+    if paid != Some(23_591) || balance != 708_620 {
+        return Err(format!("paid {paid:?}, balance {balance}").into());
+    }
+    println!("statement paid: R$ 235,91; balance on 24-Feb R$ 7.086,20");
     run(
         &mut session,
         "year.copyToNext",
-        json!({"label": 2028, "cycles": [{"start": "2027-02-25", "end": "2027-03-31"}]}),
+        json!({"label": 2028, "cycles": [{"start": "2027-03-25", "end": "2027-04-30"}]}),
     )?;
 
     let overview = session.overview();

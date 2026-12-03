@@ -8,6 +8,7 @@
 )]
 
 mod auth_cmds;
+mod card_cmds;
 mod clock;
 pub mod commands;
 mod config_cmds;
@@ -21,6 +22,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+pub use card_cmds::default_statement_dates;
 pub use clock::{Clock, FixedClock};
 pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, Records};
@@ -871,6 +873,19 @@ impl Session {
             section,
             cycle,
         )?)
+    }
+
+    /// The usual closing and due dates of `card`'s statement paid in cycle `cycle` (from the
+    /// card's closing and due days), to pre-fill a new statement.
+    pub fn default_statement(
+        &self,
+        card: AccountId,
+        cycle: usize,
+    ) -> Option<(CivilDate, CivilDate)> {
+        let year = self.fiscal_year()?;
+        let kind = year.config().account(card)?.kind;
+        let range = year.calendar().cycles().get(cycle).copied()?;
+        card_cmds::default_statement_dates(kind, range)
     }
 
     /// Balance of `account` at the end of `as_of`.

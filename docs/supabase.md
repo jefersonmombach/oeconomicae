@@ -70,7 +70,7 @@ which the Data API does not expose.
 | `budgets` | cycle, section, amount (overrides the section's default) |
 | `statements` | card account, closing and due dates; `paid_amount` and `paid_at`, set by `pay_statement` |
 | `installment_plans` | section, purchase date, description, total, `installment_count` (2 to 120) |
-| `entries` | section, date, description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count |
+| `entries` | section, date, description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count, `checked` (checked against the card statement) |
 | `transfers` | date, from account, to account, amount |
 | `adjustments` | account, date, amount, reason |
 | `audit_log` | household, table, row id, action, user, time, old and new row (written by a trigger) |
@@ -87,9 +87,11 @@ which the Data API does not expose.
   configuring.
 - **Records** (`entries`, `transfers`, `adjustments`, `budgets`, `statements`,
   `installment_plans`) change only while their year is `operating`, and never in a closed cycle,
-  old or new dates (trigger). Their date must fall inside their year. The one exception: settling
+  old or new dates (trigger). Their date must fall inside their year. Two exceptions: settling
   an entry (`settled_*` from null to set) is checked by its settlement date only, so paying a card
-  statement settles purchases dated in a closed cycle.
+  statement settles purchases dated in a closed cycle; and a card purchase not yet paid is not
+  locked by its purchase date (it is paid, and counts, in a later cycle), so it can still be
+  checked, corrected and moved to the next statement.
 - **States move only through functions.** Users cannot write `fiscal_years.state` or a cycle's
   closing columns (column grants).
 - **Entries** respect their section: direction allows the flow; a statement only with a card
@@ -121,6 +123,10 @@ state or touch several rows; each runs in one transaction.
 - `set_fiscal_year_cycles(year, cycles)`: replaces the cycles of a configuring year.
 - `copy_fiscal_year(from, year, label, cycles)`: the next year in `configuring`, with its cycles
   and a copy of the money accounts, sections and templates (new ids, same references).
+- `create_statement(id, year, card, closing, due, entries)`: a card's statement and the purchases
+  it collects (chosen by the engine), in one transaction.
+- `create_installment_plan(plan, parcels)`: an installment purchase and its parcels (one
+  `installment_plans` row and its `entries` rows, as JSON), in one transaction.
 - `pay_statement(statement, date) → numeric`: settles every unsettled item of the statement at its
   planned (checked) amount on `date` and records the paid amount.
 - `close_cycle(cycle, account, bank_balance, reason) → numeric`: compares the computed balance of
@@ -128,8 +134,8 @@ state or touch several rows; each runs in one transaction.
   recorded as an adjustment; earlier cycles must be closed first; then the cycle is locked.
   Security definer, checks membership. Returns the difference.
 
-Not done yet: creating an installment plan with its parcels in one call (gaps G11), closing a
-fiscal year, and card items that cross the year boundary (a December purchase paid in January).
+Not done yet: closing a fiscal year, and card items that cross the year boundary (a purchase in
+the last cycle, or a parcel, paid in the next year; gaps G21). The engine refuses those for now.
 
 ## Migrations
 
@@ -147,6 +153,8 @@ supabase test db      # runs the pgTAP tests
 
 ## Revision history
 
+- 2026-12-03: G11: `entries.checked`, `create_statement`, `create_installment_plan`; an unpaid card
+  purchase is not locked by its purchase date.
 - 2026-12-03: G19: `create_fiscal_year`, `set_fiscal_year_cycles`; `copy_fiscal_year` takes the
   new year's id and cycles, so a year the app creates always has cycles.
 - 2026-12-03: G22: fiscal years read and written through the row codec.

@@ -109,8 +109,9 @@ API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-stora
 `configure_year` drives the engine's commands as the screens do: a new user creates the
 household and fiscal year 2027, adds accounts, sections and a template, changes the cycles,
 starts the year, records the first cycle (recurring items, Executado, a spending, a transfer, a
-budget), closes it against a bank balance 12,50 below the computed one (one adjustment), and
-copies the year to 2028:
+budget, a card purchase and an installment purchase, the statement that collects them, checked
+and corrected), closes it against a bank balance 12,50 below the computed one (one adjustment),
+moves a purchase to the next statement, pays the first statement, and copies the year to 2028:
 
 ```sh
 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-engine --example configure_year

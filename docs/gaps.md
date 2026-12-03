@@ -139,6 +139,15 @@ Done: statements per card, moving an item to the next statement, manual checking
 statement, paying it (which settles everything on it), and automatic
 installment parcels.
 
+Engine side done 2026-12-03: `statement.create` (one statement per card and cycle, in the cycle
+of its due date, collecting the card's purchases that count there; `Session::default_statement`
+pre-fills the dates from the card's days), `entry.check` (conferido), `entry.moveToNextStatement`
+(the next unpaid statement of the card), `statement.pay` (`pay_statement`) and `installment.add`
+(parcel 1 on the purchase, parcel `k` on the first day of the `k − 1`-th cycle after it; the
+leftover centavos on the first). An unpaid card purchase is not locked by its purchase date, in
+the engine and the database. Purchases and parcels that would be paid after the year are refused
+until G21. Remaining: the screen.
+
 ### G12. Dropped 2026-12-02
 Accounting views (chart of accounts, ledger, trial balance, DRE): there is no double entry.
 Reports by section are part of G14's scope.
@@ -173,6 +182,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G11 engine side done; the screen remains.
 - 2026-12-03: G10 done; M4 complete.
 - 2026-12-03: G10 engine side done; the screen remains.
 - 2026-12-03: G19 done; M3 complete.

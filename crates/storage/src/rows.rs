@@ -35,7 +35,7 @@ pub(crate) const YEAR_SELECT: &str = concat!(
     "statements(id,card_account_id,closing_date,due_date,paid_amount::text,paid_at),",
     "installment_plans(id,section_id,purchase_date,description,total::text,installment_count),",
     "entries(id,section_id,date,description,flow,planned::text,settled_amount::text,settled_at,",
-    "statement_id,installment_plan_id,installment_number,installment_count),",
+    "statement_id,installment_plan_id,installment_number,installment_count,checked),",
     "transfers(id,date,from_account_id,to_account_id,amount::text),",
     "adjustments(id,account_id,date,amount::text,reason)",
 );
@@ -182,6 +182,8 @@ struct EntryRow {
     installment_plan_id: Option<String>,
     installment_number: Option<i16>,
     installment_count: Option<i16>,
+    #[serde(default)]
+    checked: bool,
 }
 
 #[derive(Deserialize)]
@@ -545,6 +547,7 @@ fn entry(row: &EntryRow) -> Result<Entry, StorageError> {
         (None, None, None) => None,
         _ => return Err(bad("lançamento", "parcela incompleta")),
     };
+    entry.checked = row.checked;
     Ok(entry)
 }
 
@@ -739,6 +742,7 @@ impl RowWriter {
                 "installment_plan_id": text(installment.map(|(plan, _)| plan)),
                 "installment_number": installment.map(|(_, i)| i.number()),
                 "installment_count": installment.map(|(_, i)| i.count()),
+                "checked": entry.checked,
             }),
         )
     }

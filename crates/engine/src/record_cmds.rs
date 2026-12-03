@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 /// A year read from Supabase that is operating.
-fn operating(session: &Session) -> Result<(), String> {
+pub(crate) fn operating(session: &Session) -> Result<(), String> {
     session.ready_to_write()?;
     if session.year_id().is_none() {
         return Err("nenhum exercício carregado".to_string());
@@ -102,7 +102,7 @@ fn operating(session: &Session) -> Result<(), String> {
     }
 }
 
-fn invalid(message: impl Into<String>) -> EngineError {
+pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
 }
 
@@ -112,7 +112,7 @@ fn reais(money: Money) -> String {
 }
 
 /// The index of the cycle that holds `date`.
-fn cycle_of(session: &Session, date: CivilDate) -> Result<usize, EngineError> {
+pub(crate) fn cycle_of(session: &Session, date: CivilDate) -> Result<usize, EngineError> {
     session
         .fiscal_year()
         .and_then(|year| year.calendar().cycle_index_of(date))
@@ -120,7 +120,7 @@ fn cycle_of(session: &Session, date: CivilDate) -> Result<usize, EngineError> {
 }
 
 /// Refuses a change touching `date` when its cycle is closed.
-fn open_on(session: &Session, date: CivilDate) -> Result<(), EngineError> {
+pub(crate) fn open_on(session: &Session, date: CivilDate) -> Result<(), EngineError> {
     let cycle = cycle_of(session, date)?;
     if session.is_cycle_closed(cycle) {
         return Err(invalid(format!(
@@ -131,9 +131,15 @@ fn open_on(session: &Session, date: CivilDate) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// Refuses a change to `entry` when its date or its settlement falls in a closed cycle.
-fn entry_open(session: &Session, entry: &Entry) -> Result<(), EngineError> {
-    open_on(session, entry.date)?;
+/// Refuses a change to `entry` when its date or its settlement falls in a closed cycle. A card
+/// purchase not yet paid is not locked by its purchase date: it counts in the cycle its
+/// statement is paid in (the database applies the same rule).
+pub(crate) fn entry_open(session: &Session, entry: &Entry) -> Result<(), EngineError> {
+    let unpaid_card = !entry.is_settled()
+        && settlement_of(session, entry.section)? == Settlement::OnStatementPayment;
+    if !unpaid_card {
+        open_on(session, entry.date)?;
+    }
     if let Some(settled) = entry.settled() {
         open_on(session, settled.date)?;
     }
@@ -149,7 +155,10 @@ fn cycle_param(session: &Session, map: &Map<String, Value>) -> Result<(usize, Cy
         .ok_or_else(|| invalid("cycle: não existe neste exercício"))
 }
 
-fn settlement_of(session: &Session, section: SectionId) -> Result<Settlement, EngineError> {
+pub(crate) fn settlement_of(
+    session: &Session,
+    section: SectionId,
+) -> Result<Settlement, EngineError> {
     session
         .fiscal_year()
         .and_then(|year| year.config().section(section))
@@ -157,7 +166,10 @@ fn settlement_of(session: &Session, section: SectionId) -> Result<Settlement, En
         .ok_or_else(|| invalid("section: não existe neste exercício"))
 }
 
-fn find_entry(session: &Session, map: &Map<String, Value>) -> Result<Entry, EngineError> {
+pub(crate) fn find_entry(
+    session: &Session,
+    map: &Map<String, Value>,
+) -> Result<Entry, EngineError> {
     let id = EntryId::new(params::uuid(map, "id")?);
     session
         .year_data()
@@ -167,7 +179,11 @@ fn find_entry(session: &Session, map: &Map<String, Value>) -> Result<Entry, Engi
 }
 
 /// Writes `entry` (new or changed) and reloads the year.
-fn write_entry(session: &mut Session, entry: &Entry, is_new: bool) -> Result<Value, EngineError> {
+pub(crate) fn write_entry(
+    session: &mut Session,
+    entry: &Entry,
+    is_new: bool,
+) -> Result<Value, EngineError> {
     let (rows, year) = session.row_writer()?;
     let row = rows.entry(entry);
     let write = if is_new {
@@ -220,7 +236,7 @@ fn flow(map: &Map<String, Value>) -> Result<Flow, EngineError> {
     params::choice(map, "flow", &[("in", Flow::In), ("out", Flow::Out)])
 }
 
-fn date(map: &Map<String, Value>, key: &str) -> Result<CivilDate, EngineError> {
+pub(crate) fn date(map: &Map<String, Value>, key: &str) -> Result<CivilDate, EngineError> {
     let text = map
         .get(key)
         .and_then(Value::as_str)
@@ -250,6 +266,7 @@ fn add_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError
     }
     let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     year.check_entry(&entry)?;
+    paid_within_year(session, &entry)?;
     entry_open(session, &entry)?;
     write_entry(session, &entry, true)
 }
@@ -274,6 +291,7 @@ fn update_entry(session: &mut Session, params: &Value) -> Result<Value, EngineEr
     )?;
     entry.statement = old.statement;
     entry.installment = old.installment;
+    entry.checked = old.checked;
     if let Some(settled) = old.settled() {
         let at = if settlement == Settlement::Immediate {
             entry.date
@@ -287,6 +305,24 @@ fn update_entry(session: &mut Session, params: &Value) -> Result<Value, EngineEr
     entry_open(session, &old)?;
     entry_open(session, &entry)?;
     write_entry(session, &entry, false)
+}
+
+/// Refuses a card purchase that would be paid after the year ends (in its last cycle): the next
+/// year's statements are gaps G21.
+pub(crate) fn paid_within_year(session: &Session, entry: &Entry) -> Result<(), EngineError> {
+    if settlement_of(session, entry.section)? != Settlement::OnStatementPayment
+        || entry.statement.is_some()
+    {
+        return Ok(());
+    }
+    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
+    match oeconomicae_analytics::budget_cycle_for(year, entry.section, entry.date)? {
+        Some(_) => Ok(()),
+        None => Err(invalid(
+            "uma compra no cartão no último ciclo é paga no exercício seguinte; isso ainda não \
+             é suportado",
+        )),
+    }
 }
 
 /// Ticks "Executado": the entry counts in the balance on `date`, at its planned amount.

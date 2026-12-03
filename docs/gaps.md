@@ -134,19 +134,20 @@ local stack (recurring items, Executado ticked and unticked, sub-sheet forms, va
 closing was not clicked through there because typing into fields could not be automated, and is
 covered by the engine tests and the `configure_year` example. Card statements are G11.
 
-### G11. Cards and statements
-Done: statements per card, moving an item to the next statement, manual checking against the
-statement, paying it (which settles everything on it), and automatic
-installment parcels.
-
-Engine side done 2026-12-03: `statement.create` (one statement per card and cycle, in the cycle
-of its due date, collecting the card's purchases that count there; `Session::default_statement`
-pre-fills the dates from the card's days), `entry.check` (conferido), `entry.moveToNextStatement`
-(the next unpaid statement of the card), `statement.pay` (`pay_statement`) and `installment.add`
-(parcel 1 on the purchase, parcel `k` on the first day of the `k − 1`-th cycle after it; the
-leftover centavos on the first). An unpaid card purchase is not locked by its purchase date, in
-the engine and the database. Purchases and parcels that would be paid after the year are refused
-until G21. Remaining: the screen.
+### G11. Cards and statements — done 2026-12-03
+The Cartão screen (`crates/ui-egui/src/card.rs`) shows, for a card and the cycle a statement is
+paid in, the statement (closing and due dates, open or paid) and the purchases and parcels it
+pays, or offers to open it with the card's usual dates and the purchases waiting for it. Each
+item is checked ("conferido"), its amount corrected, or moved to the next statement; totals show
+what is checked; paying settles everything at once; installment purchases are entered there.
+Engine: `statement.create` (one per card and cycle, collecting the purchases that count there),
+`entry.check`, `entry.moveToNextStatement`, `statement.pay`, `installment.add` (parcel 1 on the
+purchase, parcel `k` on the first day of the `k − 1`-th cycle after it). New purchases and
+parcels go on the open statement that pays them, or the next one when it is already paid. An
+unpaid card purchase is not locked by its purchase date, in the engine and the database.
+Purchases and parcels that would be paid after the year are refused until G21. Checked in the
+app against the local stack: opening a statement with 3 items, checking two, a refused move,
+paying R$ 449,76, and the Ciclo screen showing it.
 
 ### G12. Dropped 2026-12-02
 Accounting views (chart of accounts, ledger, trial balance, DRE): there is no double entry.
@@ -182,6 +183,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G11 done; M5 complete.
 - 2026-12-03: G11 engine side done; the screen remains.
 - 2026-12-03: G10 done; M4 complete.
 - 2026-12-03: G10 engine side done; the screen remains.

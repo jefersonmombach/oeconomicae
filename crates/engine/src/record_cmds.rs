@@ -264,9 +264,10 @@ fn add_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError
     if settlement == Settlement::Immediate {
         entry.settle(entry.date, entry.planned)?;
     }
+    paid_within_year(session, &entry)?;
+    crate::card_cmds::attach_to_statement(session, &mut entry)?;
     let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     year.check_entry(&entry)?;
-    paid_within_year(session, &entry)?;
     entry_open(session, &entry)?;
     write_entry(session, &entry, true)
 }

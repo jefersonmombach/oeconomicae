@@ -66,7 +66,8 @@ impl fmt::Display for EngineError {
             Self::CommandDisabled { id, reason } => {
                 write!(f, "comando indisponível ({id}): {reason}")
             }
-            Self::InvalidParams(msg) => write!(f, "parâmetros inválidos: {msg}"),
+            // The message already says what is wrong, in the words the screen uses.
+            Self::InvalidParams(msg) => write!(f, "{msg}"),
             Self::SupabaseNotConfigured => {
                 write!(
                     f,
@@ -800,8 +801,18 @@ impl Session {
 
     /// Loads the synthetic demo household (`--demo`), with a fiscal year that holds today.
     pub fn load_demo(&mut self) -> Result<(), EngineError> {
-        self.year = Some(demo::household(self.clock.today())?);
+        let (book, data) = demo::household(self.clock.today())?;
+        self.show_year(book, data);
         Ok(())
+    }
+
+    /// Shows a fiscal year that is not in Supabase (the demo, tests). It is read-only: with no
+    /// row ids, nothing can be written to it.
+    pub fn show_year(&mut self, book: FiscalYearBook, data: YearData) {
+        self.year = Some((book, data));
+        self.year_id = None;
+        self.cycle_ids.clear();
+        self.closed_cycles.clear();
     }
 
     pub fn today(&self) -> CivilDate {

@@ -40,7 +40,7 @@ Add these as the screens that need them land:
 
 The screens today are the `Screen` enum in `crates/ui-egui/src/state.rs` (Visão Geral, Contas,
 Lançamentos, Orçamentos, Relatórios, Conciliação, Configurações); login, Ciclo (the main screen,
-first in the sidebar), the account list and Configurações draw something. After sign-in, a user with no household or no
+first in the sidebar), the account list, Cartão and Configurações draw something. After sign-in, a user with no household or no
 fiscal year lands on Configurações. Forms take amounts as `1.234,56` (also `1234,56` or `12.50`)
 and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The target set, from
 `docs/sheets/gemini.md`:
@@ -85,6 +85,7 @@ Check both themes and both layouts with synthetic data. There is no offscreen sn
 
 ## Revision history
 
+- 2026-12-03: the Cartão screen; changing a screen's cycle or account redraws it next frame.
 - 2026-12-03: the Ciclo screen replaces Visão Geral; `over_budget` token.
 - 2026-12-03: the Configurações screen exists; pt-BR input for amounts and dates.
 - 2026-12-02: no double entry: Contábil screen replaced by Relatórios; Configurações holds the

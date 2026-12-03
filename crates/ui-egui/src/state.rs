@@ -1,6 +1,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Cycle,
+    Card,
     Accounts,
     Register,
     Budgets,
@@ -12,6 +13,7 @@ pub enum Screen {
 impl Screen {
     pub const ALL: &[Self] = &[
         Self::Cycle,
+        Self::Card,
         Self::Accounts,
         Self::Register,
         Self::Budgets,
@@ -23,6 +25,7 @@ impl Screen {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Cycle => "Ciclo",
+            Self::Card => "Cartão",
             Self::Accounts => "Contas",
             Self::Register => "Lançamentos",
             Self::Budgets => "Orçamentos",
@@ -40,6 +43,7 @@ pub enum AuthScreenState {
     Authenticated,
 }
 
+use crate::card::CardState;
 use crate::cycle::CycleState;
 use crate::settings::SettingsState;
 
@@ -60,6 +64,8 @@ pub struct UiState {
     pub settings: SettingsState,
     /// The Ciclo screen's choices and forms.
     pub cycle: CycleState,
+    /// The Cartão screen's choices and forms.
+    pub card: CardState,
 }
 
 impl Default for UiState {
@@ -75,6 +81,7 @@ impl Default for UiState {
             last_error: None,
             settings: SettingsState::default(),
             cycle: CycleState::default(),
+            card: CardState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
         }
     }

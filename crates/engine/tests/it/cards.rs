@@ -326,3 +326,80 @@ fn a_card_purchase_in_the_last_cycle_would_be_paid_after_the_year() {
         )
         .unwrap();
 }
+
+/// The card year with statements, the first one (due 28-Jan) already paid, and Mercado settled
+/// by it; without `next`, the statement due 28-Feb is not open yet.
+fn first_paid(next: bool) -> (Session, Arc<FakeTransport>) {
+    let mut year: Value = serde_json::from_str(&year_json(true, false)).unwrap();
+    year[0]["statements"][0]["paid_amount"] = json!("120.00");
+    year[0]["statements"][0]["paid_at"] = json!("2027-01-28");
+    year[0]["entries"][0]["settled_amount"] = json!("120.00");
+    year[0]["entries"][0]["settled_at"] = json!("2027-01-28");
+    if !next {
+        year[0]["statements"].as_array_mut().unwrap().truncate(1);
+    }
+    with_year("operating", &year.to_string())
+}
+
+fn purchase(day: &str) -> Value {
+    json!({"section": CREDIT, "date": day, "description": "Cinema", "flow": "out",
+           "planned": "60.00"})
+}
+
+#[test]
+fn a_new_purchase_goes_on_the_statement_that_pays_it() {
+    // 15-Jan counts in cycle 2, whose statement (due 28-Jan) is open.
+    let (mut session, transport) = card_year(true, false);
+    session
+        .dispatch("entry.add", &purchase("2027-01-15"))
+        .unwrap();
+    assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_2);
+
+    // Without statements yet, it waits for one.
+    let (mut session, transport) = card_year(false, false);
+    session
+        .dispatch("entry.add", &purchase("2027-01-15"))
+        .unwrap();
+    assert_eq!(only_body(&transport).1["statement_id"], Value::Null);
+
+    // That statement is paid: the purchase goes on the next one.
+    let (mut session, transport) = first_paid(true);
+    session
+        .dispatch("entry.add", &purchase("2027-01-15"))
+        .unwrap();
+    assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_3);
+
+    // Paid, and no next one open yet: open it first.
+    let (mut session, transport) = first_paid(false);
+    assert!(refused(
+        session.dispatch("entry.add", &purchase("2027-01-15"))
+    ));
+    assert!(sent(&transport).is_empty());
+}
+
+#[test]
+fn parcels_go_on_the_statements_already_open() {
+    let (mut session, transport) = card_year(true, false);
+    session
+        .dispatch(
+            "installment.add",
+            &json!({"section": CREDIT, "date": "2026-12-26", "description": "Geladeira",
+                    "total": "300.01", "count": 2}),
+        )
+        .unwrap();
+    let parcels = only_body(&transport).1["p_parcels"].clone();
+    assert_eq!(parcels[0]["statement_id"], STATEMENT_2);
+    assert_eq!(parcels[1]["statement_id"], STATEMENT_3);
+}
+
+#[test]
+fn a_refusal_reads_as_the_rule_it_breaks() {
+    let (mut session, _) = card_year(false, false);
+    let err = session
+        .dispatch("entry.moveToNextStatement", &json!({"id": MARKET}))
+        .unwrap_err();
+    assert_eq!(
+        session.explain(&err),
+        "abra antes a fatura seguinte deste cartão"
+    );
+}

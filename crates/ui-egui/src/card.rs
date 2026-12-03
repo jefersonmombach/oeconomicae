@@ -1,0 +1,598 @@
+//! Cartão: one card's statement paid in a cycle (`docs/sheets/gemini.md` §3.2.3, §3.3). The
+//! purchases and parcels it pays, checked one by one against the bank's statement ("conferido",
+//! correcting the planned amount), moved to the next statement when they were not billed yet,
+//! and the statement paid, which settles everything on it at once. Installment purchases are
+//! entered here. Every change goes through `Session::dispatch`.
+
+use oeconomicae_engine::{Session, Value, json};
+use oeconomicae_model::{AccountId, Entry, Flow, Settlement, Statement, YearState};
+use oeconomicae_money::{CurrencyCode, Money};
+use oeconomicae_time::CivilDate;
+
+use crate::cycle::{default_cycle, execute_date};
+use crate::format;
+use crate::theme::Tokens;
+
+/// A card's statement for one cycle and what it pays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatementView {
+    /// The card's statement due in the cycle, once opened.
+    pub statement: Option<Statement>,
+    /// The card's purchases and parcels that count in the cycle, by date: on the statement, or
+    /// waiting for it to be opened.
+    pub items: Vec<Entry>,
+    /// Purchases minus refunds (settled amounts once paid, planned before).
+    pub total: Money,
+    /// The same, for the items already checked.
+    pub checked: Money,
+    pub checked_count: usize,
+    /// The usual closing and due dates, to open the statement.
+    pub default_dates: Option<(CivilDate, CivilDate)>,
+}
+
+impl StatementView {
+    /// The statement's items not on it yet (they will be collected when it is opened).
+    pub fn waiting(&self) -> usize {
+        self.items.iter().filter(|e| e.statement.is_none()).count()
+    }
+}
+
+/// The first card of the year.
+pub fn default_card(session: &Session) -> Option<AccountId> {
+    session
+        .fiscal_year()?
+        .config()
+        .accounts
+        .iter()
+        .find(|a| a.is_card())
+        .map(|a| a.id)
+}
+
+/// `card`'s statement paid in cycle `cycle`.
+pub fn statement_view(session: &Session, card: AccountId, cycle: usize) -> StatementView {
+    let mut items = Vec::new();
+    let mut statement = None;
+    if let (Some(book), Some(data)) = (session.fiscal_year(), session.year_data()) {
+        let config = book.config();
+        for section in config
+            .sections
+            .iter()
+            .filter(|s| s.means == card && s.settlement == Settlement::OnStatementPayment)
+        {
+            items.extend(session.entries_in(section.id, cycle));
+        }
+        statement = data
+            .statements
+            .iter()
+            .find(|s| s.card() == card && book.calendar().cycle_index_of(s.due()) == Some(cycle))
+            .copied();
+    }
+    items.sort_by_key(|e| (e.date, e.id));
+    let zero = Money::zero(CurrencyCode::BRL);
+    let signed = |entry: &Entry| {
+        let amount = entry.settled().map_or(entry.planned, |s| s.amount);
+        match entry.flow {
+            Flow::Out => amount,
+            Flow::In => amount.checked_neg().unwrap_or(zero),
+        }
+    };
+    let sum = |filter: &dyn Fn(&Entry) -> bool| {
+        items.iter().filter(|e| filter(e)).fold(zero, |total, e| {
+            total.checked_add(signed(e)).unwrap_or(total)
+        })
+    };
+    StatementView {
+        statement,
+        total: sum(&|_| true),
+        checked: sum(&|e| e.checked),
+        checked_count: items.iter().filter(|e| e.checked).count(),
+        default_dates: session.default_statement(card, cycle),
+        items,
+    }
+}
+
+/// "n/m" for a parcel, empty otherwise.
+pub fn parcel_label(entry: &Entry) -> String {
+    entry
+        .installment
+        .map(|(_, i)| format!("{}/{}", i.number(), i.count()))
+        .unwrap_or_default()
+}
+
+/// Params of `entry.update` that correct a purchase's amount after checking it against the
+/// statement; date, description and flow stay.
+pub fn correction_params(entry: &Entry, amount: &str) -> Result<Value, String> {
+    Ok(json!({
+        "id": entry.id.to_string(),
+        "date": entry.date.to_string(),
+        "description": entry.description,
+        "flow": match entry.flow {
+            Flow::In => "in",
+            Flow::Out => "out",
+        },
+        "planned": format::parse_amount(amount)?,
+    }))
+}
+
+/// Opening a statement: its closing and due dates as typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpenDraft {
+    pub closing: String,
+    pub due: String,
+}
+
+impl OpenDraft {
+    pub fn from_dates(dates: Option<(CivilDate, CivilDate)>) -> Self {
+        dates.map_or_else(Self::default, |(closing, due)| Self {
+            closing: format::date(closing),
+            due: format::date(due),
+        })
+    }
+
+    /// Params of `statement.create`.
+    pub fn params(&self, card: AccountId) -> Result<Value, String> {
+        Ok(json!({
+            "card": card.to_string(),
+            "closing": format::parse_date(&self.closing)?,
+            "due": format::parse_date(&self.due)?,
+        }))
+    }
+}
+
+/// An installment purchase as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallmentDraft {
+    /// Its section (id).
+    pub section: Option<String>,
+    pub date: String,
+    pub description: String,
+    pub total: String,
+    pub count: String,
+}
+
+impl InstallmentDraft {
+    pub fn new(section: Option<String>, date: CivilDate) -> Self {
+        Self {
+            section,
+            date: format::date(date),
+            description: String::new(),
+            total: String::new(),
+            count: "2".to_string(),
+        }
+    }
+
+    /// Params of `installment.add`.
+    pub fn params(&self) -> Result<Value, String> {
+        let count: u16 = self
+            .count
+            .trim()
+            .parse()
+            .map_err(|_| "o número de parcelas é um inteiro, de 2 a 120".to_string())?;
+        Ok(json!({
+            "section": self.section.as_deref().ok_or("escolha a seção")?,
+            "date": format::parse_date(&self.date)?,
+            "description": self.description,
+            "total": format::parse_amount(&self.total)?,
+            "count": count,
+        }))
+    }
+}
+
+/// The Cartão screen's choices, forms and last error.
+#[derive(Debug, Clone, Default)]
+pub struct CardState {
+    /// The fiscal year the choices belong to (its label).
+    pub year: Option<i32>,
+    pub card: Option<AccountId>,
+    pub cycle: Option<usize>,
+    pub open: Option<OpenDraft>,
+    /// The payment date being typed.
+    pub pay_date: Option<String>,
+    /// An item's amount being corrected: (entry id, amount).
+    pub correcting: Option<(String, String)>,
+    pub installment: Option<InstallmentDraft>,
+    pub error: Option<String>,
+}
+
+impl CardState {
+    /// A change was saved: the forms close; the card and cycle stay.
+    pub fn on_saved(&mut self) {
+        *self = Self {
+            year: self.year,
+            card: self.card,
+            cycle: self.cycle,
+            ..Self::default()
+        };
+    }
+
+    pub fn on_failed(&mut self, reason: String) {
+        self.error = Some(reason);
+    }
+
+    /// Fiscal year `label` was loaded: another year starts from its defaults.
+    pub fn on_year_loaded(&mut self, label: i32) {
+        if self.year != Some(label) {
+            *self = Self {
+                year: Some(label),
+                ..Self::default()
+            };
+        }
+    }
+}
+
+fn send(session: &mut Session, state: &mut CardState, id: &str, params: Result<Value, String>) {
+    let result = params.and_then(|params| {
+        session
+            .dispatch(id, &params)
+            .map_err(|err| session.explain(&err))
+    });
+    state.error = result.err();
+}
+
+pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tokens: Tokens) {
+    let Some(book) = session.fiscal_year().cloned() else {
+        ui.colored_label(
+            tokens.text_muted,
+            "Nenhum exercício carregado. Configure um em Configurações.",
+        );
+        return;
+    };
+    if book.state() == YearState::Configuring {
+        ui.colored_label(
+            tokens.text_muted,
+            "Este exercício ainda está em configuração; inicie-o em Configurações.",
+        );
+        return;
+    }
+    let Some(card) = state.card.or_else(|| default_card(session)) else {
+        ui.colored_label(tokens.text_muted, "O exercício não tem cartão.");
+        return;
+    };
+    state.card = Some(card);
+    let today = session.today();
+    let cycle = *state
+        .cycle
+        .get_or_insert_with(|| default_cycle(&book, today));
+    let Some(range) = book.calendar().cycles().get(cycle).copied() else {
+        state.cycle = None;
+        return;
+    };
+    let editable = book.state() == YearState::Operating;
+    let config = book.config();
+
+    ui.horizontal(|ui| {
+        let cards: Vec<_> = config.accounts.iter().filter(|a| a.is_card()).collect();
+        if cards.len() > 1 {
+            egui::ComboBox::from_id_salt("card_picker")
+                .selected_text(
+                    cards
+                        .iter()
+                        .find(|a| a.id == card)
+                        .map_or("", |a| a.name.as_str()),
+                )
+                .show_ui(ui, |ui| {
+                    for account in &cards {
+                        if ui
+                            .selectable_label(account.id == card, &account.name)
+                            .clicked()
+                        {
+                            state.on_saved();
+                            state.card = Some(account.id);
+                        }
+                    }
+                });
+        }
+        egui::ComboBox::from_id_salt("card_cycle_picker")
+            .selected_text(format!(
+                "Fatura paga no ciclo {} · {} a {}",
+                cycle + 1,
+                format::date(range.start()),
+                format::date(range.end())
+            ))
+            .show_ui(ui, |ui| {
+                for (index, c) in book.calendar().cycles().iter().enumerate() {
+                    let text = format!(
+                        "Ciclo {} · {} a {}",
+                        index + 1,
+                        format::date(c.start()),
+                        format::date(c.end())
+                    );
+                    if ui.selectable_label(index == cycle, text).clicked() {
+                        state.on_saved();
+                        state.cycle = Some(index);
+                    }
+                }
+            });
+    });
+    // Another cycle or account was picked: what follows would still be drawn for the old one,
+    // and its forms would keep the old dates. Draw it next frame instead.
+    if state.cycle != Some(cycle) || state.card != Some(card) {
+        ui.ctx().request_repaint();
+        return;
+    }
+    if let Some(error) = &state.error {
+        ui.colored_label(tokens.status_offline, error);
+    }
+    ui.add_space(6.0);
+
+    let view = statement_view(session, card, cycle);
+    egui::ScrollArea::both().show(ui, |ui| {
+        statement_header(ui, session, state, tokens, &view, card, editable);
+        ui.add_space(6.0);
+        items(ui, session, state, tokens, &view, editable);
+        ui.add_space(6.0);
+        pay(ui, session, state, tokens, &view, editable);
+        if editable {
+            ui.add_space(10.0);
+            installments(ui, session, state, tokens, &book, card, range, today);
+        }
+    });
+}
+
+fn statement_header(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    view: &StatementView,
+    card: AccountId,
+    editable: bool,
+) {
+    match view.statement {
+        Some(statement) => {
+            ui.strong(format!(
+                "Fatura: fechamento {} · vencimento {}",
+                format::date(statement.closing()),
+                format::date(statement.due())
+            ));
+            match statement.paid() {
+                Some(paid) => {
+                    ui.colored_label(
+                        tokens.status_online,
+                        format!(
+                            "Paga em {}: R$ {}",
+                            format::date(paid.date),
+                            format::amount(paid.amount)
+                        ),
+                    );
+                }
+                None => {
+                    ui.label("Aberta: confira os itens com a fatura do banco antes de pagar.");
+                }
+            }
+        }
+        None => {
+            ui.label("Nenhuma fatura deste cartão vence neste ciclo ainda.");
+            if !editable {
+                return;
+            }
+            let mut draft = state
+                .open
+                .take()
+                .unwrap_or_else(|| OpenDraft::from_dates(view.default_dates));
+            ui.horizontal(|ui| {
+                ui.label("Fechamento");
+                ui.add(egui::TextEdit::singleline(&mut draft.closing).desired_width(90.0));
+                ui.label("Vencimento");
+                ui.add(egui::TextEdit::singleline(&mut draft.due).desired_width(90.0));
+                let label = match view.waiting() {
+                    0 => "Abrir fatura".to_string(),
+                    1 => "Abrir fatura (com 1 item)".to_string(),
+                    n => format!("Abrir fatura (com {n} itens)"),
+                };
+                if ui.button(label).clicked() {
+                    send(session, state, "statement.create", draft.params(card));
+                }
+            });
+            state.open = Some(draft);
+        }
+    }
+}
+
+fn items(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    view: &StatementView,
+    editable: bool,
+) {
+    if view.items.is_empty() {
+        ui.colored_label(tokens.text_muted, "Nenhuma compra nesta fatura.");
+        return;
+    }
+    egui::Grid::new("statement_items")
+        .striped(true)
+        .show(ui, |ui| {
+            for title in ["Conferido", "Data", "Descrição", "Parcela", "Valor", ""] {
+                ui.strong(title);
+            }
+            ui.end_row();
+            for entry in &view.items {
+                let id = entry.id.to_string();
+                let open = editable && !entry.is_settled();
+                let mut checked = entry.checked;
+                if ui
+                    .add_enabled(open, egui::Checkbox::new(&mut checked, ""))
+                    .changed()
+                {
+                    send(
+                        session,
+                        state,
+                        "entry.check",
+                        Ok(json!({"id": id, "checked": checked})),
+                    );
+                }
+                ui.label(format::date(entry.date));
+                if entry.statement.is_none() {
+                    ui.label(format!("{} (aguarda a fatura)", entry.description));
+                } else {
+                    ui.label(&entry.description);
+                }
+                ui.label(parcel_label(entry));
+                let amount = entry.settled().map_or(entry.planned, |s| s.amount);
+                match state.correcting.take() {
+                    Some((editing, mut text)) if editing == id => {
+                        ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0));
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Salvar").clicked() {
+                                let params = correction_params(entry, &text);
+                                send(session, state, "entry.update", params);
+                            }
+                            if !ui.small_button("Cancelar").clicked() {
+                                state.correcting = Some((editing, text));
+                            }
+                        });
+                    }
+                    other => {
+                        state.correcting = other;
+                        let sign = if entry.flow == Flow::In { "-" } else { "" };
+                        ui.label(format!("{sign}{}", format::amount(amount)));
+                        ui.horizontal(|ui| {
+                            if open && ui.small_button("Corrigir valor").clicked() {
+                                state.correcting = Some((id.clone(), format::amount(amount)));
+                            }
+                            if open && ui.small_button("Mover para a próxima fatura").clicked() {
+                                send(
+                                    session,
+                                    state,
+                                    "entry.moveToNextStatement",
+                                    Ok(json!({"id": id})),
+                                );
+                            }
+                        });
+                    }
+                }
+                ui.end_row();
+            }
+        });
+    ui.label(format!(
+        "Total R$ {} · conferido R$ {} ({} de {} itens)",
+        format::amount(view.total),
+        format::amount(view.checked),
+        view.checked_count,
+        view.items.len()
+    ));
+}
+
+fn pay(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    view: &StatementView,
+    editable: bool,
+) {
+    let Some(statement) = view.statement else {
+        return;
+    };
+    if statement.paid().is_some() || !editable {
+        return;
+    }
+    if view.waiting() > 0 {
+        ui.colored_label(
+            tokens.over_budget,
+            "Há itens que contam neste ciclo e não estão na fatura.",
+        );
+    }
+    let mut date = state
+        .pay_date
+        .take()
+        .unwrap_or_else(|| format::date(statement.due()));
+    ui.horizontal(|ui| {
+        ui.label("Pagar em");
+        ui.add(egui::TextEdit::singleline(&mut date).desired_width(90.0));
+        let label = format!("Pagar fatura (R$ {})", format::amount(view.total));
+        if ui.button(label).clicked() {
+            let params = format::parse_date(&date)
+                .map(|on| json!({"id": statement.id().to_string(), "date": on}));
+            send(session, state, "statement.pay", params);
+        }
+    });
+    state.pay_date = Some(date);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn installments(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    book: &oeconomicae_model::FiscalYearBook,
+    card: AccountId,
+    range: oeconomicae_time::Cycle,
+    today: CivilDate,
+) {
+    let sections: Vec<_> = book
+        .config()
+        .sections
+        .iter()
+        .filter(|s| s.means == card && s.installments_allowed)
+        .collect();
+    if sections.is_empty() {
+        return;
+    }
+    if state.installment.is_none() && ui.button("Nova compra parcelada").clicked() {
+        state.installment = Some(InstallmentDraft::new(
+            sections.first().map(|s| s.id.to_string()),
+            execute_date(range, today),
+        ));
+    }
+    let Some(mut draft) = state.installment.take() else {
+        return;
+    };
+    let mut keep = true;
+    egui::Frame::group(ui.style())
+        .fill(tokens.bg_card)
+        .show(ui, |ui| {
+            egui::Grid::new("installment_form").show(ui, |ui| {
+                if sections.len() > 1 {
+                    ui.label("Seção");
+                    egui::ComboBox::from_id_salt("installment_section")
+                        .selected_text(
+                            sections
+                                .iter()
+                                .find(|s| Some(s.id.to_string()) == draft.section)
+                                .map_or("", |s| s.name.as_str()),
+                        )
+                        .show_ui(ui, |ui| {
+                            for section in &sections {
+                                ui.selectable_value(
+                                    &mut draft.section,
+                                    Some(section.id.to_string()),
+                                    &section.name,
+                                );
+                            }
+                        });
+                    ui.end_row();
+                }
+                ui.label("Descrição");
+                ui.text_edit_singleline(&mut draft.description);
+                ui.end_row();
+                ui.label("Data da compra");
+                ui.add(egui::TextEdit::singleline(&mut draft.date).desired_width(100.0));
+                ui.end_row();
+                ui.label("Total (R$)");
+                ui.add(egui::TextEdit::singleline(&mut draft.total).desired_width(100.0));
+                ui.end_row();
+                ui.label("Parcelas");
+                ui.add(egui::TextEdit::singleline(&mut draft.count).desired_width(40.0));
+                ui.end_row();
+            });
+            ui.colored_label(
+                tokens.text_muted,
+                "Cada parcela vai para uma fatura; a diferença de centavos fica na primeira.",
+            );
+            ui.horizontal(|ui| {
+                if ui.button("Lançar parcelas").clicked() {
+                    send(session, state, "installment.add", draft.params());
+                }
+                if ui.button("Cancelar").clicked() {
+                    keep = false;
+                }
+            });
+        });
+    if keep {
+        state.installment = Some(draft);
+    }
+}

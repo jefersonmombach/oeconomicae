@@ -2,6 +2,8 @@
 
 // `cfg(test)` marks the helpers as test code, where `clippy.toml` allows `unwrap`.
 #[cfg(test)]
+mod card;
+#[cfg(test)]
 mod cycle;
 #[cfg(test)]
 mod format;

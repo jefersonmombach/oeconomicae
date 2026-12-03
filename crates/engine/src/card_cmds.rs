@@ -129,6 +129,52 @@ fn counted_cycle(session: &Session, entry: &Entry) -> Result<usize, EngineError>
         .ok_or_else(|| invalid("o item cai fora do exercício"))
 }
 
+/// Puts a new card purchase on the statement it is paid by: the card's statement due in the
+/// cycle the purchase counts in, or, when that one is already paid, the card's next unpaid one.
+/// Without a statement for that cycle yet, the purchase waits for it (`statement.create`
+/// collects it).
+pub(crate) fn attach_to_statement(session: &Session, entry: &mut Entry) -> Result<(), EngineError> {
+    let Some(card) = card_of(session, entry.section) else {
+        return Ok(());
+    };
+    if entry.statement.is_some() || entry.is_settled() {
+        return Ok(());
+    }
+    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
+    let Some(target) = oeconomicae_analytics::budget_cycle_for(year, entry.section, entry.date)?
+    else {
+        return Ok(());
+    };
+    let due_cycle = |s: &Statement| year.calendar().cycle_index_of(s.due());
+    let card_statements: Vec<Statement> = statements(session)
+        .into_iter()
+        .filter(|s| s.card() == card)
+        .collect();
+    let Some(own) = card_statements
+        .iter()
+        .find(|s| due_cycle(s) == Some(target))
+    else {
+        return Ok(());
+    };
+    if own.paid().is_none() {
+        entry.statement = Some(own.id());
+        return Ok(());
+    }
+    let next = card_statements
+        .iter()
+        .filter(|s| s.paid().is_none() && due_cycle(s).is_some_and(|c| c > target))
+        .min_by_key(|s| s.due())
+        .ok_or_else(|| {
+            invalid(format!(
+                "a fatura do ciclo {} já foi paga; abra a fatura seguinte deste cartão para \
+                 lançar esta compra",
+                target.saturating_add(1)
+            ))
+        })?;
+    entry.statement = Some(next.id());
+    Ok(())
+}
+
 /// An unpaid card purchase, by id.
 fn card_purchase(
     session: &Session,
@@ -323,6 +369,7 @@ fn add_installments(session: &mut Session, params: &Value) -> Result<Value, Engi
             amount,
         )?;
         parcel.installment = Some((plan.id(), installment));
+        attach_to_statement(session, &mut parcel)?;
         year.check_entry(&parcel)?;
         parcels.push(parcel);
     }

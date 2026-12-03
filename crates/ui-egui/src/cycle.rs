@@ -424,6 +424,12 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     let editable = !closed && book.state() == YearState::Operating;
 
     header(ui, session, state, tokens, &book, cycle, range, closed);
+    // Another cycle or account was picked: what follows would still be drawn for the old one,
+    // and its forms would keep the old dates. Draw it next frame instead.
+    if state.cycle != Some(cycle) || state.account != Some(account) {
+        ui.ctx().request_repaint();
+        return;
+    }
     if let Some(error) = &state.error {
         ui.colored_label(tokens.status_offline, error);
     }

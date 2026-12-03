@@ -28,7 +28,7 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   They are not applied to the live project. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
-  and the write commands come with G19 and G10.
+  and the configuration commands (G19) write through it; record commands come with G10.
 - No storage buckets.
 
 ## Security rules
@@ -115,8 +115,12 @@ state or touch several rows; each runs in one transaction.
 - `create_household(name) → uuid`: the household, with the caller as owner.
 - `start_fiscal_year(year)`: validates the configuration and cycles (contiguous; the day after the
   `copied_from` year) and moves the year to `operating`. Security definer, checks membership.
-- `copy_fiscal_year(from, label) → uuid`: the next year in `configuring`, with a copy of the money
-  accounts, sections and templates. Its cycles are set afterwards.
+- `create_fiscal_year(household, year, label, cycles)`: a new year in `configuring` with its
+  cycles (`[{id, start_date, end_date}]`, at least one), in one transaction. Ids come from the
+  client.
+- `set_fiscal_year_cycles(year, cycles)`: replaces the cycles of a configuring year.
+- `copy_fiscal_year(from, year, label, cycles)`: the next year in `configuring`, with its cycles
+  and a copy of the money accounts, sections and templates (new ids, same references).
 - `pay_statement(statement, date) → numeric`: settles every unsettled item of the statement at its
   planned (checked) amount on `date` and records the paid amount.
 - `close_cycle(cycle, account, bank_balance, reason) → numeric`: compares the computed balance of
@@ -143,6 +147,8 @@ supabase test db      # runs the pgTAP tests
 
 ## Revision history
 
+- 2026-12-03: G19: `create_fiscal_year`, `set_fiscal_year_cycles`; `copy_fiscal_year` takes the
+  new year's id and cycles, so a year the app creates always has cycles.
 - 2026-12-03: G22: fiscal years read and written through the row codec.
 - 2026-12-03: G8: token refresh, saved sign-in, server-side sign-out.
 - 2026-12-02: G9: non-blocking client for Auth, PostgREST and RPC on every target.

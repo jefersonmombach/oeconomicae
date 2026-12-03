@@ -140,6 +140,21 @@ impl Configuration {
 
     /// Checks that the configuration is complete and consistent, so a fiscal year can start.
     pub fn validate(&self) -> Result<(), ModelError> {
+        if !self.accounts.iter().any(|a| !a.is_card()) {
+            return Err(ModelError::NoCheckingAccount);
+        }
+        self.validate_accounts()?;
+        if self.sections.is_empty() {
+            return Err(ModelError::NoSections);
+        }
+        self.validate_sections()?;
+        self.validate_templates()
+    }
+
+    /// Checks that every account, section and template is valid and refers to ones that exist,
+    /// without asking for a complete configuration: what each change made while configuring
+    /// must keep true.
+    pub fn check_consistent(&self) -> Result<(), ModelError> {
         self.validate_accounts()?;
         self.validate_sections()?;
         self.validate_templates()
@@ -166,9 +181,6 @@ impl Configuration {
                 });
             }
         }
-        if !self.accounts.iter().any(|a| !a.is_card()) {
-            return Err(ModelError::NoCheckingAccount);
-        }
         for account in &self.accounts {
             if let AccountKind::Card { paid_from, .. } = account.kind {
                 match self.account(paid_from) {
@@ -181,9 +193,6 @@ impl Configuration {
     }
 
     fn validate_sections(&self) -> Result<(), ModelError> {
-        if self.sections.is_empty() {
-            return Err(ModelError::NoSections);
-        }
         let mut ids = HashSet::new();
         for section in &self.sections {
             if !ids.insert(section.id) {

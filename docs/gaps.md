@@ -110,6 +110,15 @@ Done: screens to configure a fiscal year before it starts (money accounts with o
 sections with their attributes, cycles, recurring templates), a check that the configuration is
 complete, starting the year, and copying it to the next year for adjustment.
 
+Engine side done 2026-12-03: commands `household.create`, `year.create`, `year.open`,
+`year.setCycles`, `year.start`, `year.copyToNext`, `account.save/remove`, `section.save/remove`,
+`template.save/remove`. Each change is applied to a copy of the configuration and checked by
+the model (`Configuration::check_consistent` while configuring, `validate` to start) before one
+request writes it; the year list and the year are then reloaded. New row ids come from an
+injected `IdSource` (random UUIDs from the operating system in the app). A year is created,
+re-cycled and copied with its cycles in one transaction (`create_fiscal_year`,
+`set_fiscal_year_cycles`, `copy_fiscal_year` with cycles). Remaining: the screens.
+
 ### G10. Cycle view
 Only login, overview text and an account list render. Done: the spreadsheet screen in
 `docs/architecture.md` › Cycle view, built from the configured sections, with "Executado"
@@ -155,6 +164,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G19 engine side done; the screens remain.
 - 2026-12-03: G22 done; M2 complete.
 - 2026-12-03: G8 done; G22 (domain model over Supabase) added.
 - 2026-12-02: G9 done; G8 no longer needs to clear the password.

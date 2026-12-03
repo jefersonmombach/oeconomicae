@@ -56,6 +56,30 @@ fn section_attribute_combinations_are_validated() {
 }
 
 #[test]
+fn an_incomplete_configuration_can_be_consistent_but_cannot_start() {
+    let mut config = spreadsheet_config();
+    config.sections.clear();
+    config.templates.clear();
+    assert_eq!(config.check_consistent(), Ok(()));
+    assert_eq!(config.validate(), Err(ModelError::NoSections));
+
+    let mut empty = spreadsheet_config();
+    empty.sections.clear();
+    empty.templates.clear();
+    empty.accounts.clear();
+    assert_eq!(empty.check_consistent(), Ok(()));
+    assert_eq!(empty.validate(), Err(ModelError::NoCheckingAccount));
+
+    // What a change could break is refused even while incomplete.
+    let mut dangling = spreadsheet_config();
+    dangling.accounts.retain(MoneyAccount::is_card);
+    assert_eq!(
+        dangling.check_consistent(),
+        Err(ModelError::CardPaidFromNonChecking(CARD))
+    );
+}
+
+#[test]
 fn accounts_and_templates_are_validated() {
     assert_eq!(
         config_error(|c| c.accounts.retain(MoneyAccount::is_card)),

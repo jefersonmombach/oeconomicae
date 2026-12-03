@@ -48,9 +48,9 @@ fn signed_in() -> (
         .unwrap();
     transport.answer(200, &session_json("tok-1", "ref-1"));
     assert_eq!(session.poll(), vec![SessionEvent::SignedIn]);
-    // The household has no fiscal year yet; the year list is the second request.
+    // The user has no household yet; the household list is the second request.
     transport.answer(200, "[]");
-    assert_eq!(session.poll(), vec![SessionEvent::NoFiscalYear]);
+    assert_eq!(session.poll(), vec![SessionEvent::NoHousehold]);
     assert_eq!(sent_count(&transport), 2);
     (session, transport, clock, store)
 }

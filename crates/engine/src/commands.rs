@@ -39,6 +39,8 @@ pub fn registry() -> &'static [CommandSpec] {
     REGISTRY.get_or_init(|| {
         let mut v = Vec::new();
         v.extend(crate::auth_cmds::specs());
+        v.extend(crate::year_cmds::specs());
+        v.extend(crate::config_cmds::specs());
         v
     })
 }

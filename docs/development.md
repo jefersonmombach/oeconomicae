@@ -105,6 +105,14 @@ each record and checks that it reads back the same (same variables):
 ```sh
 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-storage --example year_round_trip
 ```
+
+`configure_year` drives the engine's commands as the configuration screens do: a new user
+creates the household and fiscal year 2027, adds accounts, sections and a template, changes the
+cycles, starts the year and copies it to 2028:
+
+```sh
+API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-engine --example configure_year
+```
  Tests use synthetic users and data and roll back.
 `supabase db push` to the live project needs the owner's approval (`AGENTS.md` rule 2).
 
@@ -122,6 +130,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-03: `configure_year` example.
 - 2026-12-03: `year_round_trip` example; the desktop build remembers the sign-in.
 - 2026-12-02: `local_stack` example for the HTTP client.
 - 2026-12-02: Database section: local stack, migrations and pgTAP tests.

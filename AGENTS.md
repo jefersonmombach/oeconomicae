@@ -112,11 +112,13 @@ crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / 
                      TokenStore (file / localStorage)
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
                      cycle_totals, background requests applied by `poll`, token refresh and
-                     saved sign-in, the fiscal year loaded after sign-in); command registry
-                     (`commands.rs`, `auth.signIn`, `auth.signOut`)
+                     saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
+                     command registry (`commands.rs`: auth, household/year, account/section/
+                     template configuration)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,
-                     `--demo`); the only place that reads the clock (`LocalClock`)
+                     `--demo`); the only place that reads the clock (`LocalClock`) and
+                     randomness (`RandomIds`)
 xtask/               cargo xtask layers | ci | wasm | version
 supabase/            migrations (schema, RLS, triggers, RPC) and pgTAP tests; local stack only
 ```

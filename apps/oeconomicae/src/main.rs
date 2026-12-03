@@ -13,7 +13,7 @@ use std::process::ExitCode;
 
 use std::sync::Arc;
 
-use oeconomicae_engine::{Clock, TokenStore};
+use oeconomicae_engine::{Clock, IdSource, TokenStore};
 use oeconomicae_storage::{FileTokenStore, SupabaseConfig, platform_transport};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
@@ -71,8 +71,25 @@ fn session_file() -> Option<PathBuf> {
     Some(base.join("oeconomicae").join("session.json"))
 }
 
+/// Random (version 4) UUIDs from the operating system's generator. The only place the app
+/// reads randomness.
+#[derive(Debug)]
+struct RandomIds;
+
+impl IdSource for RandomIds {
+    fn new_id(&self) -> Result<uuid::Uuid, String> {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).map_err(|err| err.to_string())?;
+        Ok(uuid::Builder::from_random_bytes(bytes).into_uuid())
+    }
+}
+
 fn load_launch_config() -> AppLaunchConfig {
-    let mut launch = AppLaunchConfig::new(Arc::new(LocalClock), platform_transport());
+    let mut launch = AppLaunchConfig::new(
+        Arc::new(LocalClock),
+        Arc::new(RandomIds),
+        platform_transport(),
+    );
     launch.demo = env::args().skip(1).any(|arg| arg == "--demo");
     launch.token_store =
         session_file().map(|path| Arc::new(FileTokenStore::new(path)) as Arc<dyn TokenStore>);

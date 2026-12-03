@@ -75,6 +75,14 @@ fn signed_in_listing() -> (Session, Arc<FakeTransport>) {
     assert_eq!(session.poll(), vec![SessionEvent::SignedIn]);
     assert!(session.overview().loading_year);
     assert!(session.is_busy());
+    let households = urls(&transport).pop().unwrap();
+    assert!(
+        households.contains("/rest/v1/households?select=id"),
+        "{households}"
+    );
+    transport.answer(200, &json!([{"id": HOUSEHOLD}]).to_string());
+    assert_eq!(session.poll(), vec![]);
+    assert!(session.overview().has_household);
     let list = urls(&transport).pop().unwrap();
     assert!(list.contains("/rest/v1/fiscal_years?select="), "{list}");
     (session, transport)
@@ -127,7 +135,7 @@ fn a_household_without_a_year_with_cycles_has_nothing_to_load() {
     let (mut session, transport) = signed_in_listing();
     transport.answer(200, &json!([listed(2027, HOUSEHOLD, &[])]).to_string());
     assert_eq!(session.poll(), vec![SessionEvent::NoFiscalYear]);
-    assert_eq!(urls(&transport).len(), 2);
+    assert_eq!(urls(&transport).len(), 3);
     assert!(!session.is_busy());
     assert_eq!(session.overview().fiscal_year, None);
 }
@@ -149,7 +157,7 @@ fn years_of_two_households_are_not_supported_yet() {
         matches!(events.as_slice(), [SessionEvent::YearLoadFailed(msg)] if msg.contains("família")),
         "{events:?}"
     );
-    assert_eq!(urls(&transport).len(), 2);
+    assert_eq!(urls(&transport).len(), 3);
 }
 
 #[test]

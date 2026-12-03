@@ -2,7 +2,7 @@
 -- Synthetic data only.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(19);
+select plan(21);
 
 insert into auth.users (id, email, aud, role) values
   ('aaaaaaaa-0000-4000-8000-000000000001', 'alice@example.test', 'authenticated', 'authenticated'),
@@ -53,8 +53,17 @@ select throws_like($$ select public.start_fiscal_year('1a000000-0000-4000-8000-0
   '%not found%', 'Bob cannot start Alice''s year');
 select throws_like($$ select public.close_cycle('2a000000-0000-4000-8000-000000000001', '3a000000-0000-4000-8000-000000000001', 1000) $$,
   '%not found%', 'nor close her cycle');
-select throws_like($$ select public.copy_fiscal_year('1a000000-0000-4000-8000-000000002027', 2028) $$,
+select throws_like($$ select public.copy_fiscal_year('1a000000-0000-4000-8000-000000002027',
+  '1a000000-0000-4000-8000-000000002028', 2028,
+  '[{"id": "2a000000-0000-4000-8000-000000000101", "start_date": "2027-01-24", "end_date": "2027-02-23"}]') $$,
   '%not found%', 'nor copy her year');
+select throws_ok($$ select public.create_fiscal_year('a0000000-0000-4000-8000-000000000001',
+  '1a000000-0000-4000-8000-000000002029', 2029,
+  '[{"id": "2a000000-0000-4000-8000-000000000201", "start_date": "2028-12-24", "end_date": "2029-01-23"}]') $$,
+  '42501', null, 'nor create a year in her household');
+select throws_like($$ select public.set_fiscal_year_cycles('1a000000-0000-4000-8000-000000002027',
+  '[{"id": "2a000000-0000-4000-8000-000000000301", "start_date": "2026-12-24", "end_date": "2027-02-23"}]') $$,
+  '%not found%', 'nor replace her cycles');
 select throws_ok($$ select private.account_balance('3a000000-0000-4000-8000-000000000001', '2027-01-23') $$,
   '42501', null, 'nor compute her balances');
 

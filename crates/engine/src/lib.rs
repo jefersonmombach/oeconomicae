@@ -10,22 +10,27 @@
 mod auth_cmds;
 mod clock;
 pub mod commands;
+mod config_cmds;
 mod demo;
+mod ids;
+mod params;
+mod year_cmds;
 
 use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 pub use clock::{Clock, FixedClock};
+pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, CycleTotals, Records};
 use oeconomicae_model::{
-    AccountId, Adjustment, Budget, Entry, FiscalYearBook, FiscalYearId, InstallmentPlan,
-    ModelError, MoneyAccount, Statement, Transfer,
+    AccountId, Adjustment, Budget, Entry, FiscalYearBook, FiscalYearId, HouseholdId,
+    InstallmentPlan, ModelError, MoneyAccount, Statement, Transfer, YearState,
 };
 pub use oeconomicae_storage::{
     HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession, TokenStore,
 };
-use oeconomicae_storage::{LoadedYear, StorageError, YearSummary};
+use oeconomicae_storage::{LoadedYear, Method, RowWriter, StorageError, YearSummary};
 use oeconomicae_time::{CivilDate, Cycle};
 /// Command params and results are JSON values.
 pub use serde_json::{Value, json};
@@ -98,6 +103,12 @@ pub struct OverviewSummary {
     pub signing_in: bool,
     /// The fiscal year is being loaded from Supabase.
     pub loading_year: bool,
+    /// A change is being written to Supabase.
+    pub saving: bool,
+    /// The signed-in user's household is known (they may have to create one).
+    pub has_household: bool,
+    /// State of the loaded fiscal year.
+    pub year_state: Option<YearState>,
     pub user_email: Option<String>,
     pub user_display_name: Option<String>,
 }
@@ -139,7 +150,12 @@ pub enum SessionEvent {
     YearLoaded(i32),
     /// The household has no fiscal year with cycles yet.
     NoFiscalYear,
+    /// The signed-in user belongs to no household yet.
+    NoHousehold,
     YearLoadFailed(String),
+    /// A change was written; the year is reloaded next.
+    Saved,
+    SaveFailed(String),
 }
 
 /// Why an Auth request was made.
@@ -163,14 +179,49 @@ enum Completion {
         epoch: u64,
         result: Result<SupabaseSession, StorageError>,
     },
+    Households {
+        epoch: u64,
+        result: Result<Vec<HouseholdId>, StorageError>,
+    },
     Years {
         epoch: u64,
         result: Result<Vec<YearSummary>, StorageError>,
+    },
+    Written {
+        epoch: u64,
+        /// What to load once the write is done.
+        then: AfterWrite,
+        /// The write must have changed a row (an update or delete by id).
+        expects_row: bool,
+        result: Result<Value, StorageError>,
     },
     Year {
         epoch: u64,
         result: Result<LoadedYear, StorageError>,
     },
+}
+
+/// What a write needs from Supabase.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Write {
+    /// A PostgREST request on a table.
+    Rest {
+        method: Method,
+        table: &'static str,
+        query: Vec<(&'static str, String)>,
+        body: Option<Value>,
+    },
+    /// A database function.
+    Rpc { function: &'static str, args: Value },
+}
+
+/// What is loaded after a successful write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AfterWrite {
+    /// This fiscal year, which then becomes the one shown.
+    Year(FiscalYearId),
+    /// Everything from the household on (after creating the household).
+    Household,
 }
 
 /// A refresh starts this long before the access token expires (or halfway through a shorter
@@ -187,7 +238,18 @@ const REFRESH_RETRY_SECONDS: i64 = 30;
 #[derive(Debug)]
 pub struct Session {
     clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdSource>,
     year: Option<(FiscalYearBook, YearData)>,
+    /// The loaded year's row id (`None` for the demo year).
+    year_id: Option<FiscalYearId>,
+    /// The signed-in user's household, once known.
+    household: Option<HouseholdId>,
+    /// The household's fiscal years, as last listed.
+    years: Vec<YearSummary>,
+    /// A write is on its way.
+    saving: bool,
+    /// The year to load once the year list comes back (after a write), instead of choosing.
+    open_after_list: Option<FiscalYearId>,
     supabase: Option<SupabaseClient>,
     supabase_session: Option<SupabaseSession>,
     /// Where the sign-in is remembered between runs, if anywhere.
@@ -208,12 +270,22 @@ pub struct Session {
 
 impl Session {
     /// An empty session: no fiscal year until one is loaded, and no Supabase project unless
-    /// `supabase` is given.
-    pub fn new(clock: Arc<dyn Clock>, supabase: Option<SupabaseClient>) -> Self {
+    /// `supabase` is given. `ids` gives the ids of the rows the session creates.
+    pub fn new(
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn IdSource>,
+        supabase: Option<SupabaseClient>,
+    ) -> Self {
         let (inbox_tx, inbox_rx) = mpsc::channel();
         Self {
             clock,
+            ids,
             year: None,
+            year_id: None,
+            household: None,
+            years: Vec::new(),
+            saving: false,
+            open_after_list: None,
             supabase,
             supabase_session: None,
             token_store: None,
@@ -262,9 +334,24 @@ impl Session {
                         self.apply_auth(request, result, &mut events);
                     }
                 }
+                Completion::Households { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.apply_households(result, &mut events);
+                    }
+                }
                 Completion::Years { epoch, result } => {
                     if epoch == self.auth_epoch {
                         self.apply_years(result, &mut events);
+                    }
+                }
+                Completion::Written {
+                    epoch,
+                    then,
+                    expects_row,
+                    result,
+                } => {
+                    if epoch == self.auth_epoch {
+                        self.apply_write(then, expects_row, result, &mut events);
                     }
                 }
                 Completion::Year { epoch, result } => {
@@ -274,6 +361,7 @@ impl Session {
                             Ok(loaded) => {
                                 events
                                     .push(SessionEvent::YearLoaded(loaded.book.calendar().label()));
+                                self.year_id = Some(loaded.id);
                                 self.year = Some(year_parts(loaded));
                             }
                             Err(err) => events.push(SessionEvent::YearLoadFailed(err.to_string())),
@@ -288,7 +376,7 @@ impl Session {
 
     /// True while a request has not come back.
     pub fn is_busy(&self) -> bool {
-        self.signing_in || self.refreshing || self.loading_year
+        self.signing_in || self.refreshing || self.loading_year || self.saving
     }
 
     /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI
@@ -354,9 +442,54 @@ impl Session {
         }
     }
 
-    /// Starts loading the fiscal year to show: first the list, then the chosen year.
+    /// Starts loading what the signed-in user sees: their household, its fiscal years, then
+    /// the year to show.
     fn begin_load_year(&mut self) {
         let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            return;
+        };
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.loading_year = true;
+        client.list_households(
+            &session.access_token,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Households { epoch, result });
+            }),
+        );
+    }
+
+    fn apply_households(
+        &mut self,
+        result: Result<Vec<HouseholdId>, StorageError>,
+        events: &mut Vec<SessionEvent>,
+    ) {
+        match result.as_deref() {
+            Ok([]) => {
+                self.loading_year = false;
+                self.household = None;
+                events.push(SessionEvent::NoHousehold);
+            }
+            Ok([household]) => {
+                self.household = Some(*household);
+                self.list_years();
+            }
+            Ok(_) => {
+                self.loading_year = false;
+                events.push(SessionEvent::YearLoadFailed(
+                    "mais de uma família por usuário ainda não é suportado".to_string(),
+                ));
+            }
+            Err(err) => {
+                self.loading_year = false;
+                events.push(SessionEvent::YearLoadFailed(err.to_string()));
+            }
+        }
+    }
+
+    fn list_years(&mut self) {
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            self.loading_year = false;
             return;
         };
         let inbox = self.inbox_tx.clone();
@@ -375,25 +508,22 @@ impl Session {
         result: Result<Vec<YearSummary>, StorageError>,
         events: &mut Vec<SessionEvent>,
     ) {
-        let chosen = result
-            .map_err(|err| err.to_string())
-            .and_then(|years| choose_year(&years, self.clock.today()));
-        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
-            self.loading_year = false;
-            return;
+        let wanted = self.open_after_list.take();
+        let chosen = match result {
+            Ok(years) => {
+                let chosen = match wanted {
+                    Some(id) if years.iter().any(|y| y.id == id && y.calendar.is_some()) => {
+                        Ok(Some(id))
+                    }
+                    _ => choose_year(&years, self.clock.today()),
+                };
+                self.years = years;
+                chosen
+            }
+            Err(err) => Err(err.to_string()),
         };
         match chosen {
-            Ok(Some(id)) => {
-                let inbox = self.inbox_tx.clone();
-                let epoch = self.auth_epoch;
-                client.load_year(
-                    &session.access_token,
-                    id,
-                    Box::new(move |result| {
-                        let _ = inbox.send(Completion::Year { epoch, result });
-                    }),
-                );
-            }
+            Ok(Some(id)) => self.load_year(id),
             Ok(None) => {
                 self.loading_year = false;
                 events.push(SessionEvent::NoFiscalYear);
@@ -402,6 +532,152 @@ impl Session {
                 self.loading_year = false;
                 events.push(SessionEvent::YearLoadFailed(err));
             }
+        }
+    }
+
+    /// Loads fiscal year `id`, which then becomes the one shown.
+    pub(crate) fn load_year(&mut self, id: FiscalYearId) {
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            self.loading_year = false;
+            return;
+        };
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.loading_year = true;
+        client.load_year(
+            &session.access_token,
+            id,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Year { epoch, result });
+            }),
+        );
+    }
+
+    /// Sends `write`; once it is done, reloads what `then` says. The outcome arrives through
+    /// [`Session::poll`] as `Saved` or `SaveFailed`.
+    pub(crate) fn begin_write(
+        &mut self,
+        write: Write,
+        then: AfterWrite,
+    ) -> Result<(), EngineError> {
+        let client = self
+            .supabase
+            .clone()
+            .ok_or(EngineError::SupabaseNotConfigured)?;
+        let token = self
+            .supabase_session
+            .as_ref()
+            .map(|s| s.access_token.clone())
+            .ok_or_else(|| EngineError::Auth("nenhuma sessão ativa".to_string()))?;
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        let expects_row = matches!(
+            &write,
+            Write::Rest {
+                method: Method::Patch | Method::Delete,
+                ..
+            }
+        );
+        let on_done: oeconomicae_storage::OnDone<Value> = Box::new(move |result| {
+            let _ = inbox.send(Completion::Written {
+                epoch,
+                then,
+                expects_row,
+                result,
+            });
+        });
+        self.saving = true;
+        match write {
+            Write::Rest {
+                method,
+                table,
+                query,
+                body,
+            } => {
+                let query: Vec<(&str, &str)> =
+                    query.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                client.rest(&token, method, table, &query, body.as_ref(), on_done);
+            }
+            Write::Rpc { function, args } => client.rpc(&token, function, &args, on_done),
+        }
+        Ok(())
+    }
+
+    fn apply_write(
+        &mut self,
+        then: AfterWrite,
+        expects_row: bool,
+        result: Result<Value, StorageError>,
+        events: &mut Vec<SessionEvent>,
+    ) {
+        self.saving = false;
+        let result = result.map_err(|err| err.to_string()).and_then(|value| {
+            let changed = value.as_array().is_some_and(|rows| !rows.is_empty());
+            if expects_row && !changed {
+                Err("o registro não existe mais; o exercício foi recarregado".to_string())
+            } else {
+                Ok(())
+            }
+        });
+        match result {
+            Ok(()) => events.push(SessionEvent::Saved),
+            Err(err) => events.push(SessionEvent::SaveFailed(err)),
+        }
+        // Reloaded either way, so what is shown is what the server holds: the year list (a
+        // year may have been created), then the year.
+        match then {
+            AfterWrite::Year(id) => {
+                self.open_after_list = Some(id);
+                self.list_years();
+            }
+            AfterWrite::Household => self.begin_load_year(),
+        }
+    }
+
+    /// A new row id from the injected source.
+    pub(crate) fn new_id(&self) -> Result<uuid::Uuid, EngineError> {
+        self.ids
+            .new_id()
+            .map_err(|err| EngineError::InvalidParams(format!("sem identificador novo: {err}")))
+    }
+
+    /// The writer for the loaded year's rows, and the year's id (only for a year read from
+    /// Supabase).
+    pub(crate) fn row_writer(&self) -> Result<(RowWriter, FiscalYearId), EngineError> {
+        let year = self.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
+        let id = self.year_id.ok_or(EngineError::NoFiscalYear)?;
+        Ok((
+            RowWriter {
+                year: id,
+                household: year.household(),
+            },
+            id,
+        ))
+    }
+
+    pub(crate) fn household(&self) -> Option<HouseholdId> {
+        self.household
+    }
+
+    /// The household's fiscal years, as last listed.
+    pub fn years(&self) -> &[YearSummary] {
+        &self.years
+    }
+
+    pub(crate) fn year_id(&self) -> Option<FiscalYearId> {
+        self.year_id
+    }
+
+    /// `Ok` while signed in with nothing on its way: when a change can be sent.
+    pub(crate) fn ready_to_write(&self) -> Result<(), String> {
+        if self.supabase.is_none() {
+            Err("Supabase não configurado".to_string())
+        } else if self.supabase_session.is_none() {
+            Err("nenhuma sessão ativa".to_string())
+        } else if self.saving || self.loading_year || self.signing_in {
+            Err("aguarde a operação em andamento".to_string())
+        } else {
+            Ok(())
         }
     }
 
@@ -461,6 +737,11 @@ impl Session {
     fn end_session(&mut self) {
         self.supabase_session = None;
         self.year = None;
+        self.year_id = None;
+        self.household = None;
+        self.years.clear();
+        self.saving = false;
+        self.open_after_list = None;
         self.refresh_at = None;
         self.refreshing = false;
         self.signing_in = false;
@@ -560,6 +841,9 @@ impl Session {
             supabase_connected: self.supabase_session.is_some(),
             signing_in: self.signing_in,
             loading_year: self.loading_year,
+            saving: self.saving,
+            has_household: self.household.is_some(),
+            year_state: self.fiscal_year().map(FiscalYearBook::state),
             user_email: self.supabase_session.as_ref().map(|s| s.email.clone()),
             user_display_name: self
                 .supabase_session
@@ -642,7 +926,8 @@ mod tests {
 
     #[test]
     fn a_new_session_has_no_data_until_a_year_is_loaded() {
-        let mut session = Session::new(clock(2026, 12, 2), None);
+        let mut session =
+            Session::new(clock(2026, 12, 2), Arc::new(SequentialIds::default()), None);
         let overview = session.overview();
         assert_eq!(overview.fiscal_year, None);
         assert_eq!(overview.current_cycle, None);
@@ -661,7 +946,8 @@ mod tests {
     #[test]
     fn the_demo_year_holds_today_whatever_the_date() {
         for (y, m, d) in [(2026, 12, 2), (2026, 12, 24), (2027, 1, 1), (2024, 2, 29)] {
-            let mut session = Session::new(clock(y, m, d), None);
+            let mut session =
+                Session::new(clock(y, m, d), Arc::new(SequentialIds::default()), None);
             session.load_demo().unwrap();
             let today = CivilDate::new(y, m, d).unwrap();
             let (index, cycle) = session.current_cycle().unwrap();
@@ -681,7 +967,11 @@ mod tests {
             anon_key: "anon-key".to_string(),
         };
         let client = SupabaseClient::new(cfg, oeconomicae_storage::platform_transport());
-        let mut session = Session::new(clock(2026, 12, 2), Some(client));
+        let mut session = Session::new(
+            clock(2026, 12, 2),
+            Arc::new(SequentialIds::default()),
+            Some(client),
+        );
         assert!(session.overview().supabase_configured);
         session
             .set_supabase_session(SupabaseSession {

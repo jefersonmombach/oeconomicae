@@ -261,6 +261,20 @@ fn calendar(label: i32, rows: &[CycleRow]) -> Result<Option<CyclesRead>, Storage
     Ok(Some((year, ids)))
 }
 
+#[derive(Deserialize)]
+struct HouseholdRow {
+    id: String,
+}
+
+/// Reads the response of a household listing.
+pub(crate) fn decode_households(value: Value) -> Result<Vec<HouseholdId>, StorageError> {
+    let rows: Vec<HouseholdRow> =
+        serde_json::from_value(value).map_err(|err| bad("lista de famílias", err))?;
+    rows.iter()
+        .map(|row| Ok(HouseholdId::new(uuid(&row.id)?)))
+        .collect()
+}
+
 /// Reads the response of a fiscal-year listing.
 pub(crate) fn decode_year_list(value: Value) -> Result<Vec<YearSummary>, StorageError> {
     let rows: Vec<YearHeaderRow> =

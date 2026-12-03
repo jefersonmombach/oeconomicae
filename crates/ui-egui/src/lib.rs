@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use oeconomicae_engine::{
-    Clock, HttpTransport, Session, SessionEvent, SupabaseClient, SupabaseConfig, TokenStore, Value,
-    json,
+    Clock, HttpTransport, IdSource, Session, SessionEvent, SupabaseClient, SupabaseConfig,
+    TokenStore, Value, json,
 };
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
@@ -27,6 +27,8 @@ pub struct AppLaunchConfig {
     pub config_source_label: String,
     /// Today's date in the user's time zone.
     pub clock: Arc<dyn Clock>,
+    /// Ids for the rows the app creates.
+    pub ids: Arc<dyn IdSource>,
     /// How the app reaches Supabase on this platform.
     pub transport: Arc<dyn HttpTransport>,
     /// Where the sign-in is remembered between runs; `None` keeps it only in memory.
@@ -36,11 +38,16 @@ pub struct AppLaunchConfig {
 }
 
 impl AppLaunchConfig {
-    pub fn new(clock: Arc<dyn Clock>, transport: Arc<dyn HttpTransport>) -> Self {
+    pub fn new(
+        clock: Arc<dyn Clock>,
+        ids: Arc<dyn IdSource>,
+        transport: Arc<dyn HttpTransport>,
+    ) -> Self {
         Self {
             supabase_config: Ok(None),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             clock,
+            ids,
             transport,
             token_store: None,
             demo: false,
@@ -77,7 +84,7 @@ impl OeconomicaeApp {
         tokens.apply_visuals(&cc.egui_ctx, ui_state.dark_mode);
 
         let supabase = supabase_config.map(|config| SupabaseClient::new(config, launch.transport));
-        let mut session = Session::new(launch.clock, supabase);
+        let mut session = Session::new(launch.clock, launch.ids, supabase);
         if launch.demo {
             match session.load_demo() {
                 Ok(()) => ui_state.auth_state = AuthScreenState::LocalMode,
@@ -130,7 +137,13 @@ impl OeconomicaeApp {
                         Some(format!("O login não ficará salvo neste aparelho: {err}"));
                 }
                 // The top bar shows the loaded year, or that none is loaded.
-                SessionEvent::YearLoaded(_) | SessionEvent::NoFiscalYear => {}
+                SessionEvent::YearLoaded(_)
+                | SessionEvent::NoFiscalYear
+                | SessionEvent::NoHousehold => {}
+                SessionEvent::Saved => self.ui_state.last_error = None,
+                SessionEvent::SaveFailed(err) => {
+                    self.ui_state.last_error = Some(format!("Não foi possível salvar: {err}"));
+                }
                 SessionEvent::YearLoadFailed(err) => {
                     self.ui_state.last_error =
                         Some(format!("Não foi possível carregar o exercício: {err}"));

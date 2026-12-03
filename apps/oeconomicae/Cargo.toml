@@ -8,10 +8,12 @@ license.workspace = true
 chrono = { workspace = true, features = ["clock"] }
 eframe.workspace = true
 egui.workspace = true
+getrandom = "0.4.3"
 oeconomicae-engine = { path = "../../crates/engine" }
 oeconomicae-storage = { path = "../../crates/storage" }
 oeconomicae-time = { path = "../../crates/time" }
 oeconomicae-ui-egui = { path = "../../crates/ui-egui" }
+uuid.workspace = true
 
 [lints]
 workspace = true

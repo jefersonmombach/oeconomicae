@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use oeconomicae_model::FiscalYearId;
+use oeconomicae_model::{FiscalYearId, HouseholdId};
 
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone};
 use crate::rows::{self, LoadedYear, YearSummary};
@@ -244,6 +244,18 @@ impl SupabaseClient {
             percent_encode_into(&mut url, value);
         }
         self.send_json(access_token, method, url, body, on_done);
+    }
+
+    /// The households the signed-in user belongs to.
+    pub fn list_households(&self, access_token: &str, on_done: OnDone<Vec<HouseholdId>>) {
+        self.rest(
+            access_token,
+            Method::Get,
+            "households",
+            &[("select", "id"), ("order", "created_at")],
+            None,
+            Box::new(move |result| on_done(result.and_then(rows::decode_households))),
+        );
     }
 
     /// The fiscal years the signed-in user can see, with their cycles, newest first.

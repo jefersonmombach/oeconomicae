@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use oeconomicae_engine::{
-    Clock, FixedClock, HttpTransport, Session, SupabaseClient, SupabaseConfig, SupabaseSession,
-    TokenStore,
+    Clock, FixedClock, HttpTransport, SequentialIds, Session, SupabaseClient, SupabaseConfig,
+    SupabaseSession, TokenStore,
 };
 use oeconomicae_storage::{HttpRequest, HttpResponse, OnDone, StorageError};
 use oeconomicae_time::CivilDate;
@@ -145,7 +145,7 @@ fn clock() -> Arc<FixedClock> {
 }
 
 pub fn empty() -> Session {
-    Session::new(clock(), None)
+    Session::new(clock(), Arc::new(SequentialIds::default()), None)
 }
 
 pub fn with_demo() -> Session {
@@ -165,7 +165,11 @@ pub fn configured_at(transport: Arc<FakeTransport>, clock: Arc<dyn Clock>) -> Se
         url: PROJECT_URL.to_string(),
         anon_key: "sb_publishable_test".to_string(),
     };
-    Session::new(clock, Some(SupabaseClient::new(config, transport)))
+    Session::new(
+        clock,
+        Arc::new(SequentialIds::default()),
+        Some(SupabaseClient::new(config, transport)),
+    )
 }
 
 pub fn signed_in() -> Session {
@@ -182,4 +186,79 @@ pub fn signed_in() -> Session {
         })
         .unwrap();
     session
+}
+
+pub const HOUSEHOLD: &str = "00000000-0000-0000-0000-000000000009";
+pub const YEAR_2027: &str = "00000000-0000-0000-0000-000000002027";
+pub const YEAR_2026: &str = "00000000-0000-0000-0000-000000002026";
+pub const CHECKING: &str = "00000000-0000-0000-0000-000000000010";
+pub const PRINCIPAL: &str = "00000000-0000-0000-0000-000000000020";
+
+/// Fiscal year 2027 (24-Dez-2026 to 24-Feb-2027, two cycles) in `state`, with one checking
+/// account and, when `with_section`, the Principal section.
+pub fn year_2027(state: &str, with_section: bool) -> String {
+    let sections = if with_section {
+        serde_json::json!([{
+            "id": PRINCIPAL, "name": "Principal", "position": 0, "display": "principal_rows",
+            "direction": "both", "means_account_id": CHECKING, "settlement": "on_execute",
+            "budget": null, "installments_allowed": false,
+        }])
+    } else {
+        serde_json::json!([])
+    };
+    serde_json::json!([{
+        "id": YEAR_2027, "household_id": HOUSEHOLD, "label": 2027, "state": state,
+        "cycles": [
+            {"id": "00000000-0000-0000-0000-000000000002", "start_date": "2026-12-24", "end_date": "2027-01-27"},
+            {"id": "00000000-0000-0000-0000-000000000003", "start_date": "2027-01-28", "end_date": "2027-02-24"},
+        ],
+        "money_accounts": [{
+            "id": CHECKING, "name": "Conta", "kind": "checking", "closing_day": null,
+            "due_day": null, "paid_from_account_id": null, "opening_balance": "1500.00",
+        }],
+        "sections": sections,
+        "recurring_templates": [], "budgets": [], "statements": [], "installment_plans": [],
+        "entries": [], "transfers": [], "adjustments": [],
+    }])
+    .to_string()
+}
+
+/// The year list: 2026 (operating, the calendar year before) and 2027 in `state`.
+pub fn years_list(state: &str) -> String {
+    serde_json::json!([
+        {"id": YEAR_2027, "household_id": HOUSEHOLD, "label": 2027, "state": state,
+         "cycles": [{"start_date": "2026-12-24", "end_date": "2027-01-27"},
+                    {"start_date": "2027-01-28", "end_date": "2027-02-24"}]},
+        {"id": YEAR_2026, "household_id": HOUSEHOLD, "label": 2026, "state": "operating",
+         "cycles": [{"start_date": "2025-12-24", "end_date": "2026-12-23"}]},
+    ])
+    .to_string()
+}
+
+/// Signed in with fiscal year 2027 (`year_json`) loaded; every later request is held.
+pub fn with_year(state: &str, year_json: &str) -> (Session, Arc<FakeTransport>) {
+    let transport = FakeTransport::holding();
+    let mut session = configured(transport.clone());
+    session
+        .dispatch(
+            "auth.signIn",
+            &serde_json::json!({"email": "ana@example.test", "password": "segredo"}),
+        )
+        .unwrap();
+    transport.answer(200, &session_json("tok", "ref"));
+    session.poll();
+    transport.answer(200, &serde_json::json!([{"id": HOUSEHOLD}]).to_string());
+    session.poll();
+    transport.answer(200, &years_list(state));
+    session.poll();
+    transport.answer(200, year_json);
+    session.poll();
+    assert_eq!(session.overview().fiscal_year, Some(2027));
+    transport.sent.lock().unwrap().clear();
+    (session, transport)
+}
+
+/// Signed in with fiscal year 2027 configuring, its checking account and Principal section.
+pub fn configuring() -> Session {
+    with_year("configuring", &year_2027("configuring", true)).0
 }

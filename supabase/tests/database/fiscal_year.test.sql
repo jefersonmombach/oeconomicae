@@ -2,7 +2,7 @@
 -- member. Synthetic data only.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(38);
+select plan(45);
 
 insert into auth.users (id, email, aud, role)
 values ('aaaaaaaa-0000-4000-8000-000000000001', 'alice@example.test', 'authenticated', 'authenticated');
@@ -148,7 +148,9 @@ select throws_ok($$ insert into public.audit_log (household_id, table_name, row_
 
 -- Next year ------------------------------------------------------------------------------
 
-select isnt(public.copy_fiscal_year('10000000-0000-4000-8000-000000002027', 2028), null,
+select lives_ok($$ select public.copy_fiscal_year('10000000-0000-4000-8000-000000002027',
+  '10000000-0000-4000-8000-000000002028', 2028,
+  '[{"id": "20000000-0000-4000-8000-000000000101", "start_date": "2027-03-25", "end_date": "2027-04-23"}]') $$,
   'the configuration is copied into the next year');
 select is((select count(*) from public.money_accounts a join public.fiscal_years y on y.id = a.fiscal_year_id
   where y.label = 2028), 3::bigint, 'with its money accounts');
@@ -160,13 +162,33 @@ select ok(exists (
 select is((select count(*) from public.recurring_templates t join public.sections s on s.id = t.section_id
   join public.fiscal_years y on y.id = s.fiscal_year_id where y.label = 2028), 1::bigint,
   'templates point at the copied sections');
-insert into public.cycles (household_id, fiscal_year_id, start_date, end_date)
-select household_id, id, '2027-03-25', '2027-04-23' from public.fiscal_years where label = 2028;
-select throws_like($$ select public.start_fiscal_year((select id from public.fiscal_years where label = 2028)) $$,
+select is((select count(*) from public.cycles where fiscal_year_id = '10000000-0000-4000-8000-000000002028'),
+  1::bigint, 'and the year is born with its cycles');
+select throws_like($$ select public.start_fiscal_year('10000000-0000-4000-8000-000000002028') $$,
   '%must start on 2027-03-24%', 'the next year starts the day after the previous one');
-update public.cycles set start_date = '2027-03-24' where start_date = '2027-03-25';
-select lives_ok($$ select public.start_fiscal_year((select id from public.fiscal_years where label = 2028)) $$,
-  'and then starts');
+select lives_ok($$ select public.set_fiscal_year_cycles('10000000-0000-4000-8000-000000002028',
+  '[{"id": "20000000-0000-4000-8000-000000000102", "start_date": "2027-03-24", "end_date": "2027-04-23"}]') $$,
+  'its cycles are replaced while it is configuring');
+select lives_ok($$ select public.start_fiscal_year('10000000-0000-4000-8000-000000002028') $$,
+  'and then it starts');
+select throws_like($$ select public.set_fiscal_year_cycles('10000000-0000-4000-8000-000000002028',
+  '[{"id": "20000000-0000-4000-8000-000000000103", "start_date": "2027-03-24", "end_date": "2027-04-30"}]') $$,
+  '%is frozen%', 'but not once it operates');
+
+-- A new year ----------------------------------------------------------------------------------
+
+select throws_like($$ select public.create_fiscal_year('a0000000-0000-4000-8000-000000000001',
+  '10000000-0000-4000-8000-000000002030', 2030, '[]') $$,
+  '%at least one cycle%', 'a year cannot be created without cycles');
+select is((select count(*) from public.fiscal_years where label = 2030), 0::bigint,
+  'and nothing of it is left behind');
+select lives_ok($$ select public.create_fiscal_year('a0000000-0000-4000-8000-000000000001',
+  '10000000-0000-4000-8000-000000002030', 2030,
+  '[{"id": "20000000-0000-4000-8000-000000000301", "start_date": "2029-12-24", "end_date": "2030-01-23"},
+    {"id": "20000000-0000-4000-8000-000000000302", "start_date": "2030-01-24", "end_date": "2030-02-23"}]') $$,
+  'a year is created with its cycles');
+select is((select count(*) from public.cycles where fiscal_year_id = '10000000-0000-4000-8000-000000002030'),
+  2::bigint, 'both of them');
 
 reset role;
 select is(private.account_balance('30000000-0000-4000-8000-000000000001', '2027-01-28'), 7003.00,

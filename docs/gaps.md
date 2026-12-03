@@ -124,6 +124,15 @@ Login, the overview text, the account list and Configurações render. Done: the
 settling through the engine, transfers, the open statement's Crédito budget shown while spending,
 and cycle closing against the bank balance.
 
+Engine side done 2026-12-03: `entry.add` (settles at once in a section that settles
+immediately), `entry.update` (once settled, the actual amount follows the planned one),
+`entry.execute` / `entry.unexecute` (Executado), `entry.remove`, `transfer.add/remove`,
+`budget.set` (a section's budget in one cycle), `cycle.addRecurring` (one planned entry per
+template not yet in the cycle) and `cycle.close` (the computed balance against the bank's; a
+difference needs a reason and becomes an adjustment; earlier cycles close first). Changes in a
+closed cycle are refused before any request; the codec reads each cycle's closed state. Card
+statements are G11. Remaining: the screen.
+
 ### G11. Cards and statements
 Done: statements per card, moving an item to the next statement, manual checking against the
 statement, paying it (which settles everything on it), and automatic
@@ -163,6 +172,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G10 engine side done; the screen remains.
 - 2026-12-03: G19 done; M3 complete.
 - 2026-12-03: G19 engine side done; the screens remain.
 - 2026-12-03: G22 done; M2 complete.

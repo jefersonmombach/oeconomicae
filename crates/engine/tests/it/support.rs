@@ -262,3 +262,8 @@ pub fn with_year(state: &str, year_json: &str) -> (Session, Arc<FakeTransport>) 
 pub fn configuring() -> Session {
     with_year("configuring", &year_2027("configuring", true)).0
 }
+
+/// Signed in with fiscal year 2027 operating, its checking account and Principal section.
+pub fn operating() -> Session {
+    with_year("operating", &year_2027("operating", true)).0
+}

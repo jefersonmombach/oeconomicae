@@ -3,7 +3,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use oeconomicae_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::support::{FakeTransport, configured, configuring, empty, signed_in, with_demo};
+use crate::support::{
+    FakeTransport, configured, configuring, empty, operating, signed_in, with_demo,
+};
 
 /// Inputs no command may panic on.
 fn hostile_params() -> Vec<Value> {
@@ -33,13 +35,14 @@ fn hostile_params() -> Vec<Value> {
 
 #[test]
 fn every_command_survives_hostile_params_in_every_state() {
-    let states: [fn() -> Session; 6] = [
+    let states: [fn() -> Session; 7] = [
         empty,
         with_demo,
         || configured(FakeTransport::replying(400, "{}")),
         || configured(FakeTransport::holding()),
         signed_in,
         configuring,
+        operating,
     ];
     for spec in empty().commands() {
         for state in states {

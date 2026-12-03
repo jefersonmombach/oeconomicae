@@ -106,9 +106,11 @@ each record and checks that it reads back the same (same variables):
 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-storage --example year_round_trip
 ```
 
-`configure_year` drives the engine's commands as the configuration screens do: a new user
-creates the household and fiscal year 2027, adds accounts, sections and a template, changes the
-cycles, starts the year and copies it to 2028:
+`configure_year` drives the engine's commands as the screens do: a new user creates the
+household and fiscal year 2027, adds accounts, sections and a template, changes the cycles,
+starts the year, records the first cycle (recurring items, Executado, a spending, a transfer, a
+budget), closes it against a bank balance 12,50 below the computed one (one adjustment), and
+copies the year to 2028:
 
 ```sh
 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-engine --example configure_year

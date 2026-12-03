@@ -1,6 +1,8 @@
-//! Configures a fiscal year through the engine's commands against the local Supabase stack, as
-//! the configuration screens will: a new synthetic user creates the household and fiscal year
-//! 2027, adds accounts, sections and a template, starts the year, then copies it to 2028.
+//! Configures and operates a fiscal year through the engine's commands against the local
+//! Supabase stack, as the screens do: a new synthetic user creates the household and fiscal year
+//! 2027, adds accounts, sections and a template, starts the year, records the first cycle
+//! (recurring items, Executado, a Débito spending, a transfer, a budget) and closes it against
+//! the bank balance, then copies the year to 2028.
 //!
 //! ```sh
 //! eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
@@ -141,6 +143,12 @@ fn main() -> Res<()> {
                "paidFrom": checking, "openingBalance": "0.00"}),
     )?;
     let card = card["id"].as_str().unwrap_or_default().to_string();
+    let fund = run(
+        &mut session,
+        "account.save",
+        json!({"name": "Fundo de Reserva", "kind": "checking", "openingBalance": "10000.00"}),
+    )?;
+    let fund = fund["id"].as_str().unwrap_or_default().to_string();
     // Renamed in place.
     run(
         &mut session,
@@ -162,6 +170,14 @@ fn main() -> Res<()> {
                "means": card, "settlement": "onStatementPayment", "budget": "900.00",
                "installmentsAllowed": true}),
     )?;
+    let debit = run(
+        &mut session,
+        "section.save",
+        json!({"name": "Débito", "order": 2, "display": "subsheet", "direction": "out",
+               "means": checking, "settlement": "immediate", "budget": "600.00",
+               "installmentsAllowed": false}),
+    )?;
+    let debit = debit["id"].as_str().unwrap_or_default().to_string();
     run(
         &mut session,
         "template.save",
@@ -181,6 +197,82 @@ fn main() -> Res<()> {
     {
         return Err("an operating year's configuration changed".into());
     }
+
+    // The first cycle (24-Dez to 23-Jan): the salary arrives, a spending, a transfer.
+    run(&mut session, "cycle.addRecurring", json!({"cycle": 0}))?;
+    let salary = session
+        .year_data()
+        .and_then(|data| data.entries.first())
+        .map(|entry| entry.id.to_string())
+        .ok_or("no recurring item")?;
+    run(
+        &mut session,
+        "entry.update",
+        json!({"id": salary, "date": "2026-12-26", "description": "Salário", "flow": "in",
+               "planned": "5123.45"}),
+    )?;
+    run(
+        &mut session,
+        "entry.execute",
+        json!({"id": salary, "date": "2026-12-27"}),
+    )?;
+    run(
+        &mut session,
+        "entry.add",
+        json!({"section": debit, "date": "2027-01-05", "description": "Padaria",
+               "flow": "out", "planned": "23.40"}),
+    )?;
+    run(
+        &mut session,
+        "transfer.add",
+        json!({"date": "2027-01-10", "from": fund, "to": checking, "amount": "1000.00"}),
+    )?;
+    run(
+        &mut session,
+        "budget.set",
+        json!({"section": debit, "cycle": 0, "amount": "650.00"}),
+    )?;
+    run(
+        &mut session,
+        "budget.set",
+        json!({"section": debit, "cycle": 0, "amount": "700.00"}),
+    )?;
+    // 1.234,56 + 5.123,45 - 23,40 + 1.000,00 = 7.334,61; the bank says 7.322,11.
+    if session
+        .dispatch(
+            "cycle.close",
+            &json!({"cycle": 0, "account": checking, "bankBalance": "7322.11"}),
+        )
+        .is_ok()
+    {
+        return Err("a difference closed without a reason".into());
+    }
+    run(
+        &mut session,
+        "cycle.close",
+        json!({"cycle": 0, "account": checking, "bankBalance": "7322.11",
+               "reason": "Tarifa bancária"}),
+    )?;
+    let adjustments: Vec<i128> = session
+        .year_data()
+        .map(|data| {
+            data.adjustments
+                .iter()
+                .map(|a| a.amount().minor())
+                .collect()
+        })
+        .unwrap_or_default();
+    // The database computed the same balance as the engine: its adjustment is the difference.
+    if !session.is_cycle_closed(0) || adjustments != [-1250] {
+        return Err(format!("the cycle closed with adjustments {adjustments:?}").into());
+    }
+    if session
+        .dispatch("entry.unexecute", &json!({"id": salary}))
+        .is_ok()
+    {
+        return Err("a closed cycle changed".into());
+    }
+    println!("cycle 1 closed with one adjustment of -12,50");
     run(
         &mut session,
         "year.copyToNext",

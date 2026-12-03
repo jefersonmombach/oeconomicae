@@ -14,6 +14,7 @@ mod config_cmds;
 mod demo;
 mod ids;
 mod params;
+mod record_cmds;
 mod year_cmds;
 
 use std::fmt;
@@ -24,7 +25,7 @@ pub use clock::{Clock, FixedClock};
 pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, CycleTotals, Records};
 use oeconomicae_model::{
-    AccountId, Adjustment, Budget, Entry, FiscalYearBook, FiscalYearId, HouseholdId,
+    AccountId, Adjustment, Budget, CycleId, Entry, FiscalYearBook, FiscalYearId, HouseholdId,
     InstallmentPlan, ModelError, MoneyAccount, Statement, Transfer, YearState,
 };
 pub use oeconomicae_storage::{
@@ -197,7 +198,8 @@ enum Completion {
     },
     Year {
         epoch: u64,
-        result: Result<LoadedYear, StorageError>,
+        /// Boxed: a year is much larger than the other completions.
+        result: Result<Box<LoadedYear>, StorageError>,
     },
 }
 
@@ -242,6 +244,10 @@ pub struct Session {
     year: Option<(FiscalYearBook, YearData)>,
     /// The loaded year's row id (`None` for the demo year).
     year_id: Option<FiscalYearId>,
+    /// The loaded year's cycle row ids, in calendar order.
+    cycle_ids: Vec<CycleId>,
+    /// Whether each cycle of the loaded year is closed, in calendar order.
+    closed_cycles: Vec<bool>,
     /// The signed-in user's household, once known.
     household: Option<HouseholdId>,
     /// The household's fiscal years, as last listed.
@@ -282,6 +288,8 @@ impl Session {
             ids,
             year: None,
             year_id: None,
+            cycle_ids: Vec::new(),
+            closed_cycles: Vec::new(),
             household: None,
             years: Vec::new(),
             saving: false,
@@ -362,7 +370,9 @@ impl Session {
                                 events
                                     .push(SessionEvent::YearLoaded(loaded.book.calendar().label()));
                                 self.year_id = Some(loaded.id);
-                                self.year = Some(year_parts(loaded));
+                                self.cycle_ids.clone_from(&loaded.cycle_ids);
+                                self.closed_cycles.clone_from(&loaded.closed_cycles);
+                                self.year = Some(year_parts(*loaded));
                             }
                             Err(err) => events.push(SessionEvent::YearLoadFailed(err.to_string())),
                         }
@@ -548,7 +558,10 @@ impl Session {
             &session.access_token,
             id,
             Box::new(move |result| {
-                let _ = inbox.send(Completion::Year { epoch, result });
+                let _ = inbox.send(Completion::Year {
+                    epoch,
+                    result: result.map(Box::new),
+                });
             }),
         );
     }
@@ -668,6 +681,16 @@ impl Session {
         self.year_id
     }
 
+    /// The row id of cycle `index` of the loaded year.
+    pub(crate) fn cycle_id(&self, index: usize) -> Option<CycleId> {
+        self.cycle_ids.get(index).copied()
+    }
+
+    /// True when cycle `index` of the loaded year is closed (its records are locked).
+    pub fn is_cycle_closed(&self, index: usize) -> bool {
+        self.closed_cycles.get(index).copied().unwrap_or(false)
+    }
+
     /// `Ok` while signed in with nothing on its way: when a change can be sent.
     pub(crate) fn ready_to_write(&self) -> Result<(), String> {
         if self.supabase.is_none() {
@@ -738,6 +761,8 @@ impl Session {
         self.supabase_session = None;
         self.year = None;
         self.year_id = None;
+        self.cycle_ids.clear();
+        self.closed_cycles.clear();
         self.household = None;
         self.years.clear();
         self.saving = false;

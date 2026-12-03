@@ -335,6 +335,7 @@ fn main() -> Res<()> {
         id: year_id,
         book: sorted_accounts(book),
         cycle_ids,
+        closed_cycles: vec![false; 2],
         entries: vec![salary, groceries, parcel],
         transfers: vec![transfer],
         adjustments: vec![adjustment],

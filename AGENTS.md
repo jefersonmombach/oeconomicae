@@ -114,7 +114,7 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
                      cycle_totals, background requests applied by `poll`, token refresh and
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
                      command registry (`commands.rs`: auth, household/year, account/section/
-                     template configuration)
+                     template configuration, entries/transfers/budgets/cycle close)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, Configurações (settings.rs;
                      forms.rs and format.rs turn pt-BR input into command params),
                      theme::Tokens, UiState

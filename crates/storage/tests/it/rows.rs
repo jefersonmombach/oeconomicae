@@ -215,6 +215,7 @@ fn year() -> (LoadedYear, Value) {
         id: year_id,
         book,
         cycle_ids,
+        closed_cycles: vec![false; 2],
         entries: vec![salary, parcel],
         transfers: vec![transfer],
         adjustments: vec![adjustment],
@@ -228,6 +229,15 @@ fn year() -> (LoadedYear, Value) {
 #[test]
 fn a_year_written_by_the_row_writer_reads_back_the_same() {
     let (expected, body) = year();
+    assert_eq!(load(&body), Ok(expected));
+}
+
+#[test]
+fn a_closed_cycle_reads_back_as_closed() {
+    let (mut expected, mut body) = year();
+    // Cycles are listed out of order; the first one listed is the later cycle.
+    body[0]["cycles"][1]["closed_at"] = json!("2027-01-28T10:00:00+00:00");
+    expected.closed_cycles = vec![true, false];
     assert_eq!(load(&body), Ok(expected));
 }
 

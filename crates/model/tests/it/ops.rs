@@ -88,6 +88,12 @@ fn an_entry_settles_once_and_its_sign_follows_the_flow() {
         light.settle(d(2027, 1, 16), reais(1)),
         Err(ModelError::AlreadySettled(light.id))
     );
+    // Unticking "Executado" makes it planned again, and it can be settled anew.
+    light.unsettle();
+    assert_eq!(light.settled(), None);
+    assert_eq!(light.signed_settled(), Ok(None));
+    light.settle(d(2027, 1, 16), reais(34_500)).unwrap();
+    assert_eq!(light.signed_settled(), Ok(Some(reais(-34_500))));
 
     let mut salary = entry(PRINCIPAL, Flow::In, 500_000);
     salary.settle(d(2027, 1, 5), reais(500_000)).unwrap();

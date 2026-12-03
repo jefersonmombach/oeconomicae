@@ -128,6 +128,12 @@ impl Entry {
         Ok(())
     }
 
+    /// Undoes the settlement ("Executado" unticked): the entry is planned again. Whether its
+    /// cycle still allows it is for the caller (closed cycles are locked).
+    pub fn unsettle(&mut self) {
+        self.settled = None;
+    }
+
     /// The settled amount with its sign (`None` while planned).
     pub fn signed_settled(&self) -> Result<Option<Money>, ModelError> {
         self.settled.map(|s| self.flow.signed(s.amount)).transpose()

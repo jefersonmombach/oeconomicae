@@ -26,7 +26,7 @@ pub(crate) const YEAR_LIST_SELECT: &str = "id,household_id,label,state,cycles(st
 /// One fiscal year with everything in it.
 pub(crate) const YEAR_SELECT: &str = concat!(
     "id,household_id,label,state,",
-    "cycles(id,start_date,end_date),",
+    "cycles(id,start_date,end_date,closed_at),",
     "money_accounts(id,name,kind,closing_day,due_day,paid_from_account_id,opening_balance::text),",
     "sections(id,name,position,display,direction,means_account_id,settlement,budget::text,",
     "installments_allowed),",
@@ -59,6 +59,8 @@ pub struct LoadedYear {
     pub book: FiscalYearBook,
     /// The id of each cycle of `book.calendar()`, in the same order.
     pub cycle_ids: Vec<CycleId>,
+    /// Whether each cycle is closed (and so locked), in the same order.
+    pub closed_cycles: Vec<bool>,
     pub entries: Vec<Entry>,
     pub transfers: Vec<Transfer>,
     pub adjustments: Vec<Adjustment>,
@@ -100,6 +102,8 @@ struct YearRow {
 struct CycleRow {
     #[serde(default)]
     id: Option<String>,
+    #[serde(default)]
+    closed_at: Option<String>,
     start_date: String,
     end_date: String,
 }
@@ -240,7 +244,8 @@ fn model<T>(result: Result<T, oeconomicae_model::ModelError>) -> Result<T, Stora
 }
 
 /// A year's cycles in date order, and each cycle's row id when the select asked for it.
-type CyclesRead = (FiscalYear, Vec<Option<String>>);
+/// (`id`, closed) of each cycle, in date order.
+type CyclesRead = (FiscalYear, Vec<(Option<String>, bool)>);
 
 /// Cycles in date order with their ids; `None` when there are none yet.
 fn calendar(label: i32, rows: &[CycleRow]) -> Result<Option<CyclesRead>, StorageError> {
@@ -252,7 +257,7 @@ fn calendar(label: i32, rows: &[CycleRow]) -> Result<Option<CyclesRead>, Storage
         .map(|row| {
             let cycle = Cycle::new(date(&row.start_date)?, date(&row.end_date)?)
                 .map_err(|err| bad("ciclo inválido", err))?;
-            Ok((cycle, row.id.clone()))
+            Ok((cycle, (row.id.clone(), row.closed_at.is_some())))
         })
         .collect::<Result<Vec<_>, StorageError>>()?;
     cycles.sort_by_key(|(cycle, _)| cycle.start());
@@ -303,9 +308,10 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
     let label = row.label;
     let (fiscal_year, cycle_ids) = calendar(label, &row.cycles)?
         .ok_or_else(|| bad("exercício", format!("{label} ainda não tem ciclos")))?;
+    let closed_cycles: Vec<bool> = cycle_ids.iter().map(|(_, closed)| *closed).collect();
     let cycle_ids = cycle_ids
         .iter()
-        .map(|id| {
+        .map(|(id, _)| {
             let id = id.as_deref().ok_or_else(|| bad("ciclo", "sem id"))?;
             Ok(CycleId::new(uuid(id)?))
         })
@@ -371,6 +377,7 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
         id: FiscalYearId::new(uuid(&row.id)?),
         book,
         cycle_ids,
+        closed_cycles,
         entries: sorted(
             row.entries.iter().map(entry).collect::<Result<_, _>>()?,
             |e: &Entry| (e.date, e.id),

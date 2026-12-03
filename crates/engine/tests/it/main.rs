@@ -8,6 +8,8 @@ mod commands;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod records;
+#[cfg(test)]
 mod refresh;
 #[cfg(test)]
 mod support;

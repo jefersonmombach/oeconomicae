@@ -11,10 +11,11 @@ pub mod state;
 pub mod theme;
 
 use std::sync::Arc;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::thread;
+use std::time::Duration;
 
-use oeconomicae_engine::{Clock, Session, SupabaseConfig, SupabaseSession, Value};
+use oeconomicae_engine::{
+    Clock, HttpTransport, Session, SessionEvent, SupabaseClient, SupabaseConfig, Value, json,
+};
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
 
@@ -25,16 +26,19 @@ pub struct AppLaunchConfig {
     pub config_source_label: String,
     /// Today's date in the user's time zone.
     pub clock: Arc<dyn Clock>,
+    /// How the app reaches Supabase on this platform.
+    pub transport: Arc<dyn HttpTransport>,
     /// Load the synthetic demo household and skip sign-in (development only).
     pub demo: bool,
 }
 
 impl AppLaunchConfig {
-    pub fn new(clock: Arc<dyn Clock>) -> Self {
+    pub fn new(clock: Arc<dyn Clock>, transport: Arc<dyn HttpTransport>) -> Self {
         Self {
             supabase_config: Ok(None),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             clock,
+            transport,
             demo: false,
         }
     }
@@ -44,7 +48,6 @@ impl AppLaunchConfig {
 pub struct OeconomicaeApp {
     session: Session,
     ui_state: UiState,
-    pending_login: Option<Receiver<Result<SupabaseSession, String>>>,
 }
 
 impl OeconomicaeApp {
@@ -69,7 +72,8 @@ impl OeconomicaeApp {
         };
         tokens.apply_visuals(&cc.egui_ctx, ui_state.dark_mode);
 
-        let mut session = Session::new(launch.clock, supabase_config);
+        let supabase = supabase_config.map(|config| SupabaseClient::new(config, launch.transport));
+        let mut session = Session::new(launch.clock, supabase);
         if launch.demo {
             match session.load_demo() {
                 Ok(()) => ui_state.auth_state = AuthScreenState::LocalMode,
@@ -77,11 +81,7 @@ impl OeconomicaeApp {
             }
         }
 
-        Self {
-            session,
-            ui_state,
-            pending_login: None,
-        }
+        Self { session, ui_state }
     }
 
     fn tokens(&self) -> Tokens {
@@ -93,60 +93,37 @@ impl OeconomicaeApp {
     }
 
     fn start_login(&mut self) {
-        if self.pending_login.is_some() {
-            return;
-        }
-        let client = match self.session.auth_client() {
-            Ok(c) => c,
-            Err(err) => {
-                self.ui_state.login_error = Some(err.to_string());
-                return;
-            }
-        };
-        let email = self.ui_state.login_email.clone();
-        let password = self.ui_state.login_password.clone();
-        self.ui_state.login_error = None;
-
-        let (tx, rx) = mpsc::channel();
-        thread::spawn(move || {
-            let result = client
-                .sign_in_with_password(&email, &password)
-                .map_err(|e| e.to_string());
-            let _ = tx.send(result);
+        let params = json!({
+            "email": self.ui_state.login_email,
+            "password": self.ui_state.login_password,
         });
-        self.pending_login = Some(rx);
+        // The password leaves the UI with the request; it is not kept for a retry.
+        self.ui_state.login_password.clear();
+        match self.session.dispatch("auth.signIn", &params) {
+            Ok(_) => self.ui_state.login_error = None,
+            Err(err) => self.ui_state.login_error = Some(err.to_string()),
+        }
     }
 
-    fn poll_login(&mut self, ctx: &egui::Context) {
-        let Some(rx) = &self.pending_login else {
-            return;
-        };
-        match rx.try_recv() {
-            Ok(Ok(session)) => {
-                self.session.set_supabase_session(session);
-                self.ui_state.login_password.clear();
-                self.ui_state.login_error = None;
-                self.ui_state.auth_state = AuthScreenState::Authenticated;
-                self.pending_login = None;
+    /// Applies finished requests; keeps repainting while one is on its way.
+    fn poll_session(&mut self, ctx: &egui::Context) {
+        for event in self.session.poll() {
+            match event {
+                SessionEvent::SignedIn => {
+                    self.ui_state.login_error = None;
+                    self.ui_state.auth_state = AuthScreenState::Authenticated;
+                }
+                SessionEvent::SignInFailed(err) => self.ui_state.login_error = Some(err),
             }
-            Ok(Err(err)) => {
-                self.ui_state.login_error = Some(err);
-                self.pending_login = None;
-            }
-            Err(TryRecvError::Empty) => {
-                ctx.request_repaint();
-            }
-            Err(TryRecvError::Disconnected) => {
-                self.ui_state.login_error =
-                    Some("conexão interrompida antes da resposta do Supabase".to_string());
-                self.pending_login = None;
-            }
+        }
+        if self.session.is_busy() {
+            ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
 
     fn render_login_screen(&mut self, ui: &mut egui::Ui, tokens: Tokens) {
         let overview = self.session.overview();
-        let is_loading = self.pending_login.is_some();
+        let is_loading = overview.signing_in;
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.vertical_centered(|ui| {
@@ -229,7 +206,7 @@ impl OeconomicaeApp {
 impl eframe::App for OeconomicaeApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.poll_login(&ctx);
+        self.poll_session(&ctx);
         let tokens = self.tokens();
 
         if self.ui_state.auth_state == AuthScreenState::Login {

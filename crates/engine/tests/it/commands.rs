@@ -1,35 +1,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use std::sync::Arc;
-
-use oeconomicae_engine::{EngineError, FixedClock, Session, SupabaseSession};
-use oeconomicae_time::CivilDate;
+use oeconomicae_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-fn empty() -> Session {
-    Session::new(
-        Arc::new(FixedClock(CivilDate::new(2027, 1, 10).unwrap())),
-        None,
-    )
-}
-
-fn with_demo() -> Session {
-    let mut session = empty();
-    session.load_demo().unwrap();
-    session
-}
-
-fn signed_in() -> Session {
-    let mut session = with_demo();
-    session.set_supabase_session(SupabaseSession {
-        access_token: "tok".to_string(),
-        refresh_token: "ref".to_string(),
-        user_id: "uid".to_string(),
-        email: "user@example.com".to_string(),
-        display_name: None,
-    });
-    session
-}
+use crate::support::{FakeTransport, configured, empty, signed_in, with_demo};
 
 /// Inputs no command may panic on.
 fn hostile_params() -> Vec<Value> {
@@ -59,11 +33,17 @@ fn hostile_params() -> Vec<Value> {
 
 #[test]
 fn every_command_survives_hostile_params_in_every_state() {
-    let sessions = [empty(), with_demo(), signed_in()];
+    let states: [fn() -> Session; 5] = [
+        empty,
+        with_demo,
+        || configured(FakeTransport::replying(400, "{}")),
+        || configured(FakeTransport::holding()),
+        signed_in,
+    ];
     for spec in empty().commands() {
-        for base in &sessions {
+        for state in states {
             for params in hostile_params() {
-                let mut session = base.clone();
+                let mut session = state();
                 let outcome = catch_unwind(AssertUnwindSafe(|| session.dispatch(spec.id, &params)));
                 assert!(
                     outcome.is_ok(),
@@ -71,6 +51,7 @@ fn every_command_survives_hostile_params_in_every_state() {
                     spec.id,
                     params.to_string().chars().take(80).collect::<String>()
                 );
+                let _ = session.poll();
             }
         }
     }

@@ -6,15 +6,61 @@ use crate::commands::{CommandSpec, no_params};
 use crate::{EngineError, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![CommandSpec {
-        id: "auth.signOut",
-        label: "Sair",
-        menu: &[],
-        shortcut: None,
-        params: "{}",
-        enabled: signed_in,
-        run: sign_out,
-    }]
+    vec![
+        CommandSpec {
+            id: "auth.signIn",
+            label: "Entrar",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"email":string,"password":string}"#,
+            enabled: can_sign_in,
+            run: sign_in,
+        },
+        CommandSpec {
+            id: "auth.signOut",
+            label: "Sair",
+            menu: &[],
+            shortcut: None,
+            params: "{}",
+            enabled: signed_in,
+            run: sign_out,
+        },
+    ]
+}
+
+fn can_sign_in(session: &Session) -> Result<(), String> {
+    let overview = session.overview();
+    if !overview.supabase_configured {
+        Err("Supabase não configurado".to_string())
+    } else if overview.supabase_connected {
+        Err("já conectado".to_string())
+    } else if overview.signing_in {
+        Err("conectando...".to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Starts signing in and returns at once; the outcome arrives as a `SessionEvent` from
+/// `Session::poll`.
+fn sign_in(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    let invalid = || {
+        EngineError::InvalidParams(r#"esperado {"email": texto, "password": texto}"#.to_string())
+    };
+    let map = params.as_object().ok_or_else(invalid)?;
+    if map.len() != 2 {
+        return Err(invalid());
+    }
+    let email = map
+        .get("email")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    let password = map
+        .get("password")
+        .and_then(Value::as_str)
+        .ok_or_else(invalid)?;
+    session.begin_sign_in(email, password)?;
+    Ok(Value::Null)
 }
 
 fn signed_in(session: &Session) -> Result<(), String> {

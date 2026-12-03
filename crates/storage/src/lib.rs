@@ -7,12 +7,19 @@
     clippy::unreachable
 )]
 
+//! The boundary to Supabase: configuration, a non-blocking HTTP transport for every platform
+//! (`http`), and the Auth, PostgREST and RPC client on top of it (`client`).
+
+mod client;
+pub mod http;
+
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
 
-use serde::{Deserialize, Serialize};
+pub use client::{SupabaseClient, SupabaseSession, parse_auth_response};
+pub use http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone, platform_transport};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageError {
@@ -21,6 +28,14 @@ pub enum StorageError {
     AuthFailed(String),
     Network(String),
     InvalidResponse(String),
+    /// The request could not be built (bad table or function name, unencodable body).
+    InvalidRequest(String),
+    /// PostgREST refused the request: HTTP status, PostgreSQL error code, message.
+    Api {
+        status: u16,
+        code: Option<String>,
+        message: String,
+    },
 }
 
 impl fmt::Display for StorageError {
@@ -31,6 +46,8 @@ impl fmt::Display for StorageError {
             Self::AuthFailed(msg) => write!(f, "falha na autenticação: {msg}"),
             Self::Network(msg) => write!(f, "erro de conexão com Supabase: {msg}"),
             Self::InvalidResponse(msg) => write!(f, "resposta inesperada do Supabase: {msg}"),
+            Self::InvalidRequest(msg) => write!(f, "requisição inválida: {msg}"),
+            Self::Api { message, .. } => write!(f, "{message}"),
         }
     }
 }
@@ -106,167 +123,6 @@ impl SupabaseConfig {
     }
 }
 
-/// Authenticated Supabase user session returned by GoTrue.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SupabaseSession {
-    pub access_token: String,
-    pub refresh_token: String,
-    pub user_id: String,
-    pub email: String,
-    pub display_name: Option<String>,
-}
-
-#[derive(Serialize)]
-struct PasswordGrantRequest<'a> {
-    email: &'a str,
-    password: &'a str,
-}
-
-#[derive(Deserialize)]
-struct AuthTokenResponse {
-    access_token: String,
-    refresh_token: String,
-    user: AuthUserResponse,
-}
-
-#[derive(Deserialize)]
-struct AuthUserResponse {
-    id: String,
-    email: Option<String>,
-    user_metadata: Option<AuthUserMetadata>,
-}
-
-#[derive(Deserialize)]
-struct AuthUserMetadata {
-    display_name: Option<String>,
-    full_name: Option<String>,
-    name: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct AuthErrorResponse {
-    error_description: Option<String>,
-    msg: Option<String>,
-    message: Option<String>,
-    error: Option<String>,
-}
-
-/// Pure-Rust Supabase Auth client (GoTrue password grant).
-#[derive(Debug, Clone)]
-pub struct SupabaseAuthClient {
-    config: SupabaseConfig,
-}
-
-impl SupabaseAuthClient {
-    pub const fn new(config: SupabaseConfig) -> Self {
-        Self { config }
-    }
-
-    pub fn config(&self) -> &SupabaseConfig {
-        &self.config
-    }
-
-    pub fn sign_in_with_password(
-        &self,
-        email: &str,
-        password: &str,
-    ) -> Result<SupabaseSession, StorageError> {
-        let email = email.trim();
-        if email.is_empty() || password.is_empty() {
-            return Err(StorageError::AuthFailed(
-                "informe e-mail e senha".to_string(),
-            ));
-        }
-        self.sign_in_native(email, password)
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn sign_in_native(&self, email: &str, password: &str) -> Result<SupabaseSession, StorageError> {
-        let endpoint = format!("{}/auth/v1/token?grant_type=password", self.config.url);
-        let body = serde_json::to_string(&PasswordGrantRequest { email, password })
-            .map_err(|e| StorageError::InvalidResponse(e.to_string()))?;
-
-        let agent = build_http_agent();
-
-        let mut req = agent
-            .post(&endpoint)
-            .header("apikey", &self.config.anon_key)
-            .header("Content-Type", "application/json");
-        if self.config.anon_key.starts_with("eyJ") {
-            req = req.header("Authorization", &format!("Bearer {}", self.config.anon_key));
-        }
-
-        let mut response = req
-            .send(body.as_bytes())
-            .map_err(|e| StorageError::Network(e.to_string()))?;
-
-        let status = response.status().as_u16();
-        let text = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| StorageError::InvalidResponse(e.to_string()))?;
-
-        parse_auth_response(status, &text, email)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    fn sign_in_native(
-        &self,
-        _email: &str,
-        _password: &str,
-    ) -> Result<SupabaseSession, StorageError> {
-        Err(StorageError::Network(
-            "autenticação síncrona não suportada em wasm32; use transporte assíncrono do navegador"
-                .to_string(),
-        ))
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn build_http_agent() -> ureq::Agent {
-    let tls_config = ureq::tls::TlsConfig::builder()
-        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-        .build();
-    ureq::Agent::config_builder()
-        .tls_config(tls_config)
-        .http_status_as_error(false)
-        .build()
-        .new_agent()
-}
-
-pub fn parse_auth_response(
-    status: u16,
-    body: &str,
-    fallback_email: &str,
-) -> Result<SupabaseSession, StorageError> {
-    if (200..300).contains(&status) {
-        let parsed: AuthTokenResponse = serde_json::from_str(body)
-            .map_err(|e| StorageError::InvalidResponse(format!("JSON inválido: {e}")))?;
-        let display_name = parsed
-            .user
-            .user_metadata
-            .and_then(|meta| meta.display_name.or(meta.full_name).or(meta.name))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        return Ok(SupabaseSession {
-            access_token: parsed.access_token,
-            refresh_token: parsed.refresh_token,
-            user_id: parsed.user.id,
-            email: parsed
-                .user
-                .email
-                .unwrap_or_else(|| fallback_email.to_string()),
-            display_name,
-        });
-    }
-
-    let msg = serde_json::from_str::<AuthErrorResponse>(body)
-        .ok()
-        .and_then(|e| e.error_description.or(e.msg).or(e.message).or(e.error))
-        .unwrap_or_else(|| format!("HTTP {status}"));
-    Err(StorageError::AuthFailed(msg))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,14 +172,5 @@ supabase.anon_key = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test
             err,
             StorageError::AuthFailed("Invalid login credentials".to_string())
         );
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn http_agent_uses_platform_verifier_without_panicking() {
-        let agent = build_http_agent();
-        // Regression test: previously panicked with "WebPki is disabled" when establishing TLS.
-        let err = agent.get("https://127.0.0.1:1/").call().unwrap_err();
-        assert!(!err.to_string().is_empty());
     }
 }

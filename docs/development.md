@@ -85,7 +85,14 @@ supabase test db      # pgTAP
 supabase stop
 ```
 
-`-x` skips the services the app does not use. Tests use synthetic users and data and roll back.
+`-x` skips the services the app does not use. To check the app's HTTP client against it (sign-up
+of a synthetic user, sign-in, RPC, PostgREST and a database error; it refuses non-local URLs):
+
+```sh
+eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
+API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-storage --example local_stack
+```
+ Tests use synthetic users and data and roll back.
 `supabase db push` to the live project needs the owner's approval (`AGENTS.md` rule 2).
 
 ## Cross-platform checks
@@ -102,6 +109,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-02: `local_stack` example for the HTTP client.
 - 2026-12-02: Database section: local stack, migrations and pgTAP tests.
 - 2026-12-02: `--demo` flag.
 - 2026-12-02: targets are web and Android (desktop for development); online only; Windows

@@ -73,14 +73,17 @@ later: installment plans with their parcels in one call (G11), closing a fiscal 
 that cross the year boundary (G21).
 
 ### G8. Session handling
-The session lives only in memory: no token refresh, no persistence, no password reset. The password
-stays in `UiState` after a failed sign-in. Done: refresh before expiry, session kept in browser or
-platform storage, the password cleared after every attempt.
+The session lives only in memory: no token refresh, no persistence, no password reset. (The
+password is cleared from `UiState` as each attempt starts, since G9.) Done: refresh before
+expiry, session kept in browser or platform storage.
 
-### G9. Async transport
-On `wasm32`, `SupabaseAuthClient` returns an "unsupported" error, and `ui-egui` signs in on a
-`std::thread`, which the browser does not provide. Done: an async HTTP transport behind a trait,
-used natively, in the browser and on Android, for auth, PostgREST and RPC.
+### G9. Async transport — done 2026-12-02
+`oeconomicae-storage` has a non-blocking `HttpTransport` (callback-based, no async runtime):
+`ureq` on a worker thread natively, the browser's `fetch` on `wasm32`. `SupabaseClient` does
+password sign-in, PostgREST (`rest`) and RPC (`rpc`) on top of it. `Session` owns the client;
+`auth.signIn` starts a request and `Session::poll` applies the result, so `ui-egui` no longer
+spawns threads. Checked natively against the local stack (`examples/local_stack.rs`); the web
+build compiles but has not run in a browser (no web app yet, G14).
 
 ## P2: features
 
@@ -108,7 +111,9 @@ Reports by section are part of G14's scope.
 Done: inviting a member, membership-based access, and "created/changed by" shown on entries.
 
 ### G14. Web and Android apps
-Neither `apps/oeconomicae-web` nor an Android app exists. Done: both build from the same `ui-egui`,
+Neither `apps/oeconomicae-web` nor an Android app exists. On Android, `rustls-platform-verifier`
+(used by the native transport) must be initialised with the app's JNI context before the first
+request. Done: both build from the same `ui-egui`,
 with a touch-friendly quick-entry screen for spending, and reports by section.
 
 ### G15. Text and number format
@@ -132,6 +137,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-02: G9 done; G8 no longer needs to clear the password.
 - 2026-12-02: G7 done; G21 (card items across the year boundary) added.
 - 2026-12-02: G4 done; M1 complete.
 - 2026-12-02: G20 done.

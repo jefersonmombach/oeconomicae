@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use oeconomicae_engine::Clock;
-use oeconomicae_storage::SupabaseConfig;
+use oeconomicae_storage::{SupabaseConfig, platform_transport};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
@@ -56,7 +56,7 @@ impl Clock for LocalClock {
 }
 
 fn load_launch_config() -> AppLaunchConfig {
-    let mut launch = AppLaunchConfig::new(Arc::new(LocalClock));
+    let mut launch = AppLaunchConfig::new(Arc::new(LocalClock), platform_transport());
     launch.demo = env::args().skip(1).any(|arg| arg == "--demo");
     let Some(path) = resolve_config_path() else {
         return launch;

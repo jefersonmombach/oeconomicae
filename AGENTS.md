@@ -104,9 +104,11 @@ crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), F
                      (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
-crates/storage   L4  SupabaseConfig (.properties), SupabaseAuthClient (password sign-in, native only)
+crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
+                     SupabaseClient (password sign-in, PostgREST, RPC)
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
-                     cycle_totals); command registry (`commands.rs`, `auth.signOut`)
+                     cycle_totals, background requests applied by `poll`); command registry
+                     (`commands.rs`, `auth.signIn`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,
                      `--demo`); the only place that reads the clock (`LocalClock`)

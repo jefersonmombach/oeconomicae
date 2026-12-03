@@ -27,11 +27,10 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 
 ## Current focus
 
-M1 finished on 2026-12-02 (gaps G1, G2, G3, G4, G20). For M2, the database migrations are done
-(G7, local stack only). Next:
+M1 finished on 2026-12-02 (gaps G1, G2, G3, G4, G20). For M2, the database migrations (G7, local
+stack only) and the non-blocking client for Auth, PostgREST and RPC (G9) are done. Next:
 
-1. Async HTTP transport for auth, PostgREST and RPC on every target (gaps G9).
-2. Session refresh and storage; password cleared after every attempt (gaps G8).
+1. Session refresh and storage (gaps G8).
 
 ## Later
 
@@ -41,6 +40,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-02: G9 done.
 - 2026-12-02: G7 done.
 - 2026-12-02: M1 done; stage M2.
 - 2026-12-02: no double entry; new M3 for fiscal-year configuration before operation; accounting

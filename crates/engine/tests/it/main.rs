@@ -2,4 +2,8 @@
 
 // `cfg(test)` marks the helpers as test code, where `clippy.toml` allows `unwrap`.
 #[cfg(test)]
+mod auth;
+#[cfg(test)]
 mod commands;
+#[cfg(test)]
+mod support;

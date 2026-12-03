@@ -14,6 +14,7 @@ mod demo;
 
 use std::fmt;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, Sender};
 
 pub use clock::{Clock, FixedClock};
 use oeconomicae_analytics::{AnalyticsError, CycleTotals, Records};
@@ -21,10 +22,11 @@ use oeconomicae_model::{
     AccountId, Adjustment, Budget, Entry, FiscalYearBook, ModelError, MoneyAccount, Statement,
     Transfer,
 };
-pub use oeconomicae_storage::{SupabaseAuthClient, SupabaseConfig, SupabaseSession};
+use oeconomicae_storage::StorageError;
+pub use oeconomicae_storage::{HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession};
 use oeconomicae_time::{CivilDate, Cycle};
 /// Command params and results are JSON values.
-pub use serde_json::Value;
+pub use serde_json::{Value, json};
 
 use commands::CommandSpec;
 
@@ -90,6 +92,8 @@ pub struct OverviewSummary {
     pub account_count: usize,
     pub supabase_configured: bool,
     pub supabase_connected: bool,
+    /// A sign-in request is on its way.
+    pub signing_in: bool,
     pub user_email: Option<String>,
     pub user_display_name: Option<String>,
 }
@@ -116,24 +120,93 @@ impl YearData {
     }
 }
 
+/// What happened to a request since the last [`Session::poll`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionEvent {
+    SignedIn,
+    SignInFailed(String),
+}
+
+/// A finished network request, delivered by its callback (from another thread natively).
+#[derive(Debug)]
+enum Completion {
+    SignIn(Result<SupabaseSession, StorageError>),
+}
+
 /// Core session facade separating financial state from the UI shell.
-#[derive(Debug, Clone)]
+///
+/// Network requests do not block: a command starts one, its result arrives in the session's
+/// inbox, and [`Session::poll`] applies it.
+#[derive(Debug)]
 pub struct Session {
     clock: Arc<dyn Clock>,
     year: Option<(FiscalYearBook, YearData)>,
-    supabase_config: Option<SupabaseConfig>,
+    supabase: Option<SupabaseClient>,
     supabase_session: Option<SupabaseSession>,
+    signing_in: bool,
+    inbox_tx: Sender<Completion>,
+    inbox_rx: Receiver<Completion>,
 }
 
 impl Session {
-    /// An empty session: no fiscal year until one is loaded.
-    pub fn new(clock: Arc<dyn Clock>, supabase_config: Option<SupabaseConfig>) -> Self {
+    /// An empty session: no fiscal year until one is loaded, and no Supabase project unless
+    /// `supabase` is given.
+    pub fn new(clock: Arc<dyn Clock>, supabase: Option<SupabaseClient>) -> Self {
+        let (inbox_tx, inbox_rx) = mpsc::channel();
         Self {
             clock,
             year: None,
-            supabase_config,
+            supabase,
             supabase_session: None,
+            signing_in: false,
+            inbox_tx,
+            inbox_rx,
         }
+    }
+
+    /// Applies the requests that finished since the last call and says what happened. Call it
+    /// every frame.
+    pub fn poll(&mut self) -> Vec<SessionEvent> {
+        let mut events = Vec::new();
+        while let Ok(completion) = self.inbox_rx.try_recv() {
+            match completion {
+                Completion::SignIn(result) => {
+                    self.signing_in = false;
+                    match result {
+                        Ok(session) => {
+                            self.supabase_session = Some(session);
+                            events.push(SessionEvent::SignedIn);
+                        }
+                        Err(err) => events.push(SessionEvent::SignInFailed(err.to_string())),
+                    }
+                }
+            }
+        }
+        events
+    }
+
+    /// True while a request has not come back.
+    pub fn is_busy(&self) -> bool {
+        self.signing_in
+    }
+
+    /// Starts signing in; the outcome arrives through [`Session::poll`].
+    pub(crate) fn begin_sign_in(&mut self, email: &str, password: &str) -> Result<(), EngineError> {
+        let client = self
+            .supabase
+            .as_ref()
+            .ok_or(EngineError::SupabaseNotConfigured)?;
+        let inbox = self.inbox_tx.clone();
+        self.signing_in = true;
+        client.sign_in_with_password(
+            email,
+            password,
+            Box::new(move |result| {
+                // The session may be gone by now; then nobody needs the result.
+                let _ = inbox.send(Completion::SignIn(result));
+            }),
+        );
+        Ok(())
     }
 
     /// Loads the synthetic demo household (`--demo`), with a fiscal year that holds today.
@@ -177,14 +250,6 @@ impl Session {
         )?)
     }
 
-    pub fn auth_client(&self) -> Result<SupabaseAuthClient, EngineError> {
-        let config = self
-            .supabase_config
-            .clone()
-            .ok_or(EngineError::SupabaseNotConfigured)?;
-        Ok(SupabaseAuthClient::new(config))
-    }
-
     pub fn set_supabase_session(&mut self, session: SupabaseSession) {
         self.supabase_session = Some(session);
     }
@@ -205,8 +270,9 @@ impl Session {
             fiscal_year: self.fiscal_year().map(|y| y.calendar().label()),
             current_cycle: self.current_cycle().map(|(_, cycle)| cycle),
             account_count: self.accounts().len(),
-            supabase_configured: self.supabase_config.is_some(),
+            supabase_configured: self.supabase.is_some(),
             supabase_connected: self.supabase_session.is_some(),
+            signing_in: self.signing_in,
             user_email: self.supabase_session.as_ref().map(|s| s.email.clone()),
             user_display_name: self
                 .supabase_session
@@ -285,8 +351,9 @@ mod tests {
             url: "https://example.supabase.co".to_string(),
             anon_key: "anon-key".to_string(),
         };
-        let mut session = Session::new(clock(2026, 12, 2), Some(cfg));
-        assert!(session.auth_client().is_ok());
+        let client = SupabaseClient::new(cfg, oeconomicae_storage::platform_transport());
+        let mut session = Session::new(clock(2026, 12, 2), Some(client));
+        assert!(session.overview().supabase_configured);
         session.set_supabase_session(SupabaseSession {
             access_token: "tok".to_string(),
             refresh_token: "ref".to_string(),

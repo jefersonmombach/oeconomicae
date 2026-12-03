@@ -10,14 +10,17 @@ model; the requirements are `docs/sheets/gemini.md` §2.
 - **Configuration:** `supabase.properties` (gitignored) with `supabase.url` and
   `supabase.anon_key`, parsed by `SupabaseConfig` in `crates/storage`. See
   `docs/development.md` › Supabase configuration.
-- **Sign-in:** `SupabaseAuthClient::sign_in_with_password` posts to
-  `/auth/v1/token?grant_type=password` over `ureq`. Native only; on `wasm32` it returns an
-  "unsupported" error (gaps G9).
+- **Client:** `SupabaseClient` in `crates/storage`, over a non-blocking `HttpTransport` (`ureq`
+  on a worker thread natively, `fetch` in the browser): `sign_in_with_password` (posts to
+  `/auth/v1/token?grant_type=password`), `rest` (PostgREST, as the signed-in user; writes ask for
+  the affected rows) and `rpc` (`/rest/v1/rpc/<function>`). PostgREST errors come back as
+  `StorageError::Api` with the HTTP status, the PostgreSQL code and the message (plus hint).
+  Table and function names are checked before any request.
 - **Session:** tokens and user info held in memory by `Session`. No refresh (gaps G8).
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   They are not applied to the live project, and the app does not read or write them yet (gaps
-  G9, G19).
+  G19, G10).
 - No storage buckets.
 
 ## Security rules
@@ -132,6 +135,7 @@ supabase test db      # runs the pgTAP tests
 
 ## Revision history
 
+- 2026-12-02: G9: non-blocking client for Auth, PostgREST and RPC on every target.
 - 2026-12-02: G7: schema, RLS, invariants and functions as migrations, tested with pgTAP;
   per-row `created_by`/`updated_by` replaced by the audit log; `execute_entry` and
   `record_transfer` dropped (single-row writes); `create_household` added.

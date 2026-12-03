@@ -15,8 +15,8 @@ says how the code meets them.
 | `oeconomicae-time` | L0 | `CivilDate` on `chrono` (no clock), `YearMonth`, `Cycle` (inclusive dates), `FiscalYear` (contiguous cycles; gaps and overlaps rejected; date → cycle lookup) |
 | `oeconomicae-model` | L1 | Typed UUID ids; `Configuration` (`MoneyAccount`, `Section` with its attributes, `RecurringTemplate`) and its validation; `FiscalYearBook` (configuring → operating → closed, frozen configuration, copy to next year, entry and transfer checks); `Entry`, `Transfer`, `Budget`, `InstallmentPlan` (parcels), `Statement`, `Adjustment`; `settles_into` (the checking account a section's entries count in) |
 | `oeconomicae-analytics` | L2 | `Records` of a year; `balance` (opening + settled entries + transfers + adjustments up to a date); `entry_cycle` and `budget_cycle_for` (card entries count in the cycle their statement is paid, the open statement for new purchases); `budget_status` (budget, spent, remaining, reserve); `cycle_totals` (carried, Principal, transfers, sub-sheets, reserves, adjustments, planned and actual closing) |
-| `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `HttpTransport` (non-blocking, callback-based: `ureq` on a worker thread natively, `fetch` on `wasm32`; `platform_transport()`); `SupabaseClient`: password sign-in, PostgREST (`rest`) and RPC (`rpc`) |
-| `oeconomicae-engine` | L5 | `Session`: injected `Clock` (`FixedClock` for tests), the loaded fiscal year and its records (`YearData`; empty until storage loads one, or the synthetic demo household via `load_demo`), current cycle, `cycle_totals`, overview, the `SupabaseClient` and the signed-in user; requests run in the background and `Session::poll` applies their results (`SessionEvent`); the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`) with `auth.signIn` and `auth.signOut` |
+| `oeconomicae-storage` | L4 | `SupabaseConfig` from a `.properties` file; `HttpTransport` (non-blocking, callback-based: `ureq` on a worker thread natively, `fetch` on `wasm32`; `platform_transport()`); `SupabaseClient`: password sign-in, token refresh, sign-out, PostgREST (`rest`) and RPC (`rpc`); `TokenStore` (`FileTokenStore` natively, `BrowserTokenStore` on the web) for the saved sign-in |
+| `oeconomicae-engine` | L5 | `Session`: injected `Clock` (`FixedClock` for tests), the loaded fiscal year and its records (`YearData`; empty until storage loads one, or the synthetic demo household via `load_demo`), current cycle, `cycle_totals`, overview, the `SupabaseClient` and the signed-in user (refreshed before expiry, resumed from a `TokenStore`); requests run in the background and `Session::poll` applies their results (`SessionEvent`); the command registry (`commands.rs`: `CommandSpec`, `Session::dispatch(id, params)`, `check_enabled`) with `auth.signIn` and `auth.signOut` |
 | `oeconomicae-ui-egui` | L6 | `OeconomicaeApp`: login screen (sign-in through `auth.signIn`, polled every frame), sidebar with seven placeholder screens, `theme::Tokens` dark/light, `UiState` |
 | `apps/oeconomicae` | app | Desktop binary for development; reads `--config`, `OECONOMICAE_CONFIG` or `./supabase.properties`; `--demo` loads the demo household and skips sign-in; `LocalClock` gives today's local date; passes `platform_transport()` |
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
@@ -150,7 +150,7 @@ L2  planning             planned: recurring instances, installment schedules, bu
                          open-statement budget
     analytics            built: balances, budget status, cycle totals; planned: section reports
     reconcile            later: matching statement PDF lines to entries
-L4  storage              built (auth); planned: PostgREST reads, RPC writes, async transport
+L4  storage              built: transport, Auth, PostgREST and RPC client, token store
     importers            later: card statement PDF
 L5  engine               built: command registry, session over a loaded year; planned: loading from storage
 L6  ui-egui              built (shell)
@@ -200,6 +200,7 @@ None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › 
 
 ## Revision history
 
+- 2026-12-03: token refresh and the saved sign-in (G8); the clock also gives the current instant.
 - 2026-12-02: non-blocking Supabase client and transport (G9); sign-in is a command.
 - 2026-12-02: database migrations and pgTAP tests (G7).
 - 2026-12-02: G4 done: injected clock, session holds the loaded fiscal year, demo household.

@@ -8,18 +8,25 @@
 )]
 
 //! The boundary to Supabase: configuration, a non-blocking HTTP transport for every platform
-//! (`http`), and the Auth, PostgREST and RPC client on top of it (`client`).
+//! (`http`), the Auth, PostgREST and RPC client on top of it (`client`), and where the sign-in
+//! is remembered between runs (`token_store`).
 
 mod client;
 pub mod http;
+mod token_store;
 
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
 use std::path::Path;
 
-pub use client::{SupabaseClient, SupabaseSession, parse_auth_response};
+pub use client::{MAX_REFRESH_TOKEN_CHARS, SupabaseClient, SupabaseSession, parse_auth_response};
 pub use http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone, platform_transport};
+#[cfg(target_arch = "wasm32")]
+pub use token_store::BrowserTokenStore;
+#[cfg(not(target_arch = "wasm32"))]
+pub use token_store::FileTokenStore;
+pub use token_store::{MAX_TOKEN_STORE_BYTES, TokenStore};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StorageError {
@@ -164,6 +171,10 @@ supabase.anon_key = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test
         assert_eq!(session.user_id, "u-1");
         assert_eq!(session.email, "user@example.com");
         assert_eq!(session.display_name.as_deref(), Some("Maria Silva"));
+        // Without `expires_in`, Supabase's default lifetime.
+        assert_eq!(session.expires_in, 3600);
+        let short = ok_json.replace(r#""refresh_token""#, r#""expires_in": 90, "refresh_token""#);
+        assert_eq!(parse_auth_response(200, &short, "").unwrap().expires_in, 90);
 
         let err_json =
             r#"{"error":"invalid_grant","error_description":"Invalid login credentials"}"#;
@@ -172,5 +183,20 @@ supabase.anon_key = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test
             err,
             StorageError::AuthFailed("Invalid login credentials".to_string())
         );
+    }
+
+    #[test]
+    fn a_failing_auth_server_is_not_a_verdict_on_the_credentials() {
+        for status in [429, 500, 502, 503] {
+            let err = parse_auth_response(status, "upstream down", "a@b.test").unwrap_err();
+            assert!(
+                matches!(err, StorageError::Api { status: s, .. } if s == status),
+                "{status}: {err:?}"
+            );
+        }
+        assert!(matches!(
+            parse_auth_response(401, "{}", "a@b.test"),
+            Err(StorageError::AuthFailed(_))
+        ));
     }
 }

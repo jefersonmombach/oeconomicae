@@ -10,9 +10,14 @@ use serde_json::Value;
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone};
 use crate::{StorageError, SupabaseConfig};
 
-/// Longest accepted e-mail and password, so a hostile input never builds a huge request.
+/// Longest accepted e-mail, password and refresh token, so a hostile input never builds a huge
+/// request.
 const MAX_EMAIL_CHARS: usize = 320;
 const MAX_PASSWORD_CHARS: usize = 1024;
+pub const MAX_REFRESH_TOKEN_CHARS: usize = 4096;
+
+/// Access-token lifetime assumed when Auth does not say (Supabase's default).
+const DEFAULT_EXPIRES_IN_SECONDS: u64 = 3600;
 
 /// An authenticated Supabase user session returned by Auth (GoTrue).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +27,8 @@ pub struct SupabaseSession {
     pub user_id: String,
     pub email: String,
     pub display_name: Option<String>,
+    /// Seconds the access token stays valid from when it was issued.
+    pub expires_in: u64,
 }
 
 #[derive(Serialize)]
@@ -30,10 +37,16 @@ struct PasswordGrantRequest<'a> {
     password: &'a str,
 }
 
+#[derive(Serialize)]
+struct RefreshGrantRequest<'a> {
+    refresh_token: &'a str,
+}
+
 #[derive(Deserialize)]
 struct AuthTokenResponse {
     access_token: String,
     refresh_token: String,
+    expires_in: Option<u64>,
     user: AuthUserResponse,
 }
 
@@ -104,20 +117,72 @@ impl SupabaseClient {
             )));
             return;
         }
-        let body = match serde_json::to_vec(&PasswordGrantRequest {
+        let body = serde_json::to_vec(&PasswordGrantRequest {
             email: &email,
             password,
-        }) {
+        });
+        self.token_grant("password", body, email, on_done);
+    }
+
+    /// Trades a refresh token for a new session (with a new refresh token: Auth rotates them).
+    pub fn refresh_session(&self, refresh_token: &str, on_done: OnDone<SupabaseSession>) {
+        if refresh_token.is_empty() || refresh_token.chars().count() > MAX_REFRESH_TOKEN_CHARS {
+            on_done(Err(StorageError::AuthFailed(
+                "token de renovação inválido".to_string(),
+            )));
+            return;
+        }
+        let body = serde_json::to_vec(&RefreshGrantRequest { refresh_token });
+        self.token_grant("refresh_token", body, String::new(), on_done);
+    }
+
+    /// Ends the session on the server, so its refresh token stops working.
+    pub fn sign_out(&self, access_token: &str, on_done: OnDone<()>) {
+        let mut headers = self.auth_headers();
+        headers.push((
+            "Authorization".to_string(),
+            format!("Bearer {access_token}"),
+        ));
+        let request = HttpRequest {
+            method: Method::Post,
+            url: format!("{}/auth/v1/logout?scope=local", self.config.url),
+            headers,
+            body: None,
+        };
+        self.transport.fetch(
+            request,
+            Box::new(move |result| {
+                on_done(result.and_then(|response| {
+                    if (200..300).contains(&response.status) {
+                        Ok(())
+                    } else {
+                        Err(auth_error(
+                            response.status,
+                            &String::from_utf8_lossy(&response.body),
+                        ))
+                    }
+                }));
+            }),
+        );
+    }
+
+    /// Posts a grant to Auth's token endpoint and reads the session it returns.
+    fn token_grant(
+        &self,
+        grant_type: &str,
+        body: Result<Vec<u8>, serde_json::Error>,
+        fallback_email: String,
+        on_done: OnDone<SupabaseSession>,
+    ) {
+        let body = match body {
             Ok(body) => body,
             Err(err) => {
                 on_done(Err(StorageError::InvalidRequest(err.to_string())));
                 return;
             }
         };
-        let mut headers = vec![
-            ("apikey".to_string(), self.config.anon_key.clone()),
-            ("Content-Type".to_string(), "application/json".to_string()),
-        ];
+        let mut headers = self.auth_headers();
+        headers.push(("Content-Type".to_string(), "application/json".to_string()));
         // Legacy anon keys are JWTs and also go as the bearer; publishable keys do not.
         if self.config.anon_key.starts_with("eyJ") {
             headers.push((
@@ -127,7 +192,7 @@ impl SupabaseClient {
         }
         let request = HttpRequest {
             method: Method::Post,
-            url: format!("{}/auth/v1/token?grant_type=password", self.config.url),
+            url: format!("{}/auth/v1/token?grant_type={grant_type}", self.config.url),
             headers,
             body: Some(body),
         };
@@ -138,11 +203,15 @@ impl SupabaseClient {
                     parse_auth_response(
                         response.status,
                         &String::from_utf8_lossy(&response.body),
-                        &email,
+                        &fallback_email,
                     )
                 }));
             }),
         );
+    }
+
+    fn auth_headers(&self) -> Vec<(String, String)> {
+        vec![("apikey".to_string(), self.config.anon_key.clone())]
     }
 
     /// A PostgREST request on `table` as the signed-in user: `query` holds the filters and
@@ -252,14 +321,28 @@ pub fn parse_auth_response(
                 .email
                 .unwrap_or_else(|| fallback_email.to_string()),
             display_name,
+            expires_in: parsed.expires_in.unwrap_or(DEFAULT_EXPIRES_IN_SECONDS),
         });
     }
+    Err(auth_error(status, body))
+}
 
+/// An Auth refusal. Only a 4xx other than 429 is a verdict on the credentials (`AuthFailed`);
+/// an overloaded or failing server is an `Api` error, so a caller can try again later.
+fn auth_error(status: u16, body: &str) -> StorageError {
     let msg = serde_json::from_str::<AuthErrorResponse>(body)
         .ok()
         .and_then(|e| e.error_description.or(e.msg).or(e.message).or(e.error))
         .unwrap_or_else(|| format!("HTTP {status}"));
-    Err(StorageError::AuthFailed(msg))
+    if (400..500).contains(&status) && status != 429 {
+        StorageError::AuthFailed(msg)
+    } else {
+        StorageError::Api {
+            status,
+            code: None,
+            message: msg,
+        }
+    }
 }
 
 /// Reads a PostgREST response: its JSON on success (`null` when empty), the error otherwise.

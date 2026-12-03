@@ -12,11 +12,17 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   `docs/development.md` › Supabase configuration.
 - **Client:** `SupabaseClient` in `crates/storage`, over a non-blocking `HttpTransport` (`ureq`
   on a worker thread natively, `fetch` in the browser): `sign_in_with_password` (posts to
-  `/auth/v1/token?grant_type=password`), `rest` (PostgREST, as the signed-in user; writes ask for
+  `/auth/v1/token?grant_type=password`), `refresh_session` (`grant_type=refresh_token`),
+  `sign_out` (`/auth/v1/logout?scope=local`), `rest` (PostgREST, as the signed-in user; writes ask for
   the affected rows) and `rpc` (`/rest/v1/rpc/<function>`). PostgREST errors come back as
   `StorageError::Api` with the HTTP status, the PostgreSQL code and the message (plus hint).
   Table and function names are checked before any request.
-- **Session:** tokens and user info held in memory by `Session`. No refresh (gaps G8).
+- **Session:** `Session` holds the tokens and user info, refreshes the access token a minute
+  before it expires, and saves the project URL with the refresh token in a `TokenStore` (a 0600
+  file natively, `localStorage` on the web). At startup it resumes a token saved for the same
+  URL; a refused refresh signs out and clears it. Auth rotates refresh tokens, so each refresh
+  saves the new one. Sign-out revokes the token on the server. This token is the only thing the
+  app keeps on the device.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   They are not applied to the live project, and the app does not read or write them yet (gaps
@@ -135,6 +141,7 @@ supabase test db      # runs the pgTAP tests
 
 ## Revision history
 
+- 2026-12-03: G8: token refresh, saved sign-in, server-side sign-out.
 - 2026-12-02: G9: non-blocking client for Auth, PostgREST and RPC on every target.
 - 2026-12-02: G7: schema, RLS, invariants and functions as migrations, tested with pgTAP;
   per-row `created_by`/`updated_by` replaced by the audit log; `execute_entry` and

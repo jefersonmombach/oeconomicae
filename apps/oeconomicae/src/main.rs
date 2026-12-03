@@ -13,8 +13,8 @@ use std::process::ExitCode;
 
 use std::sync::Arc;
 
-use oeconomicae_engine::Clock;
-use oeconomicae_storage::{SupabaseConfig, platform_transport};
+use oeconomicae_engine::{Clock, TokenStore};
+use oeconomicae_storage::{FileTokenStore, SupabaseConfig, platform_transport};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
@@ -45,7 +45,8 @@ fn resolve_config_path() -> Option<PathBuf> {
     None
 }
 
-/// Today's date in the machine's local time zone. The only place the app reads the clock.
+/// The machine's clock, with today's date in its local time zone. The only place the app reads
+/// the clock.
 #[derive(Debug)]
 struct LocalClock;
 
@@ -53,11 +54,28 @@ impl Clock for LocalClock {
     fn today(&self) -> CivilDate {
         CivilDate::from(chrono::Local::now().date_naive())
     }
+
+    fn now_unix_seconds(&self) -> i64 {
+        chrono::Utc::now().timestamp()
+    }
+}
+
+/// Where the desktop app remembers the sign-in: `$XDG_STATE_HOME/oeconomicae/session.json`,
+/// else `~/.local/state/oeconomicae/session.json`, else `%LOCALAPPDATA%\oeconomicae\session.json`.
+fn session_file() -> Option<PathBuf> {
+    let non_empty = |name: &str| env::var_os(name).filter(|value| !value.is_empty());
+    let base = non_empty("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| non_empty("HOME").map(|home| PathBuf::from(home).join(".local/state")))
+        .or_else(|| non_empty("LOCALAPPDATA").map(PathBuf::from))?;
+    Some(base.join("oeconomicae").join("session.json"))
 }
 
 fn load_launch_config() -> AppLaunchConfig {
     let mut launch = AppLaunchConfig::new(Arc::new(LocalClock), platform_transport());
     launch.demo = env::args().skip(1).any(|arg| arg == "--demo");
+    launch.token_store =
+        session_file().map(|path| Arc::new(FileTokenStore::new(path)) as Arc<dyn TokenStore>);
     let Some(path) = resolve_config_path() else {
         return launch;
     };

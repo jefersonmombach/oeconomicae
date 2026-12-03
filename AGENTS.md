@@ -45,7 +45,8 @@ SHOULD, say so and why in the PR.
    non-overlapping within a fiscal year (the year's set of cycles). Every entry has a date;
    its cycle comes from the date.
 8. **Online only.** Supabase is the only store, reached through its API (Auth, PostgREST, RPC). Do
-   not add local persistence or sync. Business rules live in Rust; database functions only write
+   not add local persistence or sync (the saved sign-in, a refresh token, is the only thing kept
+   on the device). Business rules live in Rust; database functions only write
    atomically and enforce invariants.
 9. **Layers.** A crate depends only on lower layers; nothing below `ui-egui` uses `egui`, `eframe`,
    `winit` or `rfd`. Register every new crate in `xtask/src/layers.rs` and give it
@@ -105,9 +106,11 @@ crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), F
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
 crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
-                     SupabaseClient (password sign-in, PostgREST, RPC)
+                     SupabaseClient (password sign-in, refresh, sign-out, PostgREST, RPC),
+                     TokenStore (file / localStorage)
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
-                     cycle_totals, background requests applied by `poll`); command registry
+                     cycle_totals, background requests applied by `poll`, token refresh and
+                     saved sign-in); command registry
                      (`commands.rs`, `auth.signIn`, `auth.signOut`)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, theme::Tokens, UiState
 apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,

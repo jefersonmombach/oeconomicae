@@ -1,5 +1,6 @@
 //! Exercises the native transport against the local Supabase stack: sign up a synthetic user,
-//! sign in, call RPC and PostgREST, and read back a database error.
+//! sign in, call RPC and PostgREST, read back a database error, refresh the session, sign out
+//! and check the revoked refresh token is refused.
 //!
 //! ```sh
 //! supabase start
@@ -118,6 +119,22 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("rpc start_fiscal_year refused, as expected: {err:?}");
         }
         Ok(value) => return Err(format!("a year without cycles started: {value}").into()),
+    }
+
+    let refreshed = wait(|done| client.refresh_session(&session.refresh_token, done))?;
+    println!(
+        "refresh: new tokens {}, expires in {} s",
+        refreshed.refresh_token != session.refresh_token,
+        refreshed.expires_in
+    );
+    wait(|done| client.sign_out(&refreshed.access_token, done))?;
+    println!("sign-out: done");
+    match wait(|done| client.refresh_session(&refreshed.refresh_token, done)) {
+        Err(err) => println!(
+            "refresh after sign-out refused, as expected: {:?}",
+            err.downcast::<StorageError>()?
+        ),
+        Ok(_) => return Err("a revoked refresh token still works".into()),
     }
     Ok(())
 }

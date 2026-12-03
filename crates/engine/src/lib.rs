@@ -23,7 +23,9 @@ use oeconomicae_model::{
     Transfer,
 };
 use oeconomicae_storage::StorageError;
-pub use oeconomicae_storage::{HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession};
+pub use oeconomicae_storage::{
+    HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession, TokenStore,
+};
 use oeconomicae_time::{CivilDate, Cycle};
 /// Command params and results are JSON values.
 pub use serde_json::{Value, json};
@@ -123,15 +125,44 @@ impl YearData {
 /// What happened to a request since the last [`Session::poll`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionEvent {
+    /// Signed in, with the password or by resuming the saved sign-in.
     SignedIn,
     SignInFailed(String),
+    /// The server ended the session (its refresh was refused); the user must sign in again.
+    SignedOut(String),
+    /// Signed in, but the sign-in could not be saved for the next run.
+    NotRemembered(String),
+}
+
+/// Why an Auth request was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AuthRequest {
+    /// Password sign-in.
+    SignIn,
+    /// Refresh of the saved sign-in at startup.
+    Resume,
+    /// Refresh of the current session before its access token expires.
+    Refresh,
 }
 
 /// A finished network request, delivered by its callback (from another thread natively).
 #[derive(Debug)]
 enum Completion {
-    SignIn(Result<SupabaseSession, StorageError>),
+    Auth {
+        request: AuthRequest,
+        /// The value of `Session::auth_epoch` when the request left; a sign-out in between
+        /// makes the answer stale.
+        epoch: u64,
+        result: Result<SupabaseSession, StorageError>,
+    },
 }
+
+/// A refresh starts this long before the access token expires (or halfway through a shorter
+/// lifetime).
+const REFRESH_MARGIN_SECONDS: u64 = 60;
+/// After a refresh fails for a reason other than the server refusing it, the next try waits
+/// this long.
+const REFRESH_RETRY_SECONDS: i64 = 30;
 
 /// Core session facade separating financial state from the UI shell.
 ///
@@ -143,7 +174,16 @@ pub struct Session {
     year: Option<(FiscalYearBook, YearData)>,
     supabase: Option<SupabaseClient>,
     supabase_session: Option<SupabaseSession>,
+    /// Where the sign-in is remembered between runs, if anywhere.
+    token_store: Option<Arc<dyn TokenStore>>,
+    /// A password sign-in or a resume is on its way.
     signing_in: bool,
+    /// A refresh of the current session is on its way.
+    refreshing: bool,
+    /// When the current session should be refreshed (Unix seconds).
+    refresh_at: Option<i64>,
+    /// Bumped by each sign-out, so answers to earlier requests are dropped.
+    auth_epoch: u64,
     inbox_tx: Sender<Completion>,
     inbox_rx: Receiver<Completion>,
 }
@@ -158,54 +198,201 @@ impl Session {
             year: None,
             supabase,
             supabase_session: None,
+            token_store: None,
             signing_in: false,
+            refreshing: false,
+            refresh_at: None,
+            auth_epoch: 0,
             inbox_tx,
             inbox_rx,
         }
     }
 
-    /// Applies the requests that finished since the last call and says what happened. Call it
-    /// every frame.
+    /// Remembers sign-ins in `store` from now on, and resumes the one saved there for this
+    /// Supabase project, if any; the outcome arrives through [`Session::poll`]. A token saved
+    /// for another project is never sent.
+    pub fn set_token_store(&mut self, store: Arc<dyn TokenStore>) {
+        let saved = store.load().ok().flatten();
+        self.token_store = Some(store);
+        let Some(client) = self.supabase.clone() else {
+            return;
+        };
+        if self.supabase_session.is_some() || self.signing_in {
+            return;
+        }
+        let Some(token) = saved.and_then(|saved| saved_refresh_token(&saved, client.config()))
+        else {
+            return;
+        };
+        self.signing_in = true;
+        client.refresh_session(&token, self.reply_to(AuthRequest::Resume));
+    }
+
+    /// Applies the requests that finished since the last call, starts a refresh when the access
+    /// token is about to expire, and says what happened. Call it every frame.
     pub fn poll(&mut self) -> Vec<SessionEvent> {
         let mut events = Vec::new();
         while let Ok(completion) = self.inbox_rx.try_recv() {
             match completion {
-                Completion::SignIn(result) => {
-                    self.signing_in = false;
-                    match result {
-                        Ok(session) => {
-                            self.supabase_session = Some(session);
-                            events.push(SessionEvent::SignedIn);
-                        }
-                        Err(err) => events.push(SessionEvent::SignInFailed(err.to_string())),
+                Completion::Auth {
+                    request,
+                    epoch,
+                    result,
+                } => {
+                    if epoch == self.auth_epoch {
+                        self.apply_auth(request, result, &mut events);
                     }
                 }
             }
         }
+        self.refresh_if_due();
         events
     }
 
     /// True while a request has not come back.
     pub fn is_busy(&self) -> bool {
-        self.signing_in
+        self.signing_in || self.refreshing
+    }
+
+    /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI
+    /// wakes up by then.
+    pub fn seconds_until_due(&self) -> Option<u64> {
+        if self.refreshing {
+            return None;
+        }
+        let wait = self
+            .refresh_at?
+            .saturating_sub(self.clock.now_unix_seconds());
+        Some(u64::try_from(wait).unwrap_or(0))
+    }
+
+    fn apply_auth(
+        &mut self,
+        request: AuthRequest,
+        result: Result<SupabaseSession, StorageError>,
+        events: &mut Vec<SessionEvent>,
+    ) {
+        match request {
+            AuthRequest::SignIn | AuthRequest::Resume => self.signing_in = false,
+            AuthRequest::Refresh => self.refreshing = false,
+        }
+        match (request, result) {
+            (_, Ok(session)) => {
+                let save = self.accept_session(session);
+                if request != AuthRequest::Refresh {
+                    events.push(SessionEvent::SignedIn);
+                }
+                if let Err(err) = save {
+                    events.push(SessionEvent::NotRemembered(err.to_string()));
+                }
+            }
+            (AuthRequest::SignIn, Err(err)) => {
+                events.push(SessionEvent::SignInFailed(err.to_string()));
+            }
+            (AuthRequest::Resume, Err(err)) => {
+                let message = if matches!(err, StorageError::AuthFailed(_)) {
+                    self.forget_saved_sign_in();
+                    "a sessão anterior expirou; entre de novo".to_string()
+                } else {
+                    format!("não foi possível retomar a sessão: {err}")
+                };
+                events.push(SessionEvent::SignInFailed(message));
+            }
+            (AuthRequest::Refresh, Err(StorageError::AuthFailed(_))) => {
+                self.end_session();
+                self.forget_saved_sign_in();
+                events.push(SessionEvent::SignedOut(
+                    "a sessão expirou; entre de novo".to_string(),
+                ));
+            }
+            (AuthRequest::Refresh, Err(_)) => {
+                // Offline or the server failed: keep the session and try again soon.
+                self.refresh_at = Some(
+                    self.clock
+                        .now_unix_seconds()
+                        .saturating_add(REFRESH_RETRY_SECONDS),
+                );
+            }
+        }
+    }
+
+    /// Makes `session` current, schedules its refresh and saves its refresh token.
+    fn accept_session(&mut self, session: SupabaseSession) -> Result<(), StorageError> {
+        let lifetime = session.expires_in;
+        let lead = if lifetime > 2 * REFRESH_MARGIN_SECONDS {
+            lifetime - REFRESH_MARGIN_SECONDS
+        } else {
+            lifetime / 2
+        };
+        self.refresh_at = Some(
+            self.clock
+                .now_unix_seconds()
+                .saturating_add(i64::try_from(lead).unwrap_or(i64::MAX)),
+        );
+        let saved = match (&self.token_store, &self.supabase) {
+            (Some(store), Some(client)) => store.save(
+                &json!({"url": client.config().url, "refresh_token": session.refresh_token})
+                    .to_string(),
+            ),
+            _ => Ok(()),
+        };
+        self.supabase_session = Some(session);
+        saved
+    }
+
+    fn refresh_if_due(&mut self) {
+        let (Some(client), Some(session), Some(due)) =
+            (&self.supabase, &self.supabase_session, self.refresh_at)
+        else {
+            return;
+        };
+        if self.refreshing || self.clock.now_unix_seconds() < due {
+            return;
+        }
+        let (client, token) = (client.clone(), session.refresh_token.clone());
+        self.refreshing = true;
+        client.refresh_session(&token, self.reply_to(AuthRequest::Refresh));
+    }
+
+    /// A callback that sends an Auth answer to the inbox, tagged with the current epoch.
+    fn reply_to(&self, request: AuthRequest) -> oeconomicae_storage::OnDone<SupabaseSession> {
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        Box::new(move |result| {
+            // The session may be gone by now; then nobody needs the result.
+            let _ = inbox.send(Completion::Auth {
+                request,
+                epoch,
+                result,
+            });
+        })
+    }
+
+    /// Drops the current session and anything still on its way for it.
+    fn end_session(&mut self) {
+        self.supabase_session = None;
+        self.refresh_at = None;
+        self.refreshing = false;
+        self.signing_in = false;
+        self.auth_epoch = self.auth_epoch.wrapping_add(1);
+    }
+
+    fn forget_saved_sign_in(&self) {
+        if let Some(store) = &self.token_store {
+            // If this fails the token stays on the device, but a refused or revoked token is
+            // refused again on the next resume, which then retries the clear.
+            let _ = store.clear();
+        }
     }
 
     /// Starts signing in; the outcome arrives through [`Session::poll`].
     pub(crate) fn begin_sign_in(&mut self, email: &str, password: &str) -> Result<(), EngineError> {
         let client = self
             .supabase
-            .as_ref()
+            .clone()
             .ok_or(EngineError::SupabaseNotConfigured)?;
-        let inbox = self.inbox_tx.clone();
         self.signing_in = true;
-        client.sign_in_with_password(
-            email,
-            password,
-            Box::new(move |result| {
-                // The session may be gone by now; then nobody needs the result.
-                let _ = inbox.send(Completion::SignIn(result));
-            }),
-        );
+        client.sign_in_with_password(email, password, self.reply_to(AuthRequest::SignIn));
         Ok(())
     }
 
@@ -250,12 +437,20 @@ impl Session {
         )?)
     }
 
-    pub fn set_supabase_session(&mut self, session: SupabaseSession) {
-        self.supabase_session = Some(session);
+    /// Makes `session` current, as a successful sign-in does (without an event).
+    pub fn set_supabase_session(&mut self, session: SupabaseSession) -> Result<(), EngineError> {
+        self.accept_session(session)
+            .map_err(|err| EngineError::Auth(err.to_string()))
     }
 
+    /// Signs out here and on the server, and forgets the saved sign-in.
     pub(crate) fn sign_out(&mut self) {
-        self.supabase_session = None;
+        if let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) {
+            // Revokes the refresh token; nothing waits for the answer.
+            client.sign_out(&session.access_token, Box::new(|_| {}));
+        }
+        self.end_session();
+        self.forget_saved_sign_in();
     }
 
     /// Money accounts of the loaded fiscal year (none without one).
@@ -301,6 +496,17 @@ impl Session {
         let spec = self.check_enabled(id)?;
         (spec.run)(self, params)
     }
+}
+
+/// The refresh token saved for the project at `config`, if `saved` holds one.
+fn saved_refresh_token(saved: &str, config: &SupabaseConfig) -> Option<String> {
+    let value: Value = serde_json::from_str(saved).ok()?;
+    if value.get("url")?.as_str()? != config.url {
+        return None;
+    }
+    let token = value.get("refresh_token")?.as_str()?;
+    (!token.is_empty() && token.chars().count() <= oeconomicae_storage::MAX_REFRESH_TOKEN_CHARS)
+        .then(|| token.to_string())
 }
 
 #[cfg(test)]
@@ -354,13 +560,16 @@ mod tests {
         let client = SupabaseClient::new(cfg, oeconomicae_storage::platform_transport());
         let mut session = Session::new(clock(2026, 12, 2), Some(client));
         assert!(session.overview().supabase_configured);
-        session.set_supabase_session(SupabaseSession {
-            access_token: "tok".to_string(),
-            refresh_token: "ref".to_string(),
-            user_id: "uid".to_string(),
-            email: "user@example.com".to_string(),
-            display_name: Some("Maria".to_string()),
-        });
+        session
+            .set_supabase_session(SupabaseSession {
+                access_token: "tok".to_string(),
+                refresh_token: "ref".to_string(),
+                user_id: "uid".to_string(),
+                email: "user@example.com".to_string(),
+                display_name: Some("Maria".to_string()),
+                expires_in: 3600,
+            })
+            .unwrap();
         assert!(session.overview().supabase_connected);
         assert_eq!(
             session.overview().user_email.as_deref(),

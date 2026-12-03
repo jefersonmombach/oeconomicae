@@ -72,10 +72,15 @@ household, frozen configuration, closed-cycle locks, audit log, `create_househol
 later: installment plans with their parcels in one call (G11), closing a fiscal year, card items
 that cross the year boundary (G21).
 
-### G8. Session handling
-The session lives only in memory: no token refresh, no persistence, no password reset. (The
-password is cleared from `UiState` as each attempt starts, since G9.) Done: refresh before
-expiry, session kept in browser or platform storage.
+### G8. Session handling — done 2026-12-03
+`Session` refreshes the access token a minute before it expires (or halfway through a shorter
+lifetime) and saves the project URL with the rotated refresh token in a `TokenStore`
+(`FileTokenStore`, mode 0600, natively; `BrowserTokenStore`, `localStorage`, on the web). At
+startup it resumes a token saved for the same project URL. A refused refresh signs out and
+forgets the token; a network or server failure keeps the session and retries in 30 s. Sign-out
+revokes the token on the server (`/auth/v1/logout`) and clears the store. Password reset is not
+done; it is not in this gap's scope. The Android app (G14) must pass a store in its internal
+storage.
 
 ### G9. Async transport — done 2026-12-02
 `oeconomicae-storage` has a non-blocking `HttpTransport` (callback-based, no async runtime):
@@ -137,6 +142,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G8 done.
 - 2026-12-02: G9 done; G8 no longer needs to clear the password.
 - 2026-12-02: G7 done; G21 (card items across the year boundary) added.
 - 2026-12-02: G4 done; M1 complete.

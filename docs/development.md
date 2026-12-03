@@ -36,6 +36,11 @@ The app looks for its Supabase configuration in this order:
 Without one, the login screen shows a hint to pass `--config` and sign-in does nothing. The app is
 online only: there is no mode without Supabase.
 
+After a sign-in the desktop build remembers it in `$XDG_STATE_HOME/oeconomicae/session.json`
+(else `~/.local/state/oeconomicae/session.json`, or `%LOCALAPPDATA%\oeconomicae\session.json`
+on Windows): the project URL and a refresh token, readable only by you. "Sair" deletes it and
+revokes the token; deleting the file also forgets the sign-in.
+
 ### Supabase configuration
 
 ```sh
@@ -86,7 +91,8 @@ supabase stop
 ```
 
 `-x` skips the services the app does not use. To check the app's HTTP client against it (sign-up
-of a synthetic user, sign-in, RPC, PostgREST and a database error; it refuses non-local URLs):
+of a synthetic user, sign-in, RPC, PostgREST, a database error, token refresh and sign-out; it
+refuses non-local URLs):
 
 ```sh
 eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"

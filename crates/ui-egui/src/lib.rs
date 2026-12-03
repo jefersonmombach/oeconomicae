@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use oeconomicae_engine::{
-    Clock, HttpTransport, Session, SessionEvent, SupabaseClient, SupabaseConfig, Value, json,
+    Clock, HttpTransport, Session, SessionEvent, SupabaseClient, SupabaseConfig, TokenStore, Value,
+    json,
 };
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
@@ -28,6 +29,8 @@ pub struct AppLaunchConfig {
     pub clock: Arc<dyn Clock>,
     /// How the app reaches Supabase on this platform.
     pub transport: Arc<dyn HttpTransport>,
+    /// Where the sign-in is remembered between runs; `None` keeps it only in memory.
+    pub token_store: Option<Arc<dyn TokenStore>>,
     /// Load the synthetic demo household and skip sign-in (development only).
     pub demo: bool,
 }
@@ -39,6 +42,7 @@ impl AppLaunchConfig {
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             clock,
             transport,
+            token_store: None,
             demo: false,
         }
     }
@@ -79,6 +83,8 @@ impl OeconomicaeApp {
                 Ok(()) => ui_state.auth_state = AuthScreenState::LocalMode,
                 Err(err) => ui_state.last_error = Some(err.to_string()),
             }
+        } else if let Some(store) = launch.token_store {
+            session.set_token_store(store);
         }
 
         Self { session, ui_state }
@@ -105,7 +111,8 @@ impl OeconomicaeApp {
         }
     }
 
-    /// Applies finished requests; keeps repainting while one is on its way.
+    /// Applies finished requests; keeps repainting while one is on its way, and wakes up when
+    /// the session has work due (a token refresh).
     fn poll_session(&mut self, ctx: &egui::Context) {
         for event in self.session.poll() {
             match event {
@@ -114,10 +121,20 @@ impl OeconomicaeApp {
                     self.ui_state.auth_state = AuthScreenState::Authenticated;
                 }
                 SessionEvent::SignInFailed(err) => self.ui_state.login_error = Some(err),
+                SessionEvent::SignedOut(reason) => {
+                    self.ui_state.login_error = Some(reason);
+                    self.ui_state.auth_state = AuthScreenState::Login;
+                }
+                SessionEvent::NotRemembered(err) => {
+                    self.ui_state.last_error =
+                        Some(format!("O login não ficará salvo neste aparelho: {err}"));
+                }
             }
         }
         if self.session.is_busy() {
             ctx.request_repaint_after(Duration::from_millis(100));
+        } else if let Some(seconds) = self.session.seconds_until_due() {
+            ctx.request_repaint_after(Duration::from_secs(seconds.max(1)));
         }
     }
 

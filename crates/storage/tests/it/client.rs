@@ -87,6 +87,63 @@ fn sign_in_posts_the_password_grant_and_reads_the_session() {
 }
 
 #[test]
+fn refresh_posts_the_refresh_grant_and_reads_the_new_session() {
+    let transport = fake(
+        200,
+        r#"{"access_token":"tok-2","refresh_token":"ref-2","expires_in":3600,"user":{"id":"u-1","email":"ana@example.test"}}"#,
+    );
+    let session = outcome(|done| client(&transport).refresh_session("ref-1", done)).unwrap();
+    assert_eq!(session.access_token, "tok-2");
+    assert_eq!(session.refresh_token, "ref-2");
+    assert_eq!(session.expires_in, 3600);
+
+    let sent = transport.sent.lock().unwrap();
+    let request = &sent[0];
+    assert_eq!(request.method, Method::Post);
+    assert_eq!(
+        request.url,
+        "https://demo.supabase.test/auth/v1/token?grant_type=refresh_token"
+    );
+    assert_eq!(header(request, "apikey"), Some("sb_publishable_test"));
+    let body: Value = serde_json::from_slice(request.body.as_deref().unwrap()).unwrap();
+    assert_eq!(body, json!({"refresh_token": "ref-1"}));
+}
+
+#[test]
+fn a_bad_refresh_token_never_reaches_the_network() {
+    let transport = fake(200, "{}");
+    for token in ["", &*"r".repeat(5000)] {
+        assert!(matches!(
+            outcome(|done| client(&transport).refresh_session(token, done)),
+            Err(StorageError::AuthFailed(_))
+        ));
+    }
+    assert!(transport.sent.lock().unwrap().is_empty());
+}
+
+#[test]
+fn sign_out_revokes_the_session_on_the_server() {
+    let transport = fake(204, "");
+    assert_eq!(
+        outcome(|done| client(&transport).sign_out("user-token", done)),
+        Ok(())
+    );
+    let sent = transport.sent.lock().unwrap();
+    assert_eq!(sent[0].method, Method::Post);
+    assert_eq!(
+        sent[0].url,
+        "https://demo.supabase.test/auth/v1/logout?scope=local"
+    );
+    assert_eq!(header(&sent[0], "Authorization"), Some("Bearer user-token"));
+
+    let expired = fake(401, r#"{"msg":"invalid JWT"}"#);
+    assert!(matches!(
+        outcome(|done| client(&expired).sign_out("old", done)),
+        Err(StorageError::AuthFailed(_))
+    ));
+}
+
+#[test]
 fn sign_in_reports_the_servers_message() {
     let transport = fake(
         400,

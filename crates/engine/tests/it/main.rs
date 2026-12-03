@@ -6,4 +6,6 @@ mod auth;
 #[cfg(test)]
 mod commands;
 #[cfg(test)]
+mod refresh;
+#[cfg(test)]
 mod support;

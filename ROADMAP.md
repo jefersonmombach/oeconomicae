@@ -1,6 +1,6 @@
 # Oeconomicae roadmap
 
-**Stage: M3, Configuration** · Last reviewed: 2026-12-03
+**Stage: M4, Cycle view** · Last reviewed: 2026-12-03
 
 Oeconomicae turns a family finance spreadsheet into an app that keeps its per-cycle view, built
 from sections the family configures per fiscal year: Rust and `egui` in the browser and on
@@ -18,7 +18,7 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 | **M0** Skeleton | Workspace, lints, `xtask`, `money`, `time`, `model`, Supabase sign-in, `egui` shell | the app starts, signs in and checks pass | **done** |
 | **M1** Domain model | Command registry; cycles and fiscal years on `chrono`; household; configuration (money accounts, sections with their attributes, recurring templates); entries, transfers, budgets, installments, statements, adjustments; balance rules | a synthetic household configured like the spreadsheet produces, in tests, the spreadsheet's cycle totals | **done** |
 | **M2** Supabase | Schema, household RLS, constraints, audit log, functions, migrations; session refresh; async transport | the domain model reads and writes a local Supabase with RLS and constraints tested | **done** |
-| **M3** Configuration | Fiscal-year setup screens: money accounts, sections, cycles, templates; start the year; copy to the next year | a fiscal year is configured and started in the app | planned |
+| **M3** Configuration | Fiscal-year setup screens: money accounts, sections, cycles, templates; start the year; copy to the next year | a fiscal year is configured and started in the app | **done** |
 | **M4** Cycle view | The spreadsheet screen: Principal with "Executado", budgets, subsheet totals, transfers, carried balance, cycle closing against the bank balance | a cycle is planned, executed and closed in the app | planned |
 | **M5** Cards | Statements, move item to next statement, manual checking, automatic installments, statement payment | a card statement is checked and paid in the app | planned |
 | **M6** Platforms | Web build, Android build, quick entry on the phone, household members, reports, CI | the app is used on the phone and in the browser | planned |
@@ -27,11 +27,11 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 
 ## Current focus
 
-M2 finished on 2026-12-03 (gaps G7, G8, G9, G22): migrations tested on the local stack, the
-non-blocking client, session refresh and the saved sign-in, and the domain model read and written
-through the client. The migrations are not applied to the live project yet. Next, for M3:
+M2 and M3 finished on 2026-12-03 (gaps G7, G8, G9, G22, G19): the database (local stack only;
+not applied to the live project yet), the client, and the Configurações screen where a fiscal
+year is configured, started and copied to the next. Next, for M4:
 
-1. Fiscal-year configuration screens (gaps G19).
+1. The cycle view (gaps G10).
 
 ## Later
 
@@ -41,6 +41,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-03: G19 done; M3 done; stage M4.
 - 2026-12-03: G22 done; M2 done; stage M3.
 - 2026-12-03: G8 done.
 - 2026-12-02: G9 done.

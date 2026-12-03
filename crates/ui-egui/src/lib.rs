@@ -7,6 +7,9 @@
     clippy::unreachable
 )]
 
+pub mod format;
+pub mod forms;
+pub mod settings;
 pub mod state;
 pub mod theme;
 
@@ -137,12 +140,19 @@ impl OeconomicaeApp {
                         Some(format!("O login não ficará salvo neste aparelho: {err}"));
                 }
                 // The top bar shows the loaded year, or that none is loaded.
-                SessionEvent::YearLoaded(_)
-                | SessionEvent::NoFiscalYear
-                | SessionEvent::NoHousehold => {}
-                SessionEvent::Saved => self.ui_state.last_error = None,
+                SessionEvent::YearLoaded(_) => {}
+                // Nothing to show yet: setting up comes first.
+                SessionEvent::NoFiscalYear | SessionEvent::NoHousehold => {
+                    self.ui_state.active_screen = Screen::Settings;
+                }
+                SessionEvent::Saved => {
+                    self.ui_state.last_error = None;
+                    self.ui_state.settings.on_saved();
+                }
                 SessionEvent::SaveFailed(err) => {
-                    self.ui_state.last_error = Some(format!("Não foi possível salvar: {err}"));
+                    let message = format!("Não foi possível salvar: {err}");
+                    self.ui_state.settings.on_failed(message.clone());
+                    self.ui_state.last_error = Some(message);
                 }
                 SessionEvent::YearLoadFailed(err) => {
                     self.ui_state.last_error =
@@ -312,8 +322,7 @@ impl eframe::App for OeconomicaeApp {
         });
 
         egui::Panel::left("nav_sidebar")
-            .default_size(tokens.sidebar_width)
-            .resizable(false)
+            .exact_size(tokens.sidebar_width)
             .show(ui, |ui| {
                 ui.add_space(6.0);
                 for &screen in Screen::ALL {
@@ -353,6 +362,9 @@ impl eframe::App for OeconomicaeApp {
                                 "Núcleo financeiro Rust + egui/wgpu pronto para integrar contas, lançamentos, relatórios e Supabase.",
                             );
                         });
+                }
+                Screen::Settings => {
+                    settings::show(ui, &mut self.session, &mut self.ui_state.settings, tokens);
                 }
                 Screen::Accounts => {
                     for account in self.session.accounts() {

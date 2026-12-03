@@ -393,3 +393,14 @@ fn signing_out_drops_a_write_still_on_its_way() {
     assert_eq!(session.poll(), vec![]);
     assert!(!session.is_busy());
 }
+
+#[test]
+fn errors_name_the_accounts_and_sections_they_are_about() {
+    let (mut session, _) = configuring_year(true);
+    let err = session
+        .dispatch("account.remove", &json!({"id": CHECKING}))
+        .unwrap_err();
+    let message = session.explain(&err);
+    assert!(message.contains("“Conta”"), "{message}");
+    assert!(!message.contains(CHECKING), "{message}");
+}

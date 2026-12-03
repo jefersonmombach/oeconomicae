@@ -27,13 +27,15 @@ pub enum MoneyError {
 impl fmt::Display for MoneyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidCurrencyCode => write!(f, "invalid ISO-4217 currency code"),
+            Self::InvalidCurrencyCode => write!(f, "código de moeda ISO-4217 inválido"),
             Self::CurrencyMismatch { expected, actual } => {
-                write!(f, "currency mismatch: expected {expected}, got {actual}")
+                write!(f, "moeda diferente: esperado {expected}, veio {actual}")
             }
-            Self::Overflow => write!(f, "monetary arithmetic overflow"),
-            Self::InvalidSplit(parts) => write!(f, "cannot split an amount into {parts} parts"),
-            Self::InvalidDecimal => write!(f, "invalid decimal amount"),
+            Self::Overflow => write!(f, "valor grande demais"),
+            Self::InvalidSplit(parts) => {
+                write!(f, "não é possível dividir um valor em {parts} partes")
+            }
+            Self::InvalidDecimal => write!(f, "valor inválido"),
         }
     }
 }

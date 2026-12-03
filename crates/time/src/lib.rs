@@ -47,27 +47,36 @@ pub enum TimeError {
 impl fmt::Display for TimeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::InvalidMonth(m) => write!(f, "invalid month: {m}"),
+            Self::InvalidMonth(m) => write!(f, "mês inválido: {m}"),
             Self::InvalidDay { year, month, day } => {
-                write!(f, "invalid civil date: {year:04}-{month:02}-{day:02}")
+                write!(f, "data inexistente: {day:02}/{month:02}/{year:04}")
             }
-            Self::OutOfRange => write!(f, "date out of range"),
+            Self::OutOfRange => write!(f, "data fora do intervalo aceito"),
             Self::InvalidCycle { start, end } => {
-                write!(f, "cycle ends ({end}) before it starts ({start})")
+                write!(
+                    f,
+                    "o ciclo termina ({}) antes de começar ({})",
+                    end.to_br_string(),
+                    start.to_br_string()
+                )
             }
-            Self::EmptyFiscalYear => write!(f, "a fiscal year needs at least one cycle"),
+            Self::EmptyFiscalYear => write!(f, "o exercício precisa de ao menos um ciclo"),
             Self::CycleGap { after, next_start } => write!(
                 f,
-                "days between {after} and {next_start} belong to no cycle"
+                "os dias entre {} e {} ficam fora de qualquer ciclo",
+                after.to_br_string(),
+                next_start.to_br_string()
             ),
             Self::CyclesOverlap {
                 previous_end,
                 next_start,
             } => write!(
                 f,
-                "cycles overlap: one ends {previous_end}, the next starts {next_start}"
+                "os ciclos se sobrepõem: um termina em {} e o seguinte começa em {}",
+                previous_end.to_br_string(),
+                next_start.to_br_string()
             ),
-            Self::InvalidDateText => write!(f, "not a YYYY-MM-DD date"),
+            Self::InvalidDateText => write!(f, "data inválida (use AAAA-MM-DD)"),
         }
     }
 }
@@ -163,6 +172,12 @@ impl CivilDate {
     /// The previous day.
     pub fn pred(self) -> Result<Self, TimeError> {
         self.0.pred_opt().map(Self).ok_or(TimeError::OutOfRange)
+    }
+
+    /// The date as Brazilians write it, `dd/mm/aaaa`. (`Display` gives `YYYY-MM-DD`, the form
+    /// the database reads.)
+    pub fn to_br_string(self) -> String {
+        self.0.format("%d/%m/%Y").to_string()
     }
 
     /// Parses a `YYYY-MM-DD` date, the form PostgreSQL writes `date` in.

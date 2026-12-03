@@ -852,6 +852,24 @@ impl Session {
         }
     }
 
+    /// `err` as the user should read it: the ids of the loaded year's accounts and sections
+    /// replaced by their names.
+    pub fn explain(&self, err: &EngineError) -> String {
+        let mut text = err.to_string();
+        if let Some(year) = self.fiscal_year() {
+            let config = year.config();
+            let names = config
+                .accounts
+                .iter()
+                .map(|a| (a.id.to_string(), &a.name))
+                .chain(config.sections.iter().map(|s| (s.id.to_string(), &s.name)));
+            for (id, name) in names {
+                text = text.replace(&id, &format!("“{name}”"));
+            }
+        }
+        text
+    }
+
     /// All registered commands.
     pub fn commands(&self) -> &'static [CommandSpec] {
         commands::registry()

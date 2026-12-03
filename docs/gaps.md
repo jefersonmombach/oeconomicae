@@ -105,22 +105,21 @@ balance) is not read yet; the model has no place for it until G10.
 
 ## P2: features
 
-### G19. Fiscal-year configuration
-Done: screens to configure a fiscal year before it starts (money accounts with opening balances,
-sections with their attributes, cycles, recurring templates), a check that the configuration is
-complete, starting the year, and copying it to the next year for adjustment.
-
-Engine side done 2026-12-03: commands `household.create`, `year.create`, `year.open`,
-`year.setCycles`, `year.start`, `year.copyToNext`, `account.save/remove`, `section.save/remove`,
-`template.save/remove`. Each change is applied to a copy of the configuration and checked by
-the model (`Configuration::check_consistent` while configuring, `validate` to start) before one
-request writes it; the year list and the year are then reloaded. New row ids come from an
-injected `IdSource` (random UUIDs from the operating system in the app). A year is created,
-re-cycled and copied with its cycles in one transaction (`create_fiscal_year`,
-`set_fiscal_year_cycles`, `copy_fiscal_year` with cycles). Remaining: the screens.
+### G19. Fiscal-year configuration — done 2026-12-03
+The Configurações screen (`crates/ui-egui/src/settings.rs`) creates the household, lists the
+fiscal years and opens one, creates a year with its cycles, and, while the year is configuring,
+edits its cycles, money accounts (opening balance; a card's closing and due days and paying
+account), sections (every attribute of `gemini.md` §2.2) and recurring templates. It shows what
+is missing before the year can start (the model's `validate`), starts it, then shows the frozen
+configuration read-only and copies it to the next year (first cycle the day after). Forms are
+typed in the Brazilian notation (`1.234,56`, `24/12/2026`) and become command params in pure,
+tested functions (`forms.rs`, `format.rs`). The engine commands check each change with the model
+before one request writes it, and errors name the accounts and sections. Model, time and money
+error messages are in Portuguese. Checked in the app against the local stack (resumed sign-in,
+remove refused and allowed, start, copy form); typing into fields could not be automated there.
 
 ### G10. Cycle view
-Only login, overview text and an account list render. Done: the spreadsheet screen in
+Login, the overview text, the account list and Configurações render. Done: the spreadsheet screen in
 `docs/architecture.md` › Cycle view, built from the configured sections, with "Executado"
 settling through the engine, transfers, the open statement's Crédito budget shown while spending,
 and cycle closing against the bank balance.
@@ -164,6 +163,7 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-03: G19 done; M3 complete.
 - 2026-12-03: G19 engine side done; the screens remain.
 - 2026-12-03: G22 done; M2 complete.
 - 2026-12-03: G8 done; G22 (domain model over Supabase) added.

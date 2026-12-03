@@ -40,6 +40,8 @@ pub enum AuthScreenState {
     Authenticated,
 }
 
+use crate::settings::SettingsState;
+
 /// Pure UI state owned by the `egui` shell (`docs/architecture.md`).
 #[derive(Debug, Clone)]
 pub struct UiState {
@@ -53,6 +55,8 @@ pub struct UiState {
     pub config_source_label: String,
     /// Last command error, shown in the status bar until the next success.
     pub last_error: Option<String>,
+    /// The Configurações screen's forms.
+    pub settings: SettingsState,
 }
 
 impl Default for UiState {
@@ -66,6 +70,7 @@ impl Default for UiState {
             login_error: None,
             config_error: None,
             last_error: None,
+            settings: SettingsState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
         }
     }

@@ -1970,6 +1970,9 @@ dependencies = [
  "eframe",
  "egui",
  "oeconomicae-engine",
+ "oeconomicae-model",
+ "oeconomicae-money",
+ "oeconomicae-time",
 ]
 
 [[package]]

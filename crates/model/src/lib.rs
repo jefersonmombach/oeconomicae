@@ -84,91 +84,127 @@ pub enum ModelError {
     StatementAlreadyPaid(StatementId),
 }
 
+/// The Portuguese for a term the model names in an error (`"section name"`, `"start the
+/// year"`); the term itself if it has none.
+fn pt(term: &str) -> &str {
+    match term {
+        "account name" => "o nome da conta",
+        "adjustment reason" => "o motivo do ajuste",
+        "budget" => "o orçamento",
+        "entry description" => "a descrição do lançamento",
+        "estimated amount" => "o valor estimado",
+        "installment description" => "a descrição do parcelamento",
+        "installment total" => "o total do parcelamento",
+        "paid amount" => "o valor pago",
+        "planned amount" => "o valor previsto",
+        "section name" => "o nome da seção",
+        "settled amount" => "o valor realizado",
+        "template description" => "a descrição do modelo",
+        "transfer amount" => "o valor da transferência",
+        "change the configuration" => "alterar a configuração",
+        "change the cycles" => "alterar os ciclos",
+        "close the year" => "encerrar o exercício",
+        "record entries" => "lançar",
+        "record transfers" => "transferir",
+        "start the year" => "iniciar o exercício",
+        other => other,
+    }
+}
+
+fn state_pt(state: YearState) -> &'static str {
+    match state {
+        YearState::Configuring => "em configuração",
+        YearState::Operating => "em operação",
+        YearState::Closed => "encerrado",
+    }
+}
+
+/// Messages in Portuguese, the app's language; ids are shown as they are (the engine replaces
+/// them with names where it can).
 impl fmt::Display for ModelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Money(err) => write!(f, "{err}"),
             Self::Time(err) => write!(f, "{err}"),
-            Self::Empty(what) => write!(f, "{what} is empty"),
-            Self::Negative(what) => write!(f, "{what} cannot be negative"),
-            Self::NotPositive(what) => write!(f, "{what} must be greater than zero"),
-            Self::DuplicateId(id) => write!(f, "duplicate id {id}"),
-            Self::UnknownAccount(id) => write!(f, "unknown account {id}"),
-            Self::UnknownSection(id) => write!(f, "unknown section {id}"),
-            Self::NoCheckingAccount => write!(f, "the configuration needs a checking account"),
-            Self::NoSections => write!(f, "the configuration needs at least one section"),
+            Self::Empty(what) => write!(f, "{} não pode ficar em branco", pt(what)),
+            Self::Negative(what) => write!(f, "{} não pode ser negativo", pt(what)),
+            Self::NotPositive(what) => write!(f, "{} precisa ser maior que zero", pt(what)),
+            Self::DuplicateId(id) => write!(f, "identificador repetido: {id}"),
+            Self::UnknownAccount(id) => write!(f, "a conta {id} não existe"),
+            Self::UnknownSection(id) => write!(f, "a seção {id} não existe"),
+            Self::NoCheckingAccount => write!(f, "falta uma conta corrente"),
+            Self::NoSections => write!(f, "falta ao menos uma seção"),
             Self::InvalidCardDays {
                 closing_day,
                 due_day,
             } => write!(
                 f,
-                "card closing day {closing_day} and due day {due_day} must be 1 to 31"
+                "os dias de fechamento ({closing_day}) e vencimento ({due_day}) do cartão vão de 1 a 31"
             ),
-            Self::SettlementNeedsCard(id) => {
-                write!(
-                    f,
-                    "section {id} settles on statement payment but does not use a card"
-                )
-            }
-            Self::SettlementNeedsChecking(id) => {
-                write!(
-                    f,
-                    "section {id} uses a card but does not settle on statement payment"
-                )
-            }
+            Self::SettlementNeedsCard(id) => write!(
+                f,
+                "a seção {id} é efetivada no pagamento da fatura, então o meio precisa ser um cartão"
+            ),
+            Self::SettlementNeedsChecking(id) => write!(
+                f,
+                "a seção {id} usa um cartão, então é efetivada no pagamento da fatura"
+            ),
             Self::InstallmentsNeedCard(id) => {
                 write!(
                     f,
-                    "section {id} allows installments but does not use a card"
+                    "a seção {id} só pode ter parcelamento se o meio for um cartão"
                 )
             }
             Self::CardPaidFromNonChecking(id) => {
-                write!(
-                    f,
-                    "card {id} must be paid from one of the checking accounts"
-                )
+                write!(f, "o cartão {id} precisa ser pago por uma conta corrente")
             }
             Self::InstallmentsNotAllowed(id) => {
-                write!(f, "section {id} does not allow installments")
+                write!(f, "a seção {id} não aceita compras parceladas")
             }
-            Self::FlowNotAllowed(id) => write!(f, "section {id} does not accept this flow"),
+            Self::FlowNotAllowed(id) => {
+                write!(f, "a seção {id} não aceita este tipo de movimento")
+            }
             Self::StatementOnNonCardSection(id) => {
-                write!(
-                    f,
-                    "section {id} is not a card section and has no statements"
-                )
+                write!(f, "a seção {id} não é de cartão e não tem faturas")
             }
-            Self::WrongYearState { state, action } => {
-                write!(f, "cannot {action} while the fiscal year is {state:?}")
-            }
+            Self::WrongYearState { state, action } => write!(
+                f,
+                "não é possível {} com o exercício {}",
+                pt(action),
+                state_pt(*state)
+            ),
             Self::YearsNotContiguous => write!(
                 f,
-                "the next fiscal year must start the day after this one ends"
+                "o próximo exercício precisa começar no dia seguinte ao fim deste e ter um rótulo maior"
             ),
-            Self::DateOutsideYear(date) => write!(f, "{date} is outside the fiscal year"),
+            Self::DateOutsideYear(date) => {
+                write!(f, "{} está fora do exercício", date.to_br_string())
+            }
             Self::SameAccountTransfer(id) => {
                 write!(
                     f,
-                    "a transfer needs two different accounts ({id} on both sides)"
+                    "a transferência precisa de duas contas diferentes ({id})"
                 )
             }
-            Self::ZeroAdjustment => write!(f, "an adjustment cannot be zero"),
+            Self::ZeroAdjustment => write!(f, "um ajuste não pode ser zero"),
             Self::InvalidInstallment { number, count } => {
-                write!(f, "invalid installment {number}/{count}")
+                write!(f, "parcela inválida: {number}/{count}")
             }
             Self::InstallmentCount(count) => write!(
                 f,
-                "installment count {count} must be 2 to {}",
+                "o número de parcelas ({count}) vai de 2 a {}",
                 InstallmentPlan::MAX_COUNT
             ),
             Self::DueBeforeClosing { closing, due } => {
                 write!(
                     f,
-                    "statement due date {due} is before its closing {closing}"
+                    "o vencimento da fatura ({}) é antes do fechamento ({})",
+                    due.to_br_string(),
+                    closing.to_br_string()
                 )
             }
-            Self::AlreadySettled(id) => write!(f, "entry {id} is already settled"),
-            Self::StatementAlreadyPaid(id) => write!(f, "statement {id} is already paid"),
+            Self::AlreadySettled(id) => write!(f, "o lançamento {id} já foi efetivado"),
+            Self::StatementAlreadyPaid(id) => write!(f, "a fatura {id} já foi paga"),
         }
     }
 }

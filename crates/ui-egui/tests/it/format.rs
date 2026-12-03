@@ -1,0 +1,90 @@
+use oeconomicae_money::{CurrencyCode, Money};
+use oeconomicae_time::CivilDate;
+use oeconomicae_ui_egui::format::*;
+
+fn brl(minor: i128) -> Money {
+    Money::new(minor, CurrencyCode::BRL)
+}
+
+#[test]
+fn amounts_are_shown_with_thousand_dots_and_a_decimal_comma() {
+    for (minor, shown) in [
+        (0, "0,00"),
+        (5, "0,05"),
+        (123_456, "1.234,56"),
+        (-1_250, "-12,50"),
+        (100_000_000, "1.000.000,00"),
+        (99_999, "999,99"),
+    ] {
+        assert_eq!(amount(brl(minor)), shown);
+    }
+}
+
+#[test]
+fn typed_amounts_become_the_engines_decimal_form() {
+    for (typed, sent) in [
+        ("1.234,56", "1234.56"),
+        ("1234,56", "1234.56"),
+        ("1234,5", "1234.5"),
+        ("1234", "1234"),
+        ("R$ 1.234,56", "1234.56"),
+        ("-12,50", "-12.50"),
+        (" 0,99 ", "0.99"),
+        ("12.50", "12.50"),
+        ("1.234", "1234"),
+        ("1.234.567", "1234567"),
+    ] {
+        assert_eq!(parse_amount(typed).as_deref(), Ok(sent), "{typed}");
+    }
+    // What was shown can be typed back.
+    assert_eq!(
+        parse_amount(&amount(brl(-123_456))).as_deref(),
+        Ok("-1234.56")
+    );
+}
+
+#[test]
+fn text_that_is_not_an_amount_is_refused() {
+    for typed in [
+        "",
+        " ",
+        "abc",
+        "1,234,56",
+        "12,345",
+        "1.23.4",
+        "12,",
+        ",5",
+        "1e3",
+        "--1",
+        "1.2345,00",
+        "12.5.0",
+        &"9".repeat(40),
+    ] {
+        assert!(parse_amount(typed).is_err(), "{typed:?}");
+    }
+}
+
+#[test]
+fn dates_are_typed_as_brazilians_write_them() {
+    assert_eq!(date(CivilDate::new(2026, 12, 24).unwrap()), "24/12/2026");
+    for (typed, sent) in [
+        ("24/12/2026", "2026-12-24"),
+        ("4/1/2027", "2027-01-04"),
+        (" 29/02/2024 ", "2024-02-29"),
+        ("2026-12-24", "2026-12-24"),
+    ] {
+        assert_eq!(parse_date(typed).as_deref(), Ok(sent), "{typed}");
+    }
+    for typed in [
+        "",
+        "31/02/2027",
+        "24/12/26",
+        "24-12-2026",
+        "24/13/2026",
+        "1/1/20277",
+        "aa/bb/cccc",
+        "24/12/2026/1",
+    ] {
+        assert!(parse_date(typed).is_err(), "{typed:?}");
+    }
+}

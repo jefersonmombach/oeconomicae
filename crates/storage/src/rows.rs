@@ -5,6 +5,8 @@
 //! Rows read are checked by the model's own constructors, so a row the model would refuse is an
 //! error, not a value.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -25,11 +27,12 @@ pub(crate) const YEAR_LIST_SELECT: &str = "id,household_id,label,state,cycles(st
 
 /// One fiscal year with everything in it.
 pub(crate) const YEAR_SELECT: &str = concat!(
-    "id,household_id,label,state,",
+    "id,household_id,label,state,copied_from,",
     "cycles(id,start_date,end_date,closed_at),",
-    "money_accounts(id,name,kind,closing_day,due_day,paid_from_account_id,opening_balance::text),",
+    "money_accounts(id,name,kind,closing_day,due_day,paid_from_account_id,opening_balance::text,",
+    "copied_from),",
     "sections(id,name,position,display,direction,means_account_id,settlement,budget::text,",
-    "installments_allowed),",
+    "installments_allowed,copied_from),",
     "recurring_templates(id,section_id,description,flow,estimated::text),",
     "budgets(cycle_id,section_id,amount::text),",
     "statements(id,card_account_id,closing_date,due_date,paid_amount::text,paid_at),",
@@ -67,6 +70,12 @@ pub struct LoadedYear {
     pub budgets: Vec<Budget>,
     pub statements: Vec<Statement>,
     pub installment_plans: Vec<InstallmentPlan>,
+    /// The year this one was copied from, if any.
+    pub copied_from: Option<FiscalYearId>,
+    /// For each money account copied from the previous year, the account it was copied from.
+    pub account_origins: BTreeMap<AccountId, AccountId>,
+    /// For each section copied from the previous year, the section it was copied from.
+    pub section_origins: BTreeMap<SectionId, SectionId>,
 }
 
 // ---- reading ----------------------------------------------------------------------------------
@@ -86,6 +95,8 @@ struct YearRow {
     household_id: String,
     label: i32,
     state: String,
+    #[serde(default)]
+    copied_from: Option<String>,
     cycles: Vec<CycleRow>,
     money_accounts: Vec<AccountRow>,
     sections: Vec<SectionRow>,
@@ -117,6 +128,8 @@ struct AccountRow {
     due_day: Option<i16>,
     paid_from_account_id: Option<String>,
     opening_balance: String,
+    #[serde(default)]
+    copied_from: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -130,6 +143,8 @@ struct SectionRow {
     settlement: String,
     budget: Option<String>,
     installments_allowed: bool,
+    #[serde(default)]
+    copied_from: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -375,8 +390,24 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
             ))
         })
         .collect::<Result<_, _>>()?;
+    let account_origins = origins(&row.money_accounts, |a| (&a.id, &a.copied_from))?
+        .into_iter()
+        .map(|(id, from)| (AccountId::new(id), AccountId::new(from)))
+        .collect();
+    let section_origins = origins(&row.sections, |s| (&s.id, &s.copied_from))?
+        .into_iter()
+        .map(|(id, from)| (SectionId::new(id), SectionId::new(from)))
+        .collect();
     Ok(LoadedYear {
         id: FiscalYearId::new(uuid(&row.id)?),
+        copied_from: row
+            .copied_from
+            .as_deref()
+            .map(uuid)
+            .transpose()?
+            .map(FiscalYearId::new),
+        account_origins,
+        section_origins,
         book,
         cycle_ids,
         closed_cycles,
@@ -414,6 +445,19 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
             |p: &InstallmentPlan| (p.purchase_date(), p.id()),
         ),
     })
+}
+
+/// The `(id, copied_from)` pairs of the rows that were copied from the previous year.
+fn origins<R>(
+    rows: &[R],
+    pair: impl Fn(&R) -> (&String, &Option<String>),
+) -> Result<Vec<(Uuid, Uuid)>, StorageError> {
+    rows.iter()
+        .filter_map(|row| {
+            let (id, from) = pair(row);
+            from.as_deref().map(|from| Ok((uuid(id)?, uuid(from)?)))
+        })
+        .collect()
 }
 
 /// `items` in a stable order, so a year reads back the same however the server lists it.
@@ -723,6 +767,23 @@ impl RowWriter {
                 "installment_count": plan.count(),
             }),
         )
+    }
+
+    /// The rest of an installment purchase from the previous year, carried into this one: the
+    /// same purchase, continuing plan `continues`.
+    pub fn continued_installment_plan(
+        &self,
+        plan: &InstallmentPlan,
+        continues: InstallmentPlanId,
+    ) -> Value {
+        let mut row = self.installment_plan(plan);
+        if let Value::Object(fields) = &mut row {
+            fields.insert(
+                "continues".to_string(),
+                Value::String(continues.to_string()),
+            );
+        }
+        row
     }
 
     pub fn entry(&self, entry: &Entry) -> Value {

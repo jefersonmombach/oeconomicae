@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod auth;
 #[cfg(test)]
+mod boundary;
+#[cfg(test)]
 mod cards;
 #[cfg(test)]
 mod commands;

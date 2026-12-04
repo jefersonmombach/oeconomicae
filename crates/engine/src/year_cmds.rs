@@ -247,10 +247,19 @@ fn start_year(session: &mut Session, params: &Value) -> Result<Value, EngineErro
         .ok_or(EngineError::NoFiscalYear)?;
     // The same checks the database makes, so the user learns what is missing at once.
     book.start()?;
+    // What the year it was copied from hands over (its closing balances the database carries).
+    let carry = crate::carry::carry_into(session, &book)?;
+    let (rows, _) = session.row_writer()?;
+    let plans: Vec<Value> = carry
+        .plans
+        .iter()
+        .map(|(plan, continues)| rows.continued_installment_plan(plan, *continues))
+        .collect();
+    let parcels: Vec<Value> = carry.parcels.iter().map(|p| rows.entry(p)).collect();
     session.begin_write(
         Write::Rpc {
             function: "start_fiscal_year",
-            args: json!({"p_year": id.to_string()}),
+            args: json!({"p_year": id.to_string(), "p_plans": plans, "p_parcels": parcels}),
         },
         AfterWrite::Year(id),
     )?;

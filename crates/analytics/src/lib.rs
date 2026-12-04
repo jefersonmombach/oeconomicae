@@ -140,7 +140,9 @@ pub fn entry_cycle(
 }
 
 /// The cycle whose budget a new entry dated `date` in `section` counts against: the date's own
-/// cycle, or for a card section the next one (the open statement).
+/// cycle, or for a card section the next one (the open statement). A card purchase from the
+/// lead-in before the year counts in its first cycle; one from the last cycle, in the next
+/// year's first (`None` here).
 pub fn budget_cycle_for(
     year: &FiscalYearBook,
     section: SectionId,
@@ -150,10 +152,11 @@ pub fn budget_cycle_for(
         .config()
         .section(section)
         .ok_or(ModelError::UnknownSection(section))?;
+    let card = section.settlement == Settlement::OnStatementPayment;
     let Some(index) = year.calendar().cycle_index_of(date) else {
-        return Ok(None);
+        return Ok((card && year.calendar().in_lead_in(date)).then_some(0));
     };
-    if section.settlement != Settlement::OnStatementPayment {
+    if !card {
         return Ok(Some(index));
     }
     let next = index.saturating_add(1);

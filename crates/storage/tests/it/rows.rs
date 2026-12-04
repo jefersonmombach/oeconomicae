@@ -223,6 +223,9 @@ fn year() -> (LoadedYear, Value) {
         budgets: vec![budget],
         statements: vec![statement],
         installment_plans: vec![plan],
+        copied_from: None,
+        account_origins: Default::default(),
+        section_origins: Default::default(),
     };
     (expected, body)
 }
@@ -240,6 +243,62 @@ fn a_closed_cycle_reads_back_as_closed() {
     body[0]["cycles"][1]["closed_at"] = json!("2027-01-28T10:00:00+00:00");
     expected.closed_cycles = vec![true, false];
     assert_eq!(load(&body), Ok(expected));
+}
+
+#[test]
+fn a_copied_year_reads_back_where_it_and_its_accounts_and_sections_came_from() {
+    let (mut expected, mut body) = year();
+    let previous = FiscalYearId::from_u128(900);
+    let account = expected.book.config().accounts[0].id;
+    let section = expected.book.config().sections[0].id;
+    let account_before = uuid::Uuid::from_u128(901);
+    let section_before = uuid::Uuid::from_u128(902);
+    body[0]["copied_from"] = json!(previous.to_string());
+    for row in body[0]["money_accounts"].as_array_mut().unwrap() {
+        if row["id"] == account.to_string() {
+            row["copied_from"] = json!(account_before.to_string());
+        }
+    }
+    for row in body[0]["sections"].as_array_mut().unwrap() {
+        if row["id"] == section.to_string() {
+            row["copied_from"] = json!(section_before.to_string());
+        }
+    }
+    expected.copied_from = Some(previous);
+    expected
+        .account_origins
+        .insert(account, AccountId::new(account_before));
+    expected
+        .section_origins
+        .insert(section, SectionId::new(section_before));
+    assert_eq!(load(&body), Ok(expected));
+
+    body[0]["money_accounts"][0]["copied_from"] = json!("não é um uuid");
+    assert!(matches!(load(&body), Err(StorageError::InvalidResponse(_))));
+}
+
+#[test]
+fn a_continued_installment_plan_names_the_plan_it_continues() {
+    let rows = RowWriter {
+        year: FiscalYearId::from_u128(1),
+        household: HouseholdId::from_u128(2),
+    };
+    let plan = InstallmentPlan::new(
+        InstallmentPlanId::from_u128(3),
+        SectionId::from_u128(4),
+        CivilDate::new(2027, 9, 10).unwrap(),
+        "Geladeira",
+        Money::from_decimal_str("1000.00", CurrencyCode::BRL).unwrap(),
+        10,
+    )
+    .unwrap();
+    let row = rows.continued_installment_plan(&plan, InstallmentPlanId::from_u128(5));
+    assert_eq!(
+        row["continues"],
+        InstallmentPlanId::from_u128(5).to_string()
+    );
+    assert_eq!(row["purchase_date"], "2027-09-10");
+    assert_eq!(row["installment_count"], 10);
 }
 
 #[test]

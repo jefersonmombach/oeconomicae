@@ -342,6 +342,9 @@ fn main() -> Res<()> {
         budgets: vec![budget],
         statements: vec![statement],
         installment_plans: vec![plan],
+        copied_from: None,
+        account_origins: Default::default(),
+        section_origins: Default::default(),
     };
     expected.entries.sort_by_key(|e| (e.date, e.id));
     if loaded != expected {

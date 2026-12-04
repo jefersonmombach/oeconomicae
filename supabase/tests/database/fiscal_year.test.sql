@@ -2,7 +2,7 @@
 -- member. Synthetic data only.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(45);
+select plan(50);
 
 insert into auth.users (id, email, aud, role)
 values ('aaaaaaaa-0000-4000-8000-000000000001', 'alice@example.test', 'authenticated', 'authenticated');
@@ -169,8 +169,22 @@ select throws_like($$ select public.start_fiscal_year('10000000-0000-4000-8000-0
 select lives_ok($$ select public.set_fiscal_year_cycles('10000000-0000-4000-8000-000000002028',
   '[{"id": "20000000-0000-4000-8000-000000000102", "start_date": "2027-03-24", "end_date": "2027-04-23"}]') $$,
   'its cycles are replaced while it is configuring');
+select throws_like($$ select public.start_fiscal_year('10000000-0000-4000-8000-000000002028') $$,
+  '%every cycle of fiscal year 2027 must be closed first%',
+  'it starts only once the previous year is closed, since its opening balances come from there');
+-- Nothing settles after 28-Jan, so the checking account stays at 7.003,00.
+select is(public.close_cycle('20000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001', 7003.00),
+  0.00, 'the second cycle of 2027 closes');
+select is(public.close_cycle('20000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000001', 7003.00),
+  0.00, 'and the last');
 select lives_ok($$ select public.start_fiscal_year('10000000-0000-4000-8000-000000002028') $$,
   'and then it starts');
+select is((select opening_balance from public.money_accounts
+  where fiscal_year_id = '10000000-0000-4000-8000-000000002028' and name = 'Conta Corrente'), 7003.00,
+  'each copied account opens with the balance its origin closed with');
+select is((select opening_balance from public.money_accounts
+  where fiscal_year_id = '10000000-0000-4000-8000-000000002028' and name = 'Fundo de Reserva'), 9000.00,
+  'the reserve too, after the transfer out of it');
 select throws_like($$ select public.set_fiscal_year_cycles('10000000-0000-4000-8000-000000002028',
   '[{"id": "20000000-0000-4000-8000-000000000103", "start_date": "2027-03-24", "end_date": "2027-04-30"}]') $$,
   '%is frozen%', 'but not once it operates');

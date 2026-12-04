@@ -136,7 +136,10 @@ household and fiscal year 2027, adds accounts, sections and a template, changes 
 starts the year, records the first cycle (recurring items, Executado, a spending, a transfer, a
 budget, a card purchase and an installment purchase, the statement that collects them, checked
 and corrected), closes it against a bank balance 12,50 below the computed one (one adjustment),
-moves a purchase to the next statement, pays the first statement, and copies the year to 2028:
+moves a purchase to the next statement, pays the first statement, and copies the year to 2028;
+then it pays the second statement, closes 2027's last cycles, and starts 2028, checking it opens
+at 2027's closing balances with the parcel still to pay, and takes a purchase from 2027's last
+cycle:
 
 ```sh
 API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-engine --example configure_year
@@ -158,6 +161,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-04: `configure_year` starts 2028 from 2027 (gaps G21).
 - 2026-12-04: `trunk serve` on port 8765; `OECONOMICAE_CONFIG` for the web build.
 - 2026-12-04: the web app (Trunk); `cargo xtask wasm` passes.
 - 2026-12-03: `configure_year` example.

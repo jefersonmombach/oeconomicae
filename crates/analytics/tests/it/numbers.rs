@@ -120,6 +120,17 @@ fn card_purchases_count_against_the_open_statement_budget() {
     assert_eq!(budget_cycle_for(&year, DEBIT, d(2027, 1, 20)), Ok(Some(0)));
     // A purchase in the last cycle belongs to next year's first statement.
     assert_eq!(budget_cycle_for(&year, CREDIT, d(2027, 3, 1)), Ok(None));
+    // A purchase from the lead-in before the year belongs to its first statement.
+    assert_eq!(
+        budget_cycle_for(&year, CREDIT, d(2026, 12, 20)),
+        Ok(Some(0))
+    );
+    assert_eq!(
+        budget_cycle_for(&year, CREDIT, d(2026, 10, 24)),
+        Ok(Some(0))
+    );
+    assert_eq!(budget_cycle_for(&year, CREDIT, d(2026, 10, 23)), Ok(None));
+    assert_eq!(budget_cycle_for(&year, DEBIT, d(2026, 12, 20)), Ok(None));
 
     let status = budget_status(&year, &records, CREDIT, 1).unwrap().unwrap();
     assert_eq!(status.spent, reais(25_000));

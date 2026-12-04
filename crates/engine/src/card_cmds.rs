@@ -18,7 +18,8 @@ use serde_json::{Map, Value, json};
 use crate::commands::CommandSpec;
 use crate::params;
 use crate::record_cmds::{
-    cycle_of, date, entry_open, find_entry, invalid, open_on, operating, write_entry,
+    cycle_of, date, entry_open, find_entry, invalid, open_on, operating, paid_next_year,
+    write_entry,
 };
 use crate::{AfterWrite, EngineError, Session, Write};
 
@@ -329,34 +330,43 @@ fn add_installments(session: &mut Session, params: &Value) -> Result<Value, Engi
         params::money(map, "total")?,
         params::integer(map, "count")?,
     )?;
-    open_on(session, purchase)?;
     let year = session
         .fiscal_year()
         .ok_or(EngineError::NoFiscalYear)?
         .clone();
     let cycles = year.calendar().cycles();
-    let first = cycle_of(session, purchase)?;
+    // The cycle the first parcel is paid in: the one after the purchase, or the first for a
+    // purchase from the lead-in before the year.
+    let first_paid = if year.calendar().in_lead_in(purchase) {
+        if session.is_cycle_closed(0) {
+            return Err(invalid(
+                "o ciclo 1 está fechado; seus lançamentos não mudam",
+            ));
+        }
+        0
+    } else {
+        open_on(session, purchase)?;
+        cycle_of(session, purchase)?.saturating_add(1)
+    };
+    if first_paid >= cycles.len() {
+        return Err(invalid(paid_next_year(purchase)));
+    }
     let mut parcels = Vec::new();
     for (index, (installment, amount)) in plan.parcels()?.into_iter().enumerate() {
-        // Parcel k is paid in the statement of cycle `first + k`, which must be in the year.
-        let placed = first.checked_add(index);
-        let paid_in = placed.and_then(|c| c.checked_add(1));
-        let (Some(placed), Some(paid_in)) = (placed, paid_in) else {
+        // Parcel k is paid in cycle `first_paid + k - 1`, so it is dated at the start of the
+        // cycle before. The parcels paid after this year are carried into the next one when it
+        // starts.
+        let Some(paid_in) = first_paid.checked_add(index) else {
             return Err(invalid("parcelas demais"));
         };
         if paid_in >= cycles.len() {
-            return Err(invalid(format!(
-                "a parcela {}/{} seria paga depois do fim do exercício; parcelas além do \
-                 exercício ainda não são suportadas",
-                installment.number(),
-                installment.count()
-            )));
+            break;
         }
         let on = if index == 0 {
             purchase
         } else {
             cycles
-                .get(placed)
+                .get(paid_in.saturating_sub(1))
                 .map(|cycle| cycle.start())
                 .ok_or_else(|| invalid("parcelas demais"))?
         };
@@ -385,5 +395,10 @@ fn add_installments(session: &mut Session, params: &Value) -> Result<Value, Engi
         },
         AfterWrite::Year(year_id),
     )?;
-    Ok(json!({"id": plan.id().to_string(), "parcels": parcels.len()}))
+    let carried = usize::from(plan.count()).saturating_sub(parcels.len());
+    Ok(json!({
+        "id": plan.id().to_string(),
+        "parcels": parcels.len(),
+        "carried": carried,
+    }))
 }

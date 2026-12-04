@@ -308,8 +308,8 @@ fn update_entry(session: &mut Session, params: &Value) -> Result<Value, EngineEr
     write_entry(session, &entry, false)
 }
 
-/// Refuses a card purchase that would be paid after the year ends (in its last cycle): the next
-/// year's statements are gaps G21.
+/// Refuses a card purchase that would be paid after the year ends (made in its last cycle): it
+/// belongs to the next year, which takes it with its purchase date (in its lead-in).
 pub(crate) fn paid_within_year(session: &Session, entry: &Entry) -> Result<(), EngineError> {
     if settlement_of(session, entry.section)? != Settlement::OnStatementPayment
         || entry.statement.is_some()
@@ -319,11 +319,16 @@ pub(crate) fn paid_within_year(session: &Session, entry: &Entry) -> Result<(), E
     let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     match oeconomicae_analytics::budget_cycle_for(year, entry.section, entry.date)? {
         Some(_) => Ok(()),
-        None => Err(invalid(
-            "uma compra no cartão no último ciclo é paga no exercício seguinte; isso ainda não \
-             é suportado",
-        )),
+        None => Err(invalid(paid_next_year(entry.date))),
     }
+}
+
+/// Why a card purchase made on `date` is not recorded in the loaded year.
+pub(crate) fn paid_next_year(date: CivilDate) -> String {
+    format!(
+        "uma compra no cartão em {} é paga no exercício seguinte; lance-a nele, com essa data",
+        date.to_br_string()
+    )
 }
 
 /// Ticks "Executado": the entry counts in the balance on `date`, at its planned amount.

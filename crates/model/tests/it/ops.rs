@@ -42,6 +42,22 @@ fn entries_are_checked_against_the_configuration() {
         Err(ModelError::DateOutsideYear(d(2027, 3, 27)))
     );
 
+    // A card purchase from the two months before the year is paid in it; other entries are not.
+    let mut lead_in_card = entry(CREDIT, Flow::Out, 100);
+    lead_in_card.date = d(2026, 10, 24);
+    assert_eq!(year.check_entry(&lead_in_card), Ok(()));
+    lead_in_card.date = d(2026, 10, 23);
+    assert_eq!(
+        year.check_entry(&lead_in_card),
+        Err(ModelError::DateOutsideYear(d(2026, 10, 23)))
+    );
+    let mut lead_in_debit = entry(DEBIT, Flow::Out, 100);
+    lead_in_debit.date = d(2026, 12, 20);
+    assert_eq!(
+        year.check_entry(&lead_in_debit),
+        Err(ModelError::DateOutsideYear(d(2026, 12, 20)))
+    );
+
     let mut with_statement = entry(DEBIT, Flow::Out, 100);
     with_statement.statement = Some(StatementId::from_u128(1));
     assert_eq!(

@@ -9,6 +9,7 @@
 
 mod auth_cmds;
 mod card_cmds;
+mod carry;
 mod clock;
 pub mod commands;
 mod config_cmds;
@@ -18,6 +19,7 @@ mod params;
 mod record_cmds;
 mod year_cmds;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -207,6 +209,21 @@ enum Completion {
         /// Boxed: a year is much larger than the other completions.
         result: Result<Box<LoadedYear>, StorageError>,
     },
+    /// The year the loaded one (`for_year`) was copied from.
+    Previous {
+        epoch: u64,
+        for_year: FiscalYearId,
+        result: Result<Box<LoadedYear>, StorageError>,
+    },
+}
+
+/// Where a fiscal year copied from another came from: that year, and for each of its money
+/// accounts and sections copied from there, the one it was copied from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Lineage {
+    pub copied_from: Option<FiscalYearId>,
+    pub accounts: BTreeMap<AccountId, AccountId>,
+    pub sections: BTreeMap<SectionId, SectionId>,
 }
 
 /// What a write needs from Supabase.
@@ -254,6 +271,11 @@ pub struct Session {
     cycle_ids: Vec<CycleId>,
     /// Whether each cycle of the loaded year is closed, in calendar order.
     closed_cycles: Vec<bool>,
+    /// Where the loaded year came from, when it was copied.
+    lineage: Lineage,
+    /// The year the loaded one was copied from, loaded with it while it is configuring: what
+    /// it hands over when it starts.
+    previous: Option<Box<LoadedYear>>,
     /// The signed-in user's household, once known.
     household: Option<HouseholdId>,
     /// The household's fiscal years, as last listed.
@@ -296,6 +318,8 @@ impl Session {
             year_id: None,
             cycle_ids: Vec::new(),
             closed_cycles: Vec::new(),
+            lineage: Lineage::default(),
+            previous: None,
             household: None,
             years: Vec::new(),
             saving: false,
@@ -372,15 +396,23 @@ impl Session {
                     if epoch == self.auth_epoch {
                         self.loading_year = false;
                         match result {
-                            Ok(loaded) => {
-                                events
-                                    .push(SessionEvent::YearLoaded(loaded.book.calendar().label()));
-                                self.year_id = Some(loaded.id);
-                                self.cycle_ids.clone_from(&loaded.cycle_ids);
-                                self.closed_cycles.clone_from(&loaded.closed_cycles);
-                                self.year = Some(year_parts(*loaded));
-                            }
+                            Ok(loaded) => self.apply_year(*loaded, &mut events),
                             Err(err) => events.push(SessionEvent::YearLoadFailed(err.to_string())),
+                        }
+                    }
+                }
+                Completion::Previous {
+                    epoch,
+                    for_year,
+                    result,
+                } => {
+                    if epoch == self.auth_epoch && self.year_id == Some(for_year) {
+                        self.loading_year = false;
+                        match result {
+                            Ok(previous) => self.previous = Some(previous),
+                            Err(err) => events.push(SessionEvent::YearLoadFailed(format!(
+                                "o exercício anterior não pôde ser carregado: {err}"
+                            ))),
                         }
                     }
                 }
@@ -549,6 +581,89 @@ impl Session {
                 events.push(SessionEvent::YearLoadFailed(err));
             }
         }
+    }
+
+    /// Shows a year read from Supabase; while it configures and was copied from another, loads
+    /// that one too.
+    fn apply_year(&mut self, loaded: LoadedYear, events: &mut Vec<SessionEvent>) {
+        events.push(SessionEvent::YearLoaded(loaded.book.calendar().label()));
+        self.year_id = Some(loaded.id);
+        self.cycle_ids.clone_from(&loaded.cycle_ids);
+        self.closed_cycles.clone_from(&loaded.closed_cycles);
+        self.lineage = Lineage {
+            copied_from: loaded.copied_from,
+            accounts: loaded.account_origins.clone(),
+            sections: loaded.section_origins.clone(),
+        };
+        self.previous = None;
+        let previous = match loaded.book.state() {
+            YearState::Configuring => loaded.copied_from,
+            _ => None,
+        };
+        let id = loaded.id;
+        self.year = Some(year_parts(loaded));
+        if let Some(previous) = previous {
+            self.load_previous(previous, id);
+        }
+    }
+
+    /// Loads `previous`, the year `for_year` was copied from.
+    fn load_previous(&mut self, previous: FiscalYearId, for_year: FiscalYearId) {
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            return;
+        };
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.loading_year = true;
+        client.load_year(
+            &session.access_token,
+            previous,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Previous {
+                    epoch,
+                    for_year,
+                    result: result.map(Box::new),
+                });
+            }),
+        );
+    }
+
+    /// Where the loaded year came from, when it was copied.
+    pub(crate) fn lineage(&self) -> &Lineage {
+        &self.lineage
+    }
+
+    /// The year the loaded one was copied from, once loaded (only while the loaded year
+    /// configures).
+    pub(crate) fn previous_year(&self) -> Option<&LoadedYear> {
+        self.previous.as_deref()
+    }
+
+    /// The label of the year the loaded one was copied from, once loaded (only while the
+    /// loaded year configures).
+    pub fn previous_year_label(&self) -> Option<i32> {
+        self.previous.as_ref().map(|p| p.book.calendar().label())
+    }
+
+    /// How many cycles of the year the loaded one was copied from are still open, once loaded.
+    pub fn previous_year_open_cycles(&self) -> Option<usize> {
+        self.previous
+            .as_ref()
+            .map(|p| p.closed_cycles.iter().filter(|closed| !**closed).count())
+    }
+
+    /// True when `account` was copied from the previous year: its opening balance is not typed
+    /// but carried from its origin's closing when the year starts.
+    pub fn is_carried(&self, account: AccountId) -> bool {
+        self.lineage.accounts.contains_key(&account)
+    }
+
+    /// The balance `account` will open with, when it is carried: its origin's balance at the
+    /// end of the previous year (once that year is loaded).
+    pub fn carried_opening(&self, account: AccountId) -> Option<Money> {
+        let origin = self.lineage.accounts.get(&account)?;
+        let previous = self.previous.as_deref()?;
+        carry::closing_balance(previous, *origin).ok()
     }
 
     /// Loads fiscal year `id`, which then becomes the one shown.
@@ -769,6 +884,8 @@ impl Session {
         self.year_id = None;
         self.cycle_ids.clear();
         self.closed_cycles.clear();
+        self.lineage = Lineage::default();
+        self.previous = None;
         self.household = None;
         self.years.clear();
         self.saving = false;
@@ -813,6 +930,8 @@ impl Session {
         self.year_id = None;
         self.cycle_ids.clear();
         self.closed_cycles.clear();
+        self.lineage = Lineage::default();
+        self.previous = None;
     }
 
     pub fn today(&self) -> CivilDate {

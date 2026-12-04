@@ -145,7 +145,7 @@ Engine: `statement.create` (one per card and cycle, collecting the purchases tha
 purchase, parcel `k` on the first day of the `k − 1`-th cycle after it). New purchases and
 parcels go on the open statement that pays them, or the next one when it is already paid. An
 unpaid card purchase is not locked by its purchase date, in the engine and the database.
-Purchases and parcels that would be paid after the year are refused until G21. Checked in the
+Purchases and parcels that would be paid after the year went to G21 (done 2026-12-04). Checked in the
 app against the local stack: opening a statement with 3 items, checking two, a refused move,
 paying R$ 449,76, and the Ciclo screen showing it.
 
@@ -177,11 +177,20 @@ pt-BR number and date formatting in one place.
 No offscreen snapshot example. Done: an `ui-egui` example that renders a screen with synthetic data
 to a PNG in both themes.
 
-### G21. Card items across the year boundary
-A purchase in the last cycle is paid on the next year's first statement, but entries, statements
-and money accounts belong to one fiscal year (the next year's accounts are copies with new ids).
-Done: a rule for where such items live and how the next year's opening balance follows from the
-previous year's closing, in the model, analytics and database.
+### G21. Card items across the year boundary — done 2026-12-04
+The owner's rule (`docs/sheets/gemini.md` §5, 2026-12-04): a card purchase lives in the year it
+is paid in, so a year also takes card purchases from its lead-in (the two months before its first
+cycle; `FiscalYear::lead_in_start`), which count in its first cycle; one made in a year's last
+cycle is refused there and recorded in the next. An installment purchase keeps the parcels paid
+in its year. A year copied from another starts only when that one is over (every cycle closed,
+every card purchase paid); then its copied accounts open with their origin's closing balance (no
+typing; the copy records `copied_from` on accounts and sections), and the remaining parcels
+continue as a carried purchase (`installment_plans.continues`), one per cycle, the rest waiting
+for the year after. The engine loads the previous year with a configuring copy, computes the
+parcels and shows the balances; `start_fiscal_year` writes it all in one transaction and checks
+that nothing is left behind. Checked with pgTAP (`year_boundary`), engine tests, the
+`configure_year` example on the local stack (2028 opened at 2027's closing, a parcel carried)
+and in the web app (Configurações shows the carried balances and why 2028 cannot start yet).
 
 ## Later
 
@@ -190,8 +199,8 @@ previous year's closing, in the model, analytics and database.
 
 ## Revision history
 
+- 2026-12-04: G21 done.
 - 2026-12-04: G6 done; G14's web app done, Android and the phone screens remain.
-
 - 2026-12-03: G11 done; M5 complete.
 - 2026-12-03: G11 engine side done; the screen remains.
 - 2026-12-03: G10 done; M4 complete.

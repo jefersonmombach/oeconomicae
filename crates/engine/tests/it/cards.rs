@@ -287,11 +287,11 @@ fn an_installment_purchase_creates_its_parcels() {
 fn installments_are_refused_where_they_cannot_go() {
     let (mut session, transport) = card_year(false, false);
     for params in [
-        // The third parcel would be paid after the year (and so would the second of a purchase
-        // in cycle 2).
-        json!({"section": CREDIT, "date": "2026-12-26", "description": "TV", "total": "900.00",
-               "count": 3}),
-        json!({"section": CREDIT, "date": "2027-01-25", "description": "TV", "total": "900.00",
+        // Bought in the last cycle: even its first parcel is paid in the next year.
+        json!({"section": CREDIT, "date": "2027-03-01", "description": "TV", "total": "900.00",
+               "count": 2}),
+        // Before the lead-in.
+        json!({"section": CREDIT, "date": "2026-10-23", "description": "TV", "total": "900.00",
                "count": 2}),
         // Not a card section.
         json!({"section": PRINCIPAL, "date": "2027-01-25", "description": "TV",
@@ -310,13 +310,79 @@ fn installments_are_refused_where_they_cannot_go() {
 }
 
 #[test]
-fn a_card_purchase_in_the_last_cycle_would_be_paid_after_the_year() {
+fn an_installment_purchase_keeps_the_parcels_paid_in_its_year() {
+    let (mut session, transport) = card_year(false, false);
+    // Bought in cycle 2: parcel 1 is paid in cycle 3, the last; parcels 2 and 3 in the next
+    // year, which takes them when it starts.
+    let result = session
+        .dispatch(
+            "installment.add",
+            &json!({"section": CREDIT, "date": "2027-01-25", "description": "TV",
+                    "total": "900.00", "count": 3}),
+        )
+        .unwrap();
+    assert_eq!(result["parcels"], 1);
+    assert_eq!(result["carried"], 2);
+    let (_, args) = only_body(&transport);
+    assert_eq!(args["p_plan"]["installment_count"], 3);
+    let parcels = args["p_parcels"].as_array().unwrap();
+    assert_eq!(parcels.len(), 1);
+    assert_eq!(parcels[0]["installment_number"], 1);
+    assert_eq!(parcels[0]["date"], "2027-01-25");
+}
+
+#[test]
+fn a_card_purchase_from_the_lead_in_is_paid_in_the_first_cycle() {
+    let (mut session, transport) = card_year(false, false);
+    // 10-Dez-2026, before the year's first cycle (24-Dez): its statement is paid in 2027.
+    session
+        .dispatch(
+            "entry.add",
+            &json!({"section": CREDIT, "date": "2026-12-10", "description": "Presente",
+                    "flow": "out", "planned": "80.00"}),
+        )
+        .unwrap();
+    let (_, row) = only_body(&transport);
+    assert_eq!(row["date"], "2026-12-10");
+
+    let (mut session, transport) = card_year(false, false);
+    session
+        .dispatch(
+            "installment.add",
+            &json!({"section": CREDIT, "date": "2026-12-10", "description": "Fogão",
+                    "total": "300.00", "count": 2}),
+        )
+        .unwrap();
+    let (_, args) = only_body(&transport);
+    let parcels = args["p_parcels"].as_array().unwrap();
+    // Parcel 1 is paid in cycle 1, parcel 2 in cycle 2 (dated on cycle 1's first day).
+    assert_eq!(parcels[0]["date"], "2026-12-10");
+    assert_eq!(parcels[1]["date"], "2026-12-24");
+
+    // Only card purchases come from before the year.
     let (mut session, transport) = card_year(false, false);
     assert!(refused(session.dispatch(
         "entry.add",
-        &json!({"section": CREDIT, "date": "2027-03-01", "description": "Cinema",
-                "flow": "out", "planned": "60.00"}),
+        &json!({"section": PRINCIPAL, "date": "2026-12-10", "description": "Luz",
+                "flow": "out", "planned": "80.00"}),
     )));
+    assert!(sent(&transport).is_empty());
+}
+
+#[test]
+fn a_card_purchase_in_the_last_cycle_would_be_paid_after_the_year() {
+    let (mut session, transport) = card_year(false, false);
+    let refusal = session
+        .dispatch(
+            "entry.add",
+            &json!({"section": CREDIT, "date": "2027-03-01", "description": "Cinema",
+                    "flow": "out", "planned": "60.00"}),
+        )
+        .unwrap_err();
+    assert!(
+        refusal.to_string().contains("é paga no exercício seguinte"),
+        "{refusal}"
+    );
     assert!(sent(&transport).is_empty());
     session
         .dispatch(

@@ -33,9 +33,8 @@ Cartão screens, where a fiscal year is configured, its cycles planned, executed
 its card statements checked and paid. Next, for M6:
 
 1. The Android app and the phone screens (gaps G14). The web app and `cargo xtask wasm`
-   passing (G6) were done on 2026-12-04.
-2. Card items across the year boundary (G21), before the first year ends.
-3. CI (G5), household members (G13), number and date format (G15), visual checks (G16), reports.
+   passing (G6) were done on 2026-12-04, and so was the year boundary (G21).
+2. CI (G5), household members (G13), number and date format (G15), visual checks (G16), reports.
 
 ## Later
 
@@ -45,8 +44,8 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-04: G21 done.
 - 2026-12-04: G6 done and the web app built (G14).
-
 - 2026-12-03: G11 done; M5 done; stage M6.
 - 2026-12-03: G10 done; M4 done; stage M5.
 - 2026-12-03: G19 done; M3 done; stage M4.

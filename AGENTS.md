@@ -115,7 +115,8 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
                      command registry (`commands.rs`: auth, household/year, account/section/
                      template configuration, entries/transfers/budgets/cycle close, card
-                     statements and installments)
+                     statements and installments); the year boundary (carry.rs: what a year
+                     hands over to the copy that starts after it)
 crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, Ciclo (cycle.rs), Cartão (card.rs),
                      Configurações (settings.rs;
                      forms.rs and format.rs turn pt-BR input into command params),

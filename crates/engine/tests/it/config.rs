@@ -218,7 +218,11 @@ fn a_year_starts_only_when_its_configuration_is_complete() {
     session.dispatch("year.start", &json!({})).unwrap();
     let request = &sent(&transport)[0];
     assert!(request.url.ends_with("/rest/v1/rpc/start_fiscal_year"));
-    assert_eq!(body(request), json!({"p_year": YEAR_2027}));
+    // A year not copied from another receives nothing from it.
+    assert_eq!(
+        body(request),
+        json!({"p_year": YEAR_2027, "p_plans": [], "p_parcels": []})
+    );
 }
 
 #[test]

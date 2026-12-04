@@ -101,21 +101,24 @@ impl FiscalYearBook {
         ))
     }
 
-    /// Checks an entry against the configuration and calendar before it is recorded.
+    /// Checks an entry against the configuration and calendar before it is recorded. Its date is
+    /// in the year, or for a card purchase also in the lead-in before it (paid in this year).
     pub fn check_entry(&self, entry: &Entry) -> Result<(), ModelError> {
         self.require(YearState::Operating, "record entries")?;
-        if !self.calendar.contains(entry.date) {
-            return Err(ModelError::DateOutsideYear(entry.date));
-        }
         let section = self
             .config
             .section(entry.section)
             .ok_or(ModelError::UnknownSection(entry.section))?;
+        let card_section = section.settlement == Settlement::OnStatementPayment;
+        // A card purchase from the lead-in is paid, and so recorded, in this year.
+        let lead_in_card = card_section && self.calendar.in_lead_in(entry.date);
+        if !self.calendar.contains(entry.date) && !lead_in_card {
+            return Err(ModelError::DateOutsideYear(entry.date));
+        }
         if !section.direction.allows(entry.flow) {
             return Err(ModelError::FlowNotAllowed(section.id));
         }
         self.config.same_currency(entry.planned)?;
-        let card_section = section.settlement == Settlement::OnStatementPayment;
         if entry.statement.is_some() && !card_section {
             return Err(ModelError::StatementOnNonCardSection(section.id));
         }

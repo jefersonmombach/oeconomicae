@@ -2,7 +2,8 @@
 //! Supabase stack, as the screens do: a new synthetic user creates the household and fiscal year
 //! 2027, adds accounts, sections and a template, starts the year, records the first cycle
 //! (recurring items, Executado, a Débito spending, a transfer, a budget) and closes it against
-//! the bank balance, then copies the year to 2028.
+//! the bank balance, then copies the year to 2028. Once 2027 is over (its statements paid and
+//! its cycles closed), 2028 starts with 2027's closing balances and the parcels still to pay.
 //!
 //! ```sh
 //! eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
@@ -236,6 +237,7 @@ fn main() -> Res<()> {
     )?;
     // On the card: a purchase and an installment purchase, then the statement paid in cycle 2
     // (due 10-Feb) collects the purchase and the first parcel; checking corrects the purchase.
+    // The third parcel is paid after the year: 2028 takes it when it starts.
     run(
         &mut session,
         "entry.add",
@@ -246,7 +248,7 @@ fn main() -> Res<()> {
         &mut session,
         "installment.add",
         json!({"section": credit, "date": "2027-01-06", "description": "Geladeira",
-               "total": "300.01", "count": 2}),
+               "total": "450.01", "count": 3}),
     )?;
     let card_id = AccountId::new(uuid::Uuid::parse_str(&card)?);
     let (closing, due) = session
@@ -393,5 +395,120 @@ fn main() -> Res<()> {
     if overview.fiscal_year != Some(2028) || year.config().templates.len() != 1 {
         return Err("the copy is not what was configured".into());
     }
+    if session.dispatch("year.start", &json!({})).is_ok() {
+        return Err("2028 started before 2027 was over".into());
+    }
+
+    // 2027 ends: the second statement (the book and the second parcel) is paid, and the last
+    // two cycles close at the computed balance.
+    let year_id = |session: &Session, label: i32| -> Res<String> {
+        session
+            .years()
+            .iter()
+            .find(|y| y.label == label)
+            .map(|y| y.id.to_string())
+            .ok_or_else(|| format!("no year {label}").into())
+    };
+    let id = year_id(&session, 2027)?;
+    run(&mut session, "year.open", json!({"id": id}))?;
+    let second = session
+        .year_data()
+        .and_then(|data| data.statements.iter().find(|s| s.paid().is_none()))
+        .map(|s| s.id().to_string())
+        .ok_or("no second statement")?;
+    run(
+        &mut session,
+        "statement.pay",
+        json!({"id": second, "date": "2027-03-10"}),
+    )?;
+    let checking_id = AccountId::new(uuid::Uuid::parse_str(&checking)?);
+    let fund_id = AccountId::new(uuid::Uuid::parse_str(&fund)?);
+    for (cycle, end) in [
+        (1, CivilDate::new(2027, 2, 24)?),
+        (2, CivilDate::new(2027, 3, 24)?),
+    ] {
+        let bank = session.balance(checking_id, end)?.to_decimal_string();
+        run(
+            &mut session,
+            "cycle.close",
+            json!({"cycle": cycle, "account": checking, "bankBalance": bank}),
+        )?;
+    }
+    let end = CivilDate::new(2027, 3, 24)?;
+    let closing = session.balance(checking_id, end)?;
+    let fund_closing = session.balance(fund_id, end)?;
+    // 7.086,20 − 45,00 − 150,00 (the second statement).
+    if closing.minor() != 689_120 {
+        return Err(format!("2027 closed at {}", closing.to_decimal_string()).into());
+    }
+
+    // 2028 shows what it will receive, then starts.
+    let id = year_id(&session, 2028)?;
+    run(&mut session, "year.open", json!({"id": id}))?;
+    let account_named = |session: &Session, name: &str| -> Res<AccountId> {
+        session
+            .fiscal_year()
+            .and_then(|y| y.config().accounts.iter().find(|a| a.name == name))
+            .map(|a| a.id)
+            .ok_or_else(|| format!("no account {name}").into())
+    };
+    let checking_28 = account_named(&session, "Conta principal")?;
+    let fund_28 = account_named(&session, "Fundo de Reserva")?;
+    if session.previous_year_label() != Some(2027)
+        || session.carried_opening(checking_28) != Some(closing)
+        || session.carried_opening(fund_28) != Some(fund_closing)
+    {
+        return Err("2028 does not show the balances 2027 hands over".into());
+    }
+    run(&mut session, "year.start", json!({}))?;
+    let year = session.fiscal_year().ok_or("no year loaded")?;
+    let opening = |id: AccountId| year.config().account(id).map(|a| a.opening_balance);
+    if session.overview().year_state != Some(oeconomicae_model::YearState::Operating)
+        || opening(checking_28) != Some(closing)
+        || opening(fund_28) != Some(fund_closing)
+    {
+        return Err("2028 did not open with 2027's closing balances".into());
+    }
+    let carried: Vec<String> = session
+        .year_data()
+        .map(|data| {
+            data.entries
+                .iter()
+                .filter_map(|e| e.installment.map(|(_, i)| (e, i)))
+                .map(|(e, i)| {
+                    format!(
+                        "{} {}/{} on {}",
+                        e.description,
+                        i.number(),
+                        i.count(),
+                        e.date
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if carried != ["Geladeira 3/3 on 2027-02-25"] {
+        return Err(format!("2028 carried {carried:?}").into());
+    }
+    println!(
+        "2028 started: opening R$ {} and R$ {}; carried {carried:?}",
+        closing.to_decimal_string(),
+        fund_closing.to_decimal_string()
+    );
+
+    // A card purchase from 2027's last cycle is paid, and recorded, in 2028.
+    let credit_28 = session
+        .fiscal_year()
+        .and_then(|y| y.config().sections.iter().find(|s| s.name == "Crédito"))
+        .map(|s| s.id.to_string())
+        .ok_or("no Crédito in 2028")?;
+    run(
+        &mut session,
+        "entry.add",
+        json!({"section": credit_28, "date": "2027-03-20", "description": "Presente",
+               "flow": "out", "planned": "60.00"}),
+    )?;
+    entry_id(&session, "Presente")?;
+    println!("a purchase of 20-Mar-2027 is recorded in 2028");
     Ok(())
 }

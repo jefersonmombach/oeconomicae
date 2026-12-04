@@ -9,3 +9,5 @@ mod cycle;
 mod format;
 #[cfg(test)]
 mod forms;
+#[cfg(test)]
+mod settings;

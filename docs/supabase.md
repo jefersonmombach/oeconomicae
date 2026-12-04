@@ -115,18 +115,26 @@ through the Data API, checked by RLS and the triggers. Functions are for operati
 state or touch several rows; each runs in one transaction.
 
 - `create_household(name) → uuid`: the household, with the caller as owner.
-- `start_fiscal_year(year)`: validates the configuration and cycles (contiguous; the day after the
-  `copied_from` year) and moves the year to `operating`. Security definer, checks membership.
+- `start_fiscal_year(year, plans, parcels)`: validates the configuration and cycles (contiguous;
+  the day after the `copied_from` year) and moves the year to `operating`. For a copied year, the
+  previous one must be over (every cycle closed, every card purchase paid); each account copied
+  from it opens with its origin's closing balance (`private.account_balance`), an account closing
+  with money must have been copied, and the carried installment purchases (`plans`, rows with
+  `continues`) and their parcels (`parcels`, computed by the engine) are written, with a check
+  that every purchase with parcels left continues here. Security definer, checks membership.
 - `create_fiscal_year(household, year, label, cycles)`: a new year in `configuring` with its
   cycles (`[{id, start_date, end_date}]`, at least one), in one transaction. Ids come from the
   client.
 - `set_fiscal_year_cycles(year, cycles)`: replaces the cycles of a configuring year.
 - `copy_fiscal_year(from, year, label, cycles)`: the next year in `configuring`, with its cycles
-  and a copy of the money accounts, sections and templates (new ids, same references).
+  and a copy of the money accounts, sections and templates (new ids, same references; each copied
+  account and section records its origin in `copied_from`, checked to be in the year copied
+  from).
 - `create_statement(id, year, card, closing, due, entries)`: a card's statement and the purchases
   it collects (chosen by the engine), in one transaction.
-- `create_installment_plan(plan, parcels)`: an installment purchase and its parcels (one
-  `installment_plans` row and its `entries` rows, as JSON), in one transaction.
+- `create_installment_plan(plan, parcels)`: an installment purchase and its parcels paid in the
+  year (one `installment_plans` row and at least one `entries` row, as JSON), in one
+  transaction.
 - `pay_statement(statement, date) → numeric`: settles every unsettled item of the statement at its
   planned (checked) amount on `date` and records the paid amount.
 - `close_cycle(cycle, account, bank_balance, reason) → numeric`: compares the computed balance of
@@ -134,8 +142,10 @@ state or touch several rows; each runs in one transaction.
   recorded as an adjustment; earlier cycles must be closed first; then the cycle is locked.
   Security definer, checks membership. Returns the difference.
 
-Not done yet: closing a fiscal year, and card items that cross the year boundary (a purchase in
-the last cycle, or a parcel, paid in the next year; gaps G21). The engine refuses those for now.
+A card purchase may be dated in its year's lead-in, the two months before the first cycle
+(`private.in_lead_in`): it is paid in that year. A carried installment purchase is neither placed
+nor locked by its purchase date; users cannot write `continues`. Not done yet: closing a fiscal
+year as a state of its own.
 
 ## Migrations
 
@@ -152,6 +162,10 @@ supabase test db      # runs the pgTAP tests
 `supabase db push` applies them to the live project, only with the owner's approval.
 
 ## Revision history
+
+- 2026-12-04: G21: lineage (`copied_from`) on money accounts and sections, carried installment
+  purchases (`continues`), card purchases from the lead-in, and `start_fiscal_year` carrying the
+  previous year's closing balances and parcels.
 
 - 2026-12-03: G11: `entries.checked`, `create_statement`, `create_installment_plan`; an unpaid card
   purchase is not locked by its purchase date.

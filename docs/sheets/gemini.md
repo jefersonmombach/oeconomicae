@@ -141,3 +141,7 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - Ciclos contíguos, sem sobreposição; todo lançamento tem data.
   - **Sem partidas dobradas:** o sistema não usa plano de contas, contas contábeis, razão, balancete nem DRE formal. No lugar: contas de dinheiro, seções configuráveis, lançamentos, transferências atômicas e as regras de segurança da seção 2.4. Isto substitui o pedido de partidas dobradas do `original.txt`.
   - **Seções configuráveis:** todas as seções (com contas de dinheiro, ciclos e modelos recorrentes) são configuradas antes do início da operação do exercício, ficam congeladas durante o exercício e podem ser ajustadas anualmente, sem alterar exercícios passados.
+- 2026-12-04 (virada do exercício):
+  - Uma compra no cartão pertence ao exercício em que é paga. Uma compra feita no fim do exercício N e paga numa fatura do N+1 é lançada no N+1, com a data da compra (anterior ao primeiro ciclo do N+1).
+  - As parcelas de uma compra parcelada que caem depois do fim do N passam automaticamente para o N+1 quando ele começa.
+  - O saldo inicial das contas do N+1 é sempre o saldo final calculado do N, sem digitação. Por isso o N+1 só começa com todos os ciclos do N fechados (e as faturas do N pagas).

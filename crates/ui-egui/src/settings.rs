@@ -5,9 +5,10 @@
 
 use oeconomicae_engine::{Session, Value, json};
 use oeconomicae_model::{
-    AccountKind, Direction, FiscalYearBook, Flow, MoneyAccount, SectionDisplay, Settlement,
-    YearState,
+    AccountId, AccountKind, Direction, FiscalYearBook, Flow, MoneyAccount, SectionDisplay,
+    Settlement, YearState,
 };
+use oeconomicae_money::Money;
 
 use crate::format;
 use crate::forms::{AccountDraft, SectionDraft, TemplateDraft, YearDraft};
@@ -24,6 +25,52 @@ pub struct SettingsState {
     pub section: Option<SectionDraft>,
     pub template: Option<TemplateDraft>,
     pub error: Option<String>,
+}
+
+/// How an account's opening balance reads. One copied from the previous year, while this year
+/// configures, is not typed: it opens with what its origin closed with (`amount`, once the
+/// previous year is loaded).
+pub fn opening_text(
+    typed: Money,
+    carried: bool,
+    previous: Option<i32>,
+    amount: Option<Money>,
+) -> String {
+    match (carried, previous, amount) {
+        (false, _, _) => format!("saldo inicial R$ {}", format::amount(typed)),
+        (true, Some(previous), Some(amount)) => format!(
+            "saldo inicial R$ {}, o saldo final de {previous}",
+            format::amount(amount)
+        ),
+        (true, _, _) => "saldo inicial: o saldo final do exercício anterior".to_string(),
+    }
+}
+
+/// What starting `label` takes from `previous` (the year it was copied from), and whether it can
+/// yet: `open_cycles` of `previous` are still open. `None` for a year not copied from another.
+pub fn start_note(label: i32, previous: Option<i32>, open_cycles: Option<usize>) -> Option<String> {
+    let previous = previous?;
+    Some(match open_cycles {
+        Some(0) => format!(
+            "Ao iniciar, as contas copiadas de {previous} abrem com o saldo final de {previous}, \
+             e as parcelas ainda a pagar de {previous} passam para {label}."
+        ),
+        Some(1) => format!(
+            "{previous} ainda tem 1 ciclo aberto: feche-o antes de iniciar {label}, porque o \
+             saldo inicial vem do fechamento de {previous}."
+        ),
+        Some(open) => format!(
+            "{previous} ainda tem {open} ciclos abertos: feche-os antes de iniciar {label}, \
+             porque o saldo inicial vem do fechamento de {previous}."
+        ),
+        None => format!("Carregando {previous}…"),
+    })
+}
+
+/// True when the account with id `id` (as text) opens with the previous year's closing.
+fn carried(session: &Session, id: Option<&str>) -> bool {
+    id.and_then(|id| id.parse().ok())
+        .is_some_and(|id| session.is_carried(AccountId::new(id)))
 }
 
 impl SettingsState {
@@ -257,6 +304,13 @@ fn year(
         match book.config().validate() {
             Ok(()) => {
                 ui.colored_label(tokens.status_online, "Configuração completa.");
+                if let Some(note) = start_note(
+                    book.calendar().label(),
+                    session.previous_year_label(),
+                    session.previous_year_open_cycles(),
+                ) {
+                    ui.colored_label(tokens.text_muted, note);
+                }
                 if ui.button("Iniciar exercício").clicked() {
                     send(session, state, "year.start", Ok(json!({})));
                 }
@@ -395,9 +449,12 @@ fn accounts(
                         ),
                     };
                     ui.label(kind);
-                    ui.label(format!(
-                        "saldo inicial R$ {}",
-                        format::amount(account.opening_balance)
+                    let is_carried = configuring && session.is_carried(account.id);
+                    ui.label(opening_text(
+                        account.opening_balance,
+                        is_carried,
+                        session.previous_year_label(),
+                        session.carried_opening(account.id),
                     ));
                     ui.end_row();
                 }
@@ -451,10 +508,15 @@ fn accounts(
                                 ui.end_row();
                             }
                             ui.label("Saldo inicial (R$)");
-                            ui.add(
-                                egui::TextEdit::singleline(&mut draft.opening_balance)
-                                    .desired_width(120.0),
-                            );
+                            if carried(session, draft.id.as_deref()) {
+                                // Carried when the year starts; the typed value is replaced.
+                                ui.label("o saldo final do exercício anterior");
+                            } else {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut draft.opening_balance)
+                                        .desired_width(120.0),
+                                );
+                            }
                             ui.end_row();
                         });
                         ui.horizontal(|ui| {

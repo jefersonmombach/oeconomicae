@@ -387,7 +387,9 @@ fn send(session: &mut Session, state: &mut CycleState, id: &str, params: Result<
     state.error = result.err();
 }
 
-fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Tokens) {
+/// An amount right-aligned in a table cell, in the over-budget colour when negative (it also
+/// has its minus sign); empty for `None`.
+pub(crate) fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Tokens) {
     ui.with_layout(
         egui::Layout::right_to_left(egui::Align::Center),
         |ui| match amount {

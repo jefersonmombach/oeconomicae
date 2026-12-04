@@ -1,6 +1,6 @@
 //! The visual check (gaps G16): draws the app offscreen with the synthetic demo household and
-//! saves the Ciclo and Cartão screens, in the light and the dark theme, as PNG. (Configurações
-//! needs a signed-in household, which the demo does not have.)
+//! saves the Ciclo, Cartão and Relatórios screens, in the light and the dark theme, as PNG.
+//! (Configurações needs a signed-in household, which the demo does not have.)
 //!
 //! ```sh
 //! cargo run -p oeconomicae-ui-egui --example snapshots -- [output dir]   # default: target/snapshots
@@ -28,7 +28,11 @@ const HEIGHT: u32 = 800;
 const HARNESS_MARGIN: u32 = 8;
 
 /// The pictures: file name and the sidebar entry that opens the screen.
-const SCREENS: [(&str, &str); 2] = [("ciclo", "Ciclo"), ("cartao", "Cartão")];
+const SCREENS: [(&str, &str); 3] = [
+    ("ciclo", "Ciclo"),
+    ("cartao", "Cartão"),
+    ("relatorios", "Relatórios"),
+];
 
 fn main() -> Result<(), Box<dyn Error>> {
     let out = std::env::args_os()

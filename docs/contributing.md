@@ -83,7 +83,7 @@ Every registered command is also run automatically against hostile params in eve
 
 - Colours and sizes come from `theme::Tokens`; add a token rather than a literal.
 - Check both themes and both layouts (wide and phone): `cargo run -p oeconomicae-ui-egui
-  --example snapshots` pictures Ciclo and Cartão; for the rest, run the app and take a
+  --example snapshots` pictures Ciclo, Cartão and Relatórios; for the rest, run the app and take a
   screenshot.
 - Amounts and dates on screen and in messages go through `Money::to_br_string` and the
   `to_br_string` of `oeconomicae-time` (see `docs/ui-design.md` › Language and number format).

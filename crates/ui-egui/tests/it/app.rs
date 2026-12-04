@@ -42,3 +42,22 @@ fn the_cycle_screen_shows_amounts_with_thousand_dots() {
             .is_some()
     );
 }
+
+#[test]
+fn the_reports_screen_opens_on_todays_cycle() {
+    let mut harness = demo_app();
+    harness
+        .query_all_by_label("Relatórios")
+        .next()
+        .unwrap()
+        .click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("Ciclo 3 · 24/Fev a 23/Mar")
+            .is_some()
+    );
+    assert!(harness.query_by_label("Total de saídas").is_some());
+    assert!(harness.query_by_label("634,50").is_some());
+    assert!(harness.query_by_label("Saldos por conta").is_some());
+}

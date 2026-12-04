@@ -156,7 +156,7 @@ paying R$ 449,76, and the Ciclo screen showing it.
 
 ### G12. Dropped 2026-12-02
 Accounting views (chart of accounts, ledger, trial balance, DRE): there is no double entry.
-Reports by section are part of G14's scope.
+Reports by section are G23.
 
 ### G13. Household members and audit — done 2026-12-04
 The owner's rules (2026-12-04): the owner invites by e-mail in Configurações › Família; whoever
@@ -185,8 +185,8 @@ a write, resuming the sign-in after a reload, sign-out, and the missing-settings
 Still to do: the Android app, and the parts meant for the phone. On Android,
 `rustls-platform-verifier` (used by the native transport) must be initialised with the app's JNI
 context before the first request. Done: Android builds from the same `ui-egui`, with a
-touch-friendly quick-entry screen for spending and a layout for narrow screens, and reports by
-section.
+touch-friendly quick-entry screen for spending and a layout for narrow screens. (Reports went to
+G23.)
 
 ### G15. Text and number format — done 2026-12-04
 Amounts are written by `Money::to_br_string` (`-1.234,56`), dates and times by the
@@ -204,8 +204,20 @@ reads the app's accessibility tree, and in the web app. Was: amounts not formatt
 and saves Ciclo and Cartão in the light and the dark theme as PNG (default `target/snapshots`).
 `OeconomicaeApp::new` no longer needs eframe's creation context and `OeconomicaeApp::show`
 draws a frame, so the harness drives the real app; its tests also read the app's accessibility
-tree without a GPU (`tests/it/app.rs`). Configurações is not pictured: it needs a signed-in
+tree without a GPU (`tests/it/app.rs`). Relatórios was added with G23. Configurações is not pictured: it needs a signed-in
 household. Was: no offscreen snapshot example.
+
+### G23. Reports — done 2026-12-04
+`docs/sheets/gemini.md` §3.4: `oeconomicae_analytics::report` totals each section and its items
+(entries with the same description, compared without case or edge spaces) as inflows and
+outflows, planned and actual, for one cycle or the whole year; an entry counts in the cycle the
+cycle view counts it in (card purchases in the cycle their statement is paid). `balance_history`
+gives each money account's balance at the end of every cycle (cards hold none). Transfers
+between the household's accounts and balance adjustments are not inflows or outflows; they show
+in the balances. The Relatórios screen (`ui-egui/src/reports.rs`) picks a cycle or the year and
+shows Entradas, Saídas, their difference and the balances of the cycles started so far. Checked
+with hand-computed analytics tests, UI tests (lines from the demo household, the screen read
+through the accessibility tree), the `snapshots` example and the web app on the local stack.
 
 ### G21. Card items across the year boundary — done 2026-12-04
 The owner's rule (`docs/sheets/gemini.md` §5, 2026-12-04): a card purchase lives in the year it
@@ -229,6 +241,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-04: G23 (reports) added and done.
 - 2026-12-04: G15 and G16 done.
 - 2026-12-04: G13 done.
 - 2026-12-04: G5 done.

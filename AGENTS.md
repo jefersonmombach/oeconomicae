@@ -106,7 +106,8 @@ crates/time      L0  CivilDate (on chrono, ISO text), YearMonth, Cycle, FiscalYe
 crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
                      (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
-crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
+crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers),
+                     report (sections and items as inflows/outflows), balance_history
 crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
                      SupabaseClient (password sign-in, sign-up, refresh, sign-out, PostgREST,
                      RPC, households / invites / list_years / load_year), row codec (RowWriter,
@@ -121,8 +122,9 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
                      statements and installments); the year boundary (carry.rs: what a year
                      hands over to the copy that starts after it)
 crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta), sidebar shell, Ciclo
-                     (cycle.rs), Cartão (card.rs), Configurações (settings.rs, with Família;
-                     forms.rs and format.rs turn pt-BR input into command params),
+                     (cycle.rs), Cartão (card.rs), Relatórios (reports.rs), Configurações
+                     (settings.rs, with Família; forms.rs and format.rs turn pt-BR input into
+                     command params),
                      theme::Tokens, UiState; examples/snapshots.rs saves screens as PNG
 apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop binary used for
                      development (src/desktop.rs: `--config <file>` / `OECONOMICAE_CONFIG`,

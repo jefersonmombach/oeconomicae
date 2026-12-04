@@ -15,18 +15,24 @@ pub struct Column {
 }
 
 impl Column {
-    fn zero(currency: oeconomicae_money::CurrencyCode) -> Self {
+    pub(crate) fn zero(currency: oeconomicae_money::CurrencyCode) -> Self {
         Self {
             inflow: Money::zero(currency),
             outflow: Money::zero(currency),
         }
     }
 
-    fn add(&mut self, flow: Flow, amount: Money) -> Result<(), AnalyticsError> {
+    pub(crate) fn add(&mut self, flow: Flow, amount: Money) -> Result<(), AnalyticsError> {
         match flow {
             Flow::In => self.inflow = self.inflow.checked_add(amount)?,
             Flow::Out => self.outflow = self.outflow.checked_add(amount)?,
         }
+        Ok(())
+    }
+
+    pub(crate) fn add_column(&mut self, other: Self) -> Result<(), AnalyticsError> {
+        self.inflow = self.inflow.checked_add(other.inflow)?;
+        self.outflow = self.outflow.checked_add(other.outflow)?;
         Ok(())
     }
 

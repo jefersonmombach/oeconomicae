@@ -160,7 +160,7 @@ cargo run -p oeconomicae-ui-egui --example snapshots            # PNGs in target
 cargo run -p oeconomicae-ui-egui --example snapshots -- <dir>
 ```
 
-Draws Ciclo and Cartão with the demo household on a fixed day, in both themes. It renders with
+Draws Ciclo, Cartão and Relatórios with the demo household on a fixed day, in both themes. It renders with
 wgpu, so it needs a GPU adapter; Mesa's software one (llvmpipe) works.
 
 ## Cross-platform checks

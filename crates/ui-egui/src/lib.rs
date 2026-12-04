@@ -11,6 +11,7 @@ pub mod card;
 pub mod cycle;
 pub mod format;
 pub mod forms;
+pub mod reports;
 pub mod settings;
 pub mod state;
 pub mod theme;
@@ -168,6 +169,7 @@ impl OeconomicaeApp {
                 SessionEvent::YearLoaded(label) => {
                     self.ui_state.cycle.on_year_loaded(label);
                     self.ui_state.card.on_year_loaded(label);
+                    self.ui_state.reports.on_year_loaded(label);
                 }
                 // Nothing to show yet: setting up comes first.
                 SessionEvent::NoFiscalYear | SessionEvent::NoHousehold => {
@@ -413,6 +415,9 @@ impl OeconomicaeApp {
                 }
                 Screen::Card => {
                     card::show(ui, &mut self.session, &mut self.ui_state.card, tokens);
+                }
+                Screen::Reports => {
+                    reports::show(ui, &self.session, &mut self.ui_state.reports, tokens);
                 }
                 Screen::Settings => {
                     settings::show(ui, &mut self.session, &mut self.ui_state.settings, tokens);

@@ -40,7 +40,7 @@ Add these as the screens that need them land:
 
 The screens today are the `Screen` enum in `crates/ui-egui/src/state.rs` (Visão Geral, Contas,
 Lançamentos, Orçamentos, Relatórios, Conciliação, Configurações); login, Ciclo (the main screen,
-first in the sidebar), the account list, Cartão and Configurações draw something. After sign-in, a user with no household or no
+first in the sidebar), the account list, Cartão, Relatórios and Configurações draw something. After sign-in, a user with no household or no
 fiscal year lands on Configurações. Forms take amounts as `1.234,56` (also `1234,56` or `12.50`)
 and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The target set, from
 `docs/sheets/gemini.md`:
@@ -83,12 +83,13 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 ## Visual checks
 
 Check both themes and both layouts with synthetic data. `cargo run -p oeconomicae-ui-egui
---example snapshots` saves Ciclo and Cartão with the demo household in both themes as PNG
+--example snapshots` saves Ciclo, Cartão and Relatórios with the demo household in both themes as PNG
 (`target/snapshots`); for other screens, run the app and screenshot it. Pictures go in the PR
 description.
 
 ## Revision history
 
+- 2026-12-04: the Relatórios screen.
 - 2026-12-04: pt-BR format in one place (G15); the `snapshots` example (G16).
 - 2026-12-03: the Cartão screen; changing a screen's cycle or account redraws it next frame.
 - 2026-12-03: the Ciclo screen replaces Visão Geral; `over_budget` token.

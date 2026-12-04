@@ -45,6 +45,7 @@ pub enum AuthScreenState {
 
 use crate::card::CardState;
 use crate::cycle::CycleState;
+use crate::reports::ReportsState;
 use crate::settings::SettingsState;
 
 /// Pure UI state owned by the `egui` shell (`docs/architecture.md`).
@@ -69,6 +70,8 @@ pub struct UiState {
     pub cycle: CycleState,
     /// The Cartão screen's choices and forms.
     pub card: CardState,
+    /// The Relatórios screen's period.
+    pub reports: ReportsState,
 }
 
 impl Default for UiState {
@@ -86,6 +89,7 @@ impl Default for UiState {
             settings: SettingsState::default(),
             cycle: CycleState::default(),
             card: CardState::default(),
+            reports: ReportsState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             config_hint: String::new(),
         }

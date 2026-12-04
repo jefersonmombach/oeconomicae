@@ -30,7 +30,10 @@ pub use clock::{Clock, FixedClock};
 pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, Records};
 /// The cycle view's numbers.
-pub use oeconomicae_analytics::{BudgetStatus, Column, CycleTotals, Reserve, SubsheetTotal};
+pub use oeconomicae_analytics::{
+    BalanceHistory, BudgetStatus, Column, CycleTotals, ItemReport, Period, Report, Reserve,
+    SectionReport, SubsheetTotal, Totals,
+};
 use oeconomicae_model::{
     AccountId, Adjustment, Budget, CycleId, Entry, EntryId, FiscalYearBook, FiscalYearId,
     HouseholdId, InstallmentPlan, ModelError, MoneyAccount, SectionId, Statement, Transfer,
@@ -1273,6 +1276,25 @@ impl Session {
     }
 
     /// Balance of `account` at the end of `as_of`.
+    /// The loaded year's sections and items as inflows and outflows, for one cycle or the year.
+    pub fn report(&self, period: Period) -> Result<Report, EngineError> {
+        let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::report(
+            year,
+            &data.records(),
+            period,
+        )?)
+    }
+
+    /// Each money account's balance at the end of every cycle of the loaded year.
+    pub fn balance_history(&self) -> Result<Vec<BalanceHistory>, EngineError> {
+        let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::balance_history(
+            year,
+            &data.records(),
+        )?)
+    }
+
     pub fn balance(&self, account: AccountId, as_of: CivilDate) -> Result<Money, EngineError> {
         let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
         Ok(oeconomicae_analytics::balance(

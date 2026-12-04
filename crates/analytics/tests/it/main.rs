@@ -5,3 +5,5 @@
 mod household;
 #[cfg(test)]
 mod numbers;
+#[cfg(test)]
+mod reports;

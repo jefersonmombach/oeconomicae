@@ -106,10 +106,12 @@ Every registered command is also run automatically against hostile params in eve
 | Any crate | `cargo test -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo xtask layers` |
 | `crates/` up to `engine` | also `cargo xtask wasm` |
 | A new crate | register it in `xtask/src/layers.rs`, add `[lints] workspace = true` |
-| Before a PR | `cargo xtask ci` |
+| `supabase/` | `supabase db reset`, `supabase test db`, `supabase db lint` (local stack) |
+| Before a PR | `cargo xtask ci`, `cargo xtask wasm`; CI runs them and the database checks again |
 
 ## Revision history
 
+- 2026-12-04: CI runs the checks on every push to `main` and every pull request.
 - 2026-12-02: no double entry; sections are configuration; commands respect frozen configuration.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: BRL only, cycles, planning layer, commands write
   through Supabase (no undo history).

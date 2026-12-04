@@ -140,7 +140,9 @@ cargo xtask ci        # full gate: fmt, clippy, tests, layers
 supabase db reset && supabase test db   # if you touched supabase/ (local stack running)
 ```
 
-There is no CI yet; `cargo xtask ci` is the gate.
+CI (`.github/workflows/ci.yml`) runs `cargo xtask ci`, `cargo xtask wasm` and the database
+migrations with `supabase test db` and `supabase db lint` on every push to `main` and every pull
+request; run them locally before asking for review.
 
 Paths and conventions:
 

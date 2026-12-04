@@ -43,8 +43,13 @@ would overflow the stack instead of returning an error. Done: data comes from st
 constructor used by tests), the current date from an injected clock, and the fallbacks are
 replaced by `#[allow(clippy::expect_used)]` on the literal or by an error.
 
-### G5. No CI
-No `.github/workflows/`. Done: a workflow running `cargo xtask ci` and `cargo xtask wasm`.
+### G5. No CI — done 2026-12-04
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request: `cargo xtask ci`
+and `cargo xtask wasm` (toolchain, components and the wasm target from `rust-toolchain.toml`), and
+a database job that starts only Supabase's Postgres with the migrations, then `supabase test db`
+and `supabase db lint --fail-on error`. Actions are pinned by commit; no secret is used and
+nothing reaches the live project. The database job's commands were run locally; the workflow
+itself first runs on GitHub after the push.
 
 ### G6. `cargo xtask wasm` fails on the desktop binary — done 2026-12-04
 `apps/oeconomicae` now builds for both the desktop and the web (G14), so `cargo xtask wasm` checks
@@ -199,6 +204,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-04: G5 done.
 - 2026-12-04: G21 done.
 - 2026-12-04: G6 done; G14's web app done, Android and the phone screens remain.
 - 2026-12-03: G11 done; M5 complete.

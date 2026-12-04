@@ -9,10 +9,9 @@ Build, run, configure and test Oeconomicae. Rules are in `AGENTS.md` and `docs/c
   ```sh
   sudo apt install pkg-config libxkbcommon-dev libwayland-dev libx11-dev libegl1-mesa-dev
   ```
-- The web target, for `cargo xtask wasm` and the web app, and [Trunk](https://trunkrs.dev) to
-  build and serve the web app:
+- [Trunk](https://trunkrs.dev), to build and serve the web app (`rust-toolchain.toml` already
+  brings the `wasm32-unknown-unknown` target, clippy and rustfmt):
   ```sh
-  rustup target add wasm32-unknown-unknown
   cargo install --locked trunk
   ```
   Android build instructions arrive with the Android app (gaps G14).
@@ -91,6 +90,13 @@ cargo xtask ci        # fmt --check, clippy -D warnings, tests, layers
 cargo xtask version   # print the workspace version
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request, in two jobs:
+`cargo xtask ci` then `cargo xtask wasm`; and the database, which starts only Supabase's Postgres
+(the migrations applied), runs `supabase test db` and `supabase db lint --fail-on error`. It uses
+no secret and never reaches the live project.
+
 ## Tests
 
 ```sh
@@ -161,6 +167,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-04: CI; `rust-toolchain.toml` brings clippy, rustfmt and the wasm target.
 - 2026-12-04: `configure_year` starts 2028 from 2027 (gaps G21).
 - 2026-12-04: `trunk serve` on port 8765; `OECONOMICAE_CONFIG` for the web build.
 - 2026-12-04: the web app (Trunk); `cargo xtask wasm` passes.

@@ -22,7 +22,9 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   file natively, `localStorage` on the web). At startup it resumes a token saved for the same
   URL; a refused refresh signs out and clears it. Auth rotates refresh tokens, so each refresh
   saves the new one. Sign-out revokes the token on the server. This token is the only thing the
-  app keeps on the device.
+  app keeps on the device. The user's theme is kept in their Auth profile instead
+  (`user_metadata.theme`, `dark` or `light`, written with `PUT /auth/v1/user`), and comes back
+  with each sign-in and refresh.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   They are not applied to the live project. After sign-in the app reads the fiscal year that

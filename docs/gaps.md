@@ -201,7 +201,8 @@ reads the app's accessibility tree, and in the web app. Was: amounts not formatt
 ### G16. Visual check tool — done 2026-12-04
 `cargo run -p oeconomicae-ui-egui --example snapshots -- [dir]` draws the app offscreen
 (`egui_kittest` with wgpu; a software adapter is enough) with the demo household on a fixed day
-and saves Ciclo and Cartão in the light and the dark theme as PNG (default `target/snapshots`).
+and saves Ciclo and Cartão in the light and the dark theme as PNG (default `target/snapshots`);
+since G24, the login screen and every sidebar screen.
 `OeconomicaeApp::new` no longer needs eframe's creation context and `OeconomicaeApp::show`
 draws a frame, so the harness drives the real app; its tests also read the app's accessibility
 tree without a GPU (`tests/it/app.rs`). Relatórios was added with G23. Configurações is not pictured: it needs a signed-in
@@ -218,6 +219,25 @@ in the balances. The Relatórios screen (`ui-egui/src/reports.rs`) picks a cycle
 shows Entradas, Saídas, their difference and the balances of the cycles started so far. Checked
 with hand-computed analytics tests, UI tests (lines from the demo household, the screen read
 through the accessibility tree), the `snapshots` example and the web app on the local stack.
+
+### G24. Screens left as placeholders — done 2026-12-04
+Every sidebar entry now draws a screen of its own. **Lançar** (`quick_entry.rs`, the quick
+entry of `docs/ui-design.md`): section (the first sub-sheet by default), direction when the
+section takes both, date (today), description and amount; before sending it shows what is left
+of the budget the entry counts against (for a card purchase, the open statement's), and after
+it the entries dated today. **Contas** (`accounts.rs`): each account's opening balance and
+balance today (a card: its statement days and who pays it), and a money account's movements in
+a cycle or the year, each with the balance after it, to compare with the bank
+(`oeconomicae_analytics::movements`). **Orçamentos** (`budgets.rs`): each section with a budget,
+cycle by cycle (budget, spent, left). **Conciliação** left the sidebar: the manual check of a
+statement is in Cartão, and the PDF import (G18) will bring its own screen. Also: the login
+screen has the theme button; the chosen theme is kept in the user's Auth profile
+(`user_metadata.theme`, command `profile.setTheme`), so it follows them to every device with
+nothing stored on it, and until one is chosen the app follows the system's theme; Configurações
+shows the demo year read-only, and the `snapshots` example pictures the login screen and every
+sidebar screen. Checked with analytics, engine and UI tests (screens read through the
+accessibility tree), the `snapshots` example, and the web app on the local stack (the theme
+saved and restored after a reload, a spending recorded through Lançar and shown in Contas).
 
 ### G21. Card items across the year boundary — done 2026-12-04
 The owner's rule (`docs/sheets/gemini.md` §5, 2026-12-04): a card purchase lives in the year it
@@ -241,6 +261,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-04: G24 (placeholder screens, theme kept in the profile) added and done.
 - 2026-12-04: G23 (reports) added and done.
 - 2026-12-04: G15 and G16 done.
 - 2026-12-04: G13 done.

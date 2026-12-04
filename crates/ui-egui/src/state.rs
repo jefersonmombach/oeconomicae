@@ -1,36 +1,33 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
     Cycle,
+    Entry,
     Card,
     Accounts,
-    Register,
     Budgets,
     Reports,
-    Reconcile,
     Settings,
 }
 
 impl Screen {
     pub const ALL: &[Self] = &[
         Self::Cycle,
+        Self::Entry,
         Self::Card,
         Self::Accounts,
-        Self::Register,
         Self::Budgets,
         Self::Reports,
-        Self::Reconcile,
         Self::Settings,
     ];
 
     pub const fn label(self) -> &'static str {
         match self {
             Self::Cycle => "Ciclo",
+            Self::Entry => "Lançar",
             Self::Card => "Cartão",
             Self::Accounts => "Contas",
-            Self::Register => "Lançamentos",
             Self::Budgets => "Orçamentos",
             Self::Reports => "Relatórios",
-            Self::Reconcile => "Conciliação",
             Self::Settings => "Configurações",
         }
     }
@@ -43,8 +40,10 @@ pub enum AuthScreenState {
     Authenticated,
 }
 
+use crate::accounts::AccountsState;
 use crate::card::CardState;
 use crate::cycle::CycleState;
+use crate::quick_entry::QuickEntryState;
 use crate::reports::ReportsState;
 use crate::settings::SettingsState;
 
@@ -52,7 +51,9 @@ use crate::settings::SettingsState;
 #[derive(Debug, Clone)]
 pub struct UiState {
     pub active_screen: Screen,
-    pub dark_mode: bool,
+    /// The theme chosen (`true` for dark); `None` follows the system's until the user picks one
+    /// or signs in with one kept in their profile.
+    pub dark_mode: Option<bool>,
     pub auth_state: AuthScreenState,
     pub login_email: String,
     pub login_password: String,
@@ -72,13 +73,17 @@ pub struct UiState {
     pub card: CardState,
     /// The Relatórios screen's period.
     pub reports: ReportsState,
+    /// The Lançar screen's form.
+    pub quick_entry: QuickEntryState,
+    /// The Contas screen's account and period.
+    pub accounts: AccountsState,
 }
 
 impl Default for UiState {
     fn default() -> Self {
         Self {
             active_screen: Screen::Cycle,
-            dark_mode: false,
+            dark_mode: None,
             auth_state: AuthScreenState::Login,
             login_email: String::new(),
             login_password: String::new(),
@@ -90,6 +95,8 @@ impl Default for UiState {
             cycle: CycleState::default(),
             card: CardState::default(),
             reports: ReportsState::default(),
+            quick_entry: QuickEntryState::default(),
+            accounts: AccountsState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             config_hint: String::new(),
         }

@@ -53,6 +53,12 @@ impl Tokens {
         }
     }
 
+    pub const fn for_theme(dark: bool) -> Self {
+        if dark { Self::dark() } else { Self::light() }
+    }
+
+    /// Makes `ctx` use this theme's colours. The theme is set too, so egui does not switch to
+    /// its own colours when the system's theme changes.
     pub fn apply_visuals(&self, ctx: &egui::Context, dark: bool) {
         let mut visuals = if dark {
             Visuals::dark()
@@ -64,6 +70,11 @@ impl Tokens {
         visuals.widgets.inactive.bg_stroke = Stroke::new(1.2, self.input_border);
         visuals.widgets.hovered.bg_stroke = Stroke::new(1.4, self.text_primary);
         visuals.widgets.active.bg_stroke = Stroke::new(1.6, self.accent);
+        ctx.set_theme(if dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
         ctx.set_visuals(visuals);
     }
 }

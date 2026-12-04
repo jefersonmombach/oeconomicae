@@ -186,6 +186,7 @@ pub fn signed_in() -> Session {
             user_id: "uid".to_string(),
             email: "user@example.com".to_string(),
             display_name: None,
+            dark_theme: None,
             expires_in: 3600,
         })
         .unwrap();

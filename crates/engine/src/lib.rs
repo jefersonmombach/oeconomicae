@@ -31,8 +31,8 @@ pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, Records};
 /// The cycle view's numbers.
 pub use oeconomicae_analytics::{
-    BalanceHistory, BudgetStatus, Column, CycleTotals, ItemReport, Period, Report, Reserve,
-    SectionReport, SubsheetTotal, Totals,
+    BalanceHistory, BudgetStatus, Column, CycleTotals, ItemReport, Movement, MovementKind, Period,
+    Report, Reserve, SectionReport, SubsheetTotal, Totals,
 };
 use oeconomicae_model::{
     AccountId, Adjustment, Budget, CycleId, Entry, EntryId, FiscalYearBook, FiscalYearId,
@@ -129,6 +129,8 @@ pub struct OverviewSummary {
     pub year_state: Option<YearState>,
     pub user_email: Option<String>,
     pub user_display_name: Option<String>,
+    /// The theme the signed-in user chose (`true` for dark); `None` until they choose one.
+    pub dark_theme: Option<bool>,
 }
 
 /// Who created an entry and who changed it last, as the household reads it: e-mails and the
@@ -196,6 +198,8 @@ pub enum SessionEvent {
     /// A change was written; the year is reloaded next.
     Saved,
     SaveFailed(String),
+    /// The chosen theme could not be kept in the user's profile; it applies until sign-out.
+    ThemeNotSaved(String),
 }
 
 /// Why an Auth request was made.
@@ -253,6 +257,11 @@ enum Completion {
         epoch: u64,
         /// Boxed: a year is much larger than the other completions.
         result: Result<Box<LoadedYear>, StorageError>,
+    },
+    /// The theme kept in the user's profile.
+    Theme {
+        epoch: u64,
+        result: Result<(), StorageError>,
     },
     /// The year the loaded one (`for_year`) was copied from.
     Previous {
@@ -344,6 +353,8 @@ pub struct Session {
     refreshing: bool,
     /// The household's members are being read again.
     refreshing_members: bool,
+    /// The user's theme is being written to their profile.
+    saving_theme: bool,
     /// The year list or a fiscal year is on its way.
     loading_year: bool,
     /// When the current session should be refreshed (Unix seconds).
@@ -384,6 +395,7 @@ impl Session {
             signing_in: false,
             refreshing: false,
             refreshing_members: false,
+            saving_theme: false,
             loading_year: false,
             refresh_at: None,
             auth_epoch: 0,
@@ -490,6 +502,14 @@ impl Session {
                         }
                     }
                 }
+                Completion::Theme { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.saving_theme = false;
+                        if let Err(err) = result {
+                            events.push(SessionEvent::ThemeNotSaved(err.to_string()));
+                        }
+                    }
+                }
                 Completion::Previous {
                     epoch,
                     for_year,
@@ -518,6 +538,7 @@ impl Session {
             || self.loading_year
             || self.saving
             || self.refreshing_members
+            || self.saving_theme
     }
 
     /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI
@@ -1124,6 +1145,7 @@ impl Session {
         self.refresh_at = None;
         self.refreshing = false;
         self.refreshing_members = false;
+        self.saving_theme = false;
         self.signing_in = false;
         self.loading_year = false;
         self.auth_epoch = self.auth_epoch.wrapping_add(1);
@@ -1262,6 +1284,19 @@ impl Session {
         )?)
     }
 
+    /// The cycle whose budget a new entry dated `date` in `section` counts against (for a card
+    /// section, the open statement's); `None` when it falls outside the loaded year.
+    pub fn budget_cycle_for(
+        &self,
+        section: SectionId,
+        date: CivilDate,
+    ) -> Result<Option<usize>, EngineError> {
+        let (year, _) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::budget_cycle_for(
+            year, section, date,
+        )?)
+    }
+
     /// The usual closing and due dates of `card`'s statement paid in cycle `cycle` (from the
     /// card's closing and due days), to pre-fill a new statement.
     pub fn default_statement(
@@ -1275,7 +1310,6 @@ impl Session {
         card_cmds::default_statement_dates(kind, range)
     }
 
-    /// Balance of `account` at the end of `as_of`.
     /// The loaded year's sections and items as inflows and outflows, for one cycle or the year.
     pub fn report(&self, period: Period) -> Result<Report, EngineError> {
         let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
@@ -1295,6 +1329,17 @@ impl Session {
         )?)
     }
 
+    /// What moved `account`'s balance in the loaded year, each line with the balance after it.
+    pub fn movements(&self, account: AccountId) -> Result<Vec<Movement>, EngineError> {
+        let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::movements(
+            year,
+            &data.records(),
+            account,
+        )?)
+    }
+
+    /// Balance of `account` at the end of `as_of`.
     pub fn balance(&self, account: AccountId, as_of: CivilDate) -> Result<Money, EngineError> {
         let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
         Ok(oeconomicae_analytics::balance(
@@ -1312,6 +1357,26 @@ impl Session {
     }
 
     /// Signs out here and on the server, and forgets the saved sign-in.
+    /// Keeps `dark` as the signed-in user's theme, in their profile; it applies at once, and a
+    /// failure arrives as [`SessionEvent::ThemeNotSaved`].
+    pub(crate) fn save_theme(&mut self, dark: bool) -> Result<(), EngineError> {
+        let (Some(client), Some(session)) = (&self.supabase, &mut self.supabase_session) else {
+            return Err(EngineError::Auth("nenhuma sessão ativa".to_string()));
+        };
+        session.dark_theme = Some(dark);
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.saving_theme = true;
+        client.save_theme(
+            &session.access_token,
+            dark,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Theme { epoch, result });
+            }),
+        );
+        Ok(())
+    }
+
     pub(crate) fn sign_out(&mut self) {
         if let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) {
             // Revokes the refresh token; nothing waits for the answer.
@@ -1345,6 +1410,7 @@ impl Session {
                 .supabase_session
                 .as_ref()
                 .and_then(|s| s.display_name.clone()),
+            dark_theme: self.supabase_session.as_ref().and_then(|s| s.dark_theme),
         }
     }
 
@@ -1494,6 +1560,7 @@ mod tests {
                 user_id: "uid".to_string(),
                 email: "user@example.com".to_string(),
                 display_name: Some("Maria".to_string()),
+                dark_theme: None,
                 expires_in: 3600,
             })
             .unwrap();

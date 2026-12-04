@@ -1,4 +1,4 @@
-//! Authentication commands.
+//! Authentication commands, and the signed-in user's profile.
 
 use serde_json::Value;
 
@@ -33,6 +33,15 @@ pub fn specs() -> Vec<CommandSpec> {
             params: "{}",
             enabled: signed_in,
             run: sign_out,
+        },
+        CommandSpec {
+            id: "profile.setTheme",
+            label: "Tema",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"dark":bool}"#,
+            enabled: signed_in,
+            run: set_theme,
         },
     ]
 }
@@ -96,5 +105,19 @@ fn signed_in(session: &Session) -> Result<(), String> {
 fn sign_out(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     no_params(params)?;
     session.sign_out();
+    Ok(Value::Null)
+}
+
+/// Keeps the theme in the user's profile, so it follows them to every device.
+fn set_theme(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    let dark = params
+        .as_object()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get("dark"))
+        .and_then(Value::as_bool)
+        .ok_or_else(|| {
+            EngineError::InvalidParams(r#"esperado {"dark": true ou false}"#.to_string())
+        })?;
+    session.save_theme(dark)?;
     Ok(Value::Null)
 }

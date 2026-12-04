@@ -160,7 +160,8 @@ cargo run -p oeconomicae-ui-egui --example snapshots            # PNGs in target
 cargo run -p oeconomicae-ui-egui --example snapshots -- <dir>
 ```
 
-Draws Ciclo, Cartão and Relatórios with the demo household on a fixed day, in both themes. It renders with
+Draws the login screen and every sidebar screen with the demo household on a fixed day, in both
+themes (Configurações shows the demo year read-only). It renders with
 wgpu, so it needs a GPU adapter; Mesa's software one (llvmpipe) works.
 
 ## Cross-platform checks
@@ -177,6 +178,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-04: the `snapshots` example pictures every screen (G24).
 - 2026-12-04: the `snapshots` example (gaps G16).
 - 2026-12-04: CI; `rust-toolchain.toml` brings clippy, rustfmt and the wasm target.
 - 2026-12-04: `configure_year` starts 2028 from 2027 (gaps G21).

@@ -9,9 +9,10 @@
 
 //! Numbers computed from a fiscal year and its records: money-account balances, budget status
 //! per section and cycle, the cycle view's totals and the reports (`docs/architecture.md` ›
-//! Settlement and balances, Cycle view, Reports). Nothing here is stored; everything is
+//! Settlement and balances, Cycle view, Reports) and each account's movements. Nothing here is stored; everything is
 //! recomputed from the records.
 
+mod account;
 mod cycle;
 mod report;
 
@@ -24,6 +25,7 @@ use oeconomicae_model::{
 use oeconomicae_money::{Money, MoneyError};
 use oeconomicae_time::CivilDate;
 
+pub use account::{Movement, MovementKind, movements};
 pub use cycle::{Column, CycleTotals, Reserve, SubsheetTotal, cycle_totals};
 pub use report::{
     BalanceHistory, ItemReport, Period, Report, SectionReport, Totals, balance_history, report,

@@ -38,9 +38,10 @@ Add these as the screens that need them land:
 
 ## Screens
 
-The screens today are the `Screen` enum in `crates/ui-egui/src/state.rs` (Visão Geral, Contas,
-Lançamentos, Orçamentos, Relatórios, Conciliação, Configurações); login, Ciclo (the main screen,
-first in the sidebar), the account list, Cartão, Relatórios and Configurações draw something. After sign-in, a user with no household or no
+The screens today are login and the `Screen` enum in `crates/ui-egui/src/state.rs`, in sidebar
+order: Ciclo (the main screen), Lançar, Cartão, Contas, Orçamentos, Relatórios, Configurações.
+The login screen and the top bar have the theme button; the chosen theme is kept in the user's
+profile, and until one is chosen the app follows the system's. After sign-in, a user with no household or no
 fiscal year lands on Configurações. Forms take amounts as `1.234,56` (also `1234,56` or `12.50`)
 and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The target set, from
 `docs/sheets/gemini.md`:
@@ -52,6 +53,8 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 | Seção | one subsheet section (e.g. Débito, Crédito, Combustível, Parceladas): budget if it has one, entries, total, balance (may be negative) | §2.2, §3.2 |
 | Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (settles everything on it) | §3.2.3, §3.3 |
 | Lançar | quick entry: amount, description, section, date (defaults to today). A card purchase goes to the open statement's budget and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
+| Contas | each account's opening balance and balance today (a card: statement days, who pays it); a money account's movements in a cycle or the year, each with the balance after it, to compare with the bank | §2.1, §2.4 |
+| Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo) | §3.2.2 |
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
 | Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members; theme. Year setup is read-only while the year operates | §2.2, §2.3, §3.1 |
 
@@ -83,12 +86,14 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 ## Visual checks
 
 Check both themes and both layouts with synthetic data. `cargo run -p oeconomicae-ui-egui
---example snapshots` saves Ciclo, Cartão and Relatórios with the demo household in both themes as PNG
-(`target/snapshots`); for other screens, run the app and screenshot it. Pictures go in the PR
+--example snapshots` saves the login screen and every sidebar screen with the demo household in both themes as PNG
+(`target/snapshots`); for a signed-in Configurações, run the app and screenshot it. Pictures go in the PR
 description.
 
 ## Revision history
 
+- 2026-12-04: Lançar, Contas and Orçamentos; Conciliação left the sidebar; the theme on the login
+  screen, kept in the user's profile (G24).
 - 2026-12-04: the Relatórios screen.
 - 2026-12-04: pt-BR format in one place (G15); the `snapshots` example (G16).
 - 2026-12-03: the Cartão screen; changing a screen's cycle or account redraws it next frame.

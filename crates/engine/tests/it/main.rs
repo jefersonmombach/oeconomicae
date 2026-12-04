@@ -14,6 +14,8 @@ mod config;
 #[cfg(test)]
 mod members;
 #[cfg(test)]
+mod profile;
+#[cfg(test)]
 mod records;
 #[cfg(test)]
 mod refresh;

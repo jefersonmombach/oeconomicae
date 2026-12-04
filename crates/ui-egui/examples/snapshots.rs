@@ -1,6 +1,6 @@
-//! The visual check (gaps G16): draws the app offscreen with the synthetic demo household and
-//! saves the Ciclo, Cartão and Relatórios screens, in the light and the dark theme, as PNG.
-//! (Configurações needs a signed-in household, which the demo does not have.)
+//! The visual check (gaps G16): draws the app offscreen and saves the login screen and every
+//! screen of the sidebar with the synthetic demo household, in the light and the dark theme, as
+//! PNG. (Configurações shows only the demo year, read-only: the demo has no signed-in household.)
 //!
 //! ```sh
 //! cargo run -p oeconomicae-ui-egui --example snapshots -- [output dir]   # default: target/snapshots
@@ -28,10 +28,16 @@ const HEIGHT: u32 = 800;
 const HARNESS_MARGIN: u32 = 8;
 
 /// The pictures: file name and the sidebar entry that opens the screen.
-const SCREENS: [(&str, &str); 3] = [
-    ("ciclo", "Ciclo"),
-    ("cartao", "Cartão"),
-    ("relatorios", "Relatórios"),
+/// `None` is the login screen, drawn without the demo household.
+const SCREENS: [(&str, Option<&str>); 8] = [
+    ("entrada", None),
+    ("ciclo", Some("Ciclo")),
+    ("lancar", Some("Lançar")),
+    ("cartao", Some("Cartão")),
+    ("contas", Some("Contas")),
+    ("orcamentos", Some("Orçamentos")),
+    ("relatorios", Some("Relatórios")),
+    ("configuracoes", Some("Configurações")),
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -42,11 +48,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     for dark in [false, true] {
         let theme = if dark { "escuro" } else { "claro" };
         for (name, label) in SCREENS {
-            let mut harness = demo_app()?;
+            let mut harness = app(label.is_some())?;
             if dark {
                 click(&mut harness, "Tema: Claro")?;
             }
-            click(&mut harness, label)?;
+            if let Some(label) = label {
+                click(&mut harness, label)?;
+            }
             // Without a pointer over it, nothing is hovered and no cursor is drawn.
             harness.event(egui::Event::PointerGone);
             harness.try_run().map_err(|err| err.to_string())?;
@@ -62,15 +70,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The app with the demo household on a fixed day, drawn once.
-fn demo_app() -> Result<Harness<'static, OeconomicaeApp>, Box<dyn Error>> {
+/// The app on a fixed day, with the demo household or at the login screen, drawn once.
+fn app(demo: bool) -> Result<Harness<'static, OeconomicaeApp>, Box<dyn Error>> {
     let today = CivilDate::new(2027, 3, 10)?;
     let mut launch = AppLaunchConfig::new(
         Arc::new(FixedClock(today)),
         Arc::new(SequentialIds::default()),
         oeconomicae_storage::platform_transport(),
     );
-    launch.demo = true;
+    launch.demo = demo;
     Ok(Harness::builder()
         .with_size(egui::vec2(
             (WIDTH + 2 * HARNESS_MARGIN) as f32,

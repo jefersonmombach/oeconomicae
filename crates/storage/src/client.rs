@@ -30,6 +30,10 @@ pub struct SupabaseSession {
     pub user_id: String,
     pub email: String,
     pub display_name: Option<String>,
+    /// The theme the user chose (`true` for dark), kept in their Auth profile; `None` until
+    /// they choose one.
+    #[serde(default)]
+    pub dark_theme: Option<bool>,
     /// Seconds the access token stays valid from when it was issued.
     pub expires_in: u64,
 }
@@ -65,6 +69,7 @@ struct AuthUserMetadata {
     display_name: Option<String>,
     full_name: Option<String>,
     name: Option<String>,
+    theme: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +180,40 @@ impl SupabaseClient {
             url: format!("{}/auth/v1/logout?scope=local", self.config.url),
             headers,
             body: None,
+        };
+        self.transport.fetch(
+            request,
+            Box::new(move |result| {
+                on_done(result.and_then(|response| {
+                    if (200..300).contains(&response.status) {
+                        Ok(())
+                    } else {
+                        Err(auth_error(
+                            response.status,
+                            &String::from_utf8_lossy(&response.body),
+                        ))
+                    }
+                }));
+            }),
+        );
+    }
+
+    /// Keeps the user's theme in their Auth profile (`user_metadata.theme`, `dark` or `light`),
+    /// so it follows them to every device.
+    pub fn save_theme(&self, access_token: &str, dark: bool, on_done: OnDone<()>) {
+        let mut headers = self.auth_headers();
+        headers.push((
+            "Authorization".to_string(),
+            format!("Bearer {access_token}"),
+        ));
+        headers.push(("Content-Type".to_string(), "application/json".to_string()));
+        let theme = if dark { "dark" } else { "light" };
+        let body = serde_json::json!({ "data": { "theme": theme } });
+        let request = HttpRequest {
+            method: Method::Put,
+            url: format!("{}/auth/v1/user", self.config.url),
+            headers,
+            body: Some(body.to_string().into_bytes()),
         };
         self.transport.fetch(
             request,
@@ -380,9 +419,15 @@ pub fn parse_auth_response(
     if (200..300).contains(&status) {
         let parsed: AuthTokenResponse = serde_json::from_str(body)
             .map_err(|e| StorageError::InvalidResponse(format!("JSON inválido: {e}")))?;
-        let display_name = parsed
-            .user
-            .user_metadata
+        let metadata = parsed.user.user_metadata;
+        let dark_theme = metadata
+            .as_ref()
+            .and_then(|meta| match meta.theme.as_deref() {
+                Some("dark") => Some(true),
+                Some("light") => Some(false),
+                _ => None,
+            });
+        let display_name = metadata
             .and_then(|meta| meta.display_name.or(meta.full_name).or(meta.name))
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
@@ -395,6 +440,7 @@ pub fn parse_auth_response(
                 .email
                 .unwrap_or_else(|| fallback_email.to_string()),
             display_name,
+            dark_theme,
             expires_in: parsed.expires_in.unwrap_or(DEFAULT_EXPIRES_IN_SECONDS),
         });
     }

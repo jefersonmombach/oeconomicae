@@ -147,6 +147,13 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState,
             tokens.text_muted,
             "Entre com sua conta para configurar a família e os exercícios.",
         );
+        // The demo household's year, to read: without a sign-in nobody owns it.
+        if let Some(book) = session.fiscal_year().cloned() {
+            ui.add_space(12.0);
+            egui::ScrollArea::both().show(ui, |ui| {
+                year(ui, session, state, tokens, &book);
+            });
+        }
         return;
     }
     if overview.saving {

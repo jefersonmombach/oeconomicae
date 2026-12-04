@@ -15,4 +15,6 @@ mod forms;
 #[cfg(test)]
 mod reports;
 #[cfg(test)]
+mod screens;
+#[cfg(test)]
 mod settings;

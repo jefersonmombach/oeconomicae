@@ -201,6 +201,15 @@ supabase.anon_key = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test
         assert_eq!(session.user_id, "u-1");
         assert_eq!(session.email, "user@example.com");
         assert_eq!(session.display_name.as_deref(), Some("Maria Silva"));
+        // No theme chosen yet; a chosen one comes back from the profile.
+        assert_eq!(session.dark_theme, None);
+        let dark = ok_json.replace(r#""display_name""#, r#""theme": "dark", "display_name""#);
+        assert_eq!(
+            parse_auth_response(200, &dark, "").unwrap().dark_theme,
+            Some(true)
+        );
+        let odd = ok_json.replace(r#""display_name""#, r#""theme": "sepia", "display_name""#);
+        assert_eq!(parse_auth_response(200, &odd, "").unwrap().dark_theme, None);
         // Without `expires_in`, Supabase's default lifetime.
         assert_eq!(session.expires_in, 3600);
         let short = ok_json.replace(r#""refresh_token""#, r#""expires_in": 90, "refresh_token""#);

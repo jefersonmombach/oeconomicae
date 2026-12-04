@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod household;
 #[cfg(test)]
+mod movements;
+#[cfg(test)]
 mod numbers;
 #[cfg(test)]
 mod reports;

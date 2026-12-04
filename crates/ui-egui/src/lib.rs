@@ -7,10 +7,13 @@
     clippy::unreachable
 )]
 
+pub mod accounts;
+pub mod budgets;
 pub mod card;
 pub mod cycle;
 pub mod format;
 pub mod forms;
+pub mod quick_entry;
 pub mod reports;
 pub mod settings;
 pub mod state;
@@ -107,20 +110,42 @@ impl OeconomicaeApp {
         }
     }
 
-    /// Gives `ctx` the colours of the chosen theme when they are not applied yet.
+    /// Gives `ctx` the colours of the chosen theme, or of the system's while none is chosen,
+    /// when they are not applied yet.
     fn sync_visuals(&mut self, ctx: &egui::Context) {
-        let dark = self.ui_state.dark_mode;
+        let dark = self
+            .ui_state
+            .dark_mode
+            .unwrap_or_else(|| ctx.system_theme() == Some(egui::Theme::Dark));
         if self.visuals_dark != Some(dark) {
-            self.tokens().apply_visuals(ctx, dark);
+            Tokens::for_theme(dark).apply_visuals(ctx, dark);
             self.visuals_dark = Some(dark);
         }
     }
 
     fn tokens(&self) -> Tokens {
-        if self.ui_state.dark_mode {
-            Tokens::dark()
-        } else {
-            Tokens::light()
+        Tokens::for_theme(self.visuals_dark.unwrap_or(false))
+    }
+
+    /// The button that switches between the light and the dark theme. A signed-in user's choice
+    /// is kept in their profile.
+    fn theme_button(&mut self, ui: &mut egui::Ui) {
+        let dark = self.visuals_dark.unwrap_or(false);
+        let label = if dark { "Tema: Escuro" } else { "Tema: Claro" };
+        if !ui.button(label).clicked() {
+            return;
+        }
+        self.ui_state.dark_mode = Some(!dark);
+        self.sync_visuals(&ui.ctx().clone());
+        if self.session.overview().supabase_connected
+            && let Err(err) = self
+                .session
+                .dispatch("profile.setTheme", &json!({ "dark": !dark }))
+        {
+            self.ui_state.last_error = Some(format!(
+                "O tema não ficará salvo: {}",
+                self.session.explain(&err)
+            ));
         }
     }
 
@@ -148,6 +173,10 @@ impl OeconomicaeApp {
                 SessionEvent::SignedIn => {
                     self.ui_state.login_error = None;
                     self.ui_state.auth_state = AuthScreenState::Authenticated;
+                    // The theme kept in the profile wins over this device's.
+                    if let Some(dark) = self.session.overview().dark_theme {
+                        self.ui_state.dark_mode = Some(dark);
+                    }
                 }
                 SessionEvent::SignInFailed(err) => self.ui_state.login_error = Some(err),
                 SessionEvent::ConfirmationSent(email) => {
@@ -170,6 +199,8 @@ impl OeconomicaeApp {
                     self.ui_state.cycle.on_year_loaded(label);
                     self.ui_state.card.on_year_loaded(label);
                     self.ui_state.reports.on_year_loaded(label);
+                    self.ui_state.quick_entry.on_year_loaded(label);
+                    self.ui_state.accounts.on_year_loaded(label);
                 }
                 // Nothing to show yet: setting up comes first.
                 SessionEvent::NoFiscalYear | SessionEvent::NoHousehold => {
@@ -180,13 +211,18 @@ impl OeconomicaeApp {
                     self.ui_state.settings.on_saved();
                     self.ui_state.cycle.on_saved();
                     self.ui_state.card.on_saved();
+                    self.ui_state.quick_entry.on_saved();
                 }
                 SessionEvent::SaveFailed(err) => {
                     let message = format!("Não foi possível salvar: {err}");
                     self.ui_state.settings.on_failed(message.clone());
                     self.ui_state.cycle.on_failed(message.clone());
                     self.ui_state.card.on_failed(message.clone());
+                    self.ui_state.quick_entry.on_failed(message.clone());
                     self.ui_state.last_error = Some(message);
+                }
+                SessionEvent::ThemeNotSaved(err) => {
+                    self.ui_state.last_error = Some(format!("O tema não ficou salvo: {err}"));
                 }
                 SessionEvent::YearLoadFailed(err) => {
                     self.ui_state.last_error =
@@ -300,6 +336,8 @@ impl OeconomicaeApp {
                             }
                         });
                     });
+                ui.add_space(8.0);
+                self.theme_button(ui);
             });
         });
     }
@@ -340,15 +378,7 @@ impl OeconomicaeApp {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let theme_label = if self.ui_state.dark_mode {
-                        "Tema: Escuro"
-                    } else {
-                        "Tema: Claro"
-                    };
-                    if ui.button(theme_label).clicked() {
-                        self.ui_state.dark_mode = !self.ui_state.dark_mode;
-                        self.sync_visuals(&ctx);
-                    }
+                    self.theme_button(ui);
 
                     if overview.supabase_connected {
                         if ui.button("Sair").clicked() {
@@ -422,20 +452,18 @@ impl OeconomicaeApp {
                 Screen::Settings => {
                     settings::show(ui, &mut self.session, &mut self.ui_state.settings, tokens);
                 }
-                Screen::Accounts => {
-                    for account in self.session.accounts() {
-                        ui.horizontal(|ui| {
-                            ui.label(&account.name);
-                            ui.colored_label(tokens.text_muted, account.currency().as_str());
-                        });
-                    }
-                }
-                other => {
-                    ui.colored_label(
-                        tokens.text_muted,
-                        format!("Tela `{}` em construção.", other.label()),
+                Screen::Entry => {
+                    quick_entry::show(
+                        ui,
+                        &mut self.session,
+                        &mut self.ui_state.quick_entry,
+                        tokens,
                     );
                 }
+                Screen::Accounts => {
+                    accounts::show(ui, &self.session, &mut self.ui_state.accounts, tokens);
+                }
+                Screen::Budgets => budgets::show(ui, &self.session, tokens),
             }
         });
     }

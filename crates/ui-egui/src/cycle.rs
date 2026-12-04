@@ -478,20 +478,12 @@ fn header(
     range: Cycle,
     closed: bool,
 ) {
-    let label = |index: usize, c: &Cycle| {
-        format!(
-            "Ciclo {} · {} a {}",
-            index + 1,
-            format::date(c.start()),
-            format::date(c.end())
-        )
-    };
     ui.horizontal(|ui| {
         egui::ComboBox::from_id_salt("cycle_picker")
-            .selected_text(label(cycle, &range))
+            .selected_text(format::cycle(cycle, range))
             .show_ui(ui, |ui| {
                 for (index, c) in book.calendar().cycles().iter().enumerate() {
-                    let mut text = label(index, c);
+                    let mut text = format::cycle(index, *c);
                     if session.is_cycle_closed(index) {
                         text.push_str(" · fechado");
                     }

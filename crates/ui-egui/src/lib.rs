@@ -68,10 +68,12 @@ impl AppLaunchConfig {
 pub struct OeconomicaeApp {
     session: Session,
     ui_state: UiState,
+    /// The theme whose colours the egui context has (`None` before the first frame).
+    visuals_dark: Option<bool>,
 }
 
 impl OeconomicaeApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, launch: AppLaunchConfig) -> Self {
+    pub fn new(launch: AppLaunchConfig) -> Self {
         let mut ui_state = UiState {
             config_source_label: launch.config_source_label,
             config_hint: launch.config_hint,
@@ -86,13 +88,6 @@ impl OeconomicaeApp {
             }
         };
 
-        let tokens = if ui_state.dark_mode {
-            Tokens::dark()
-        } else {
-            Tokens::light()
-        };
-        tokens.apply_visuals(&cc.egui_ctx, ui_state.dark_mode);
-
         let supabase = supabase_config.map(|config| SupabaseClient::new(config, launch.transport));
         let mut session = Session::new(launch.clock, launch.ids, supabase);
         if launch.demo {
@@ -104,7 +99,20 @@ impl OeconomicaeApp {
             session.set_token_store(store);
         }
 
-        Self { session, ui_state }
+        Self {
+            session,
+            ui_state,
+            visuals_dark: None,
+        }
+    }
+
+    /// Gives `ctx` the colours of the chosen theme when they are not applied yet.
+    fn sync_visuals(&mut self, ctx: &egui::Context) {
+        let dark = self.ui_state.dark_mode;
+        if self.visuals_dark != Some(dark) {
+            self.tokens().apply_visuals(ctx, dark);
+            self.visuals_dark = Some(dark);
+        }
     }
 
     fn tokens(&self) -> Tokens {
@@ -293,11 +301,11 @@ impl OeconomicaeApp {
             });
         });
     }
-}
 
-impl eframe::App for OeconomicaeApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// Draws one frame of the app into `ui`, the whole window.
+    pub fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.sync_visuals(&ctx);
         self.poll_session(&ctx);
         let tokens = self.tokens();
 
@@ -313,8 +321,11 @@ impl eframe::App for OeconomicaeApp {
                 ui.heading("Oeconomicae");
                 ui.separator();
                 match (overview.fiscal_year, overview.current_cycle) {
-                    (Some(year), Some(cycle)) => {
-                        ui.label(format!("Exercício {year} · Ciclo {cycle}"));
+                    (Some(year), Some((index, cycle))) => {
+                        ui.label(format!(
+                            "Exercício {year} · {}",
+                            format::cycle(index, cycle)
+                        ));
                     }
                     (Some(year), None) => {
                         ui.label(format!("Exercício {year} · hoje está fora dos ciclos"));
@@ -334,7 +345,7 @@ impl eframe::App for OeconomicaeApp {
                     };
                     if ui.button(theme_label).clicked() {
                         self.ui_state.dark_mode = !self.ui_state.dark_mode;
-                        self.tokens().apply_visuals(&ctx, self.ui_state.dark_mode);
+                        self.sync_visuals(&ctx);
                     }
 
                     if overview.supabase_connected {
@@ -422,5 +433,11 @@ impl eframe::App for OeconomicaeApp {
                 }
             }
         });
+    }
+}
+
+impl eframe::App for OeconomicaeApp {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.show(ui);
     }
 }

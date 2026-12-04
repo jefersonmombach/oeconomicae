@@ -100,9 +100,9 @@ What exists today (everything else in `docs/architecture.md` is planned):
 
 ```text
 crates/money     L0  Money (i128 minor units), CurrencyCode (BRL), checked arithmetic, split,
-                     decimal text
+                     decimal text, Brazilian text (1.234,56)
 crates/time      L0  CivilDate (on chrono, ISO text), YearMonth, Cycle, FiscalYear (contiguous cycles),
-                     Timestamp / LocalDateTime
+                     Timestamp / LocalDateTime, Brazilian text (24/12/2026, 24/Dez a 23/Jan)
 crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
                      (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
@@ -123,7 +123,7 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
 crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta), sidebar shell, Ciclo
                      (cycle.rs), Cartão (card.rs), Configurações (settings.rs, with Família;
                      forms.rs and format.rs turn pt-BR input into command params),
-                     theme::Tokens, UiState
+                     theme::Tokens, UiState; examples/snapshots.rs saves screens as PNG
 apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop binary used for
                      development (src/desktop.rs: `--config <file>` / `OECONOMICAE_CONFIG`,
                      `--demo`); the only place that reads the clock (`LocalClock`) and

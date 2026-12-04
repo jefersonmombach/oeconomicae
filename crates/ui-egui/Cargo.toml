@@ -12,5 +12,11 @@ oeconomicae-model = { path = "../model" }
 oeconomicae-money = { path = "../money" }
 oeconomicae-time = { path = "../time" }
 
+[dev-dependencies]
+# The `snapshots` example (gaps G16): drives the app offscreen and saves what it draws as PNG.
+egui_kittest = { version = "0.35.0", features = ["wgpu"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+oeconomicae-storage = { path = "../storage" }
+
 [lints]
 workspace = true

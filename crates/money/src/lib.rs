@@ -237,6 +237,30 @@ impl Money {
             _ => format!("{sign}{magnitude}"),
         }
     }
+
+    /// The amount as Brazilians write it, with thousand dots and a decimal comma (`-1.234,50`).
+    /// The app's screens and messages show amounts this way.
+    pub fn to_br_string(self) -> String {
+        let decimal = self.to_decimal_string();
+        let (sign, digits) = match decimal.strip_prefix('-') {
+            Some(rest) => ("-", rest),
+            None => ("", decimal.as_str()),
+        };
+        let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+        let mut text = String::with_capacity(decimal.len().saturating_add(whole.len() / 3));
+        text.push_str(sign);
+        for (index, digit) in whole.chars().enumerate() {
+            if index > 0 && (whole.len() - index) % 3 == 0 {
+                text.push('.');
+            }
+            text.push(digit);
+        }
+        if !fraction.is_empty() {
+            text.push(',');
+            text.push_str(fraction);
+        }
+        text
+    }
 }
 
 #[cfg(test)]
@@ -323,6 +347,28 @@ mod tests {
         let jpy = CurrencyCode::new("JPY", 0).unwrap();
         assert_eq!(Money::new(-1500, jpy).to_decimal_string(), "-1500");
         assert_eq!(Money::from_decimal_str("1500", jpy).unwrap().minor(), 1500);
+    }
+
+    #[test]
+    fn brazilian_text_groups_thousands_with_dots_and_uses_a_decimal_comma() {
+        let brl = CurrencyCode::BRL;
+        for (minor, written) in [
+            (0, "0,00"),
+            (5, "0,05"),
+            (99_999, "999,99"),
+            (123_456, "1.234,56"),
+            (-1_250, "-12,50"),
+            (-12_345_678, "-123.456,78"),
+            (100_000_000, "1.000.000,00"),
+        ] {
+            assert_eq!(Money::new(minor, brl).to_br_string(), written);
+        }
+        let jpy = CurrencyCode::new("JPY", 0).unwrap();
+        assert_eq!(Money::new(-1_234_567, jpy).to_br_string(), "-1.234.567");
+        assert_eq!(
+            Money::new(i128::MIN, brl).to_br_string(),
+            "-1.701.411.834.604.692.317.316.873.037.158.841.057,28"
+        );
     }
 
     #[test]

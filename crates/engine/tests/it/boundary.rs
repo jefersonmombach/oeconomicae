@@ -260,7 +260,7 @@ fn a_year_starts_only_once_the_one_it_came_from_is_over() {
     assert_ne!(dropped, year_2028(true));
     let lost = start(&mut with_2027(&dropped, &year_2027(true, false)).0).unwrap_err();
     assert!(
-        lost.contains("a conta Conta termina 2027 com R$ 6400,00"),
+        lost.contains("a conta Conta termina 2027 com R$ 6.400,00"),
         "{lost}"
     );
 }

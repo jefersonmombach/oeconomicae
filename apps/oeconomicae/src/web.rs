@@ -67,7 +67,7 @@ async fn run(launch: AppLaunchConfig) {
         .start(
             canvas,
             eframe::WebOptions::default(),
-            Box::new(move |cc| Ok(Box::new(OeconomicaeApp::new(cc, launch)))),
+            Box::new(move |_cc| Ok(Box::new(OeconomicaeApp::new(launch)))),
         )
         .await;
     match started {

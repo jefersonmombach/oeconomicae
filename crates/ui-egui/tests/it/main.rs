@@ -1,6 +1,9 @@
-//! UI integration tests: one binary per crate. They cover what the forms send, not drawing.
+//! UI integration tests: one binary per crate. They cover what the forms send and, through
+//! the accessibility tree, what the app shows; pixels are left to the `snapshots` example.
 
 // `cfg(test)` marks the helpers as test code, where `clippy.toml` allows `unwrap`.
+#[cfg(test)]
+mod app;
 #[cfg(test)]
 mod card;
 #[cfg(test)]

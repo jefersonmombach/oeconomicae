@@ -67,7 +67,9 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 
 - UI text is Brazilian Portuguese, written directly in the code for now.
 - Amounts `1.234,56` (with `R$` where a column header does not say it); dates `dd/mm/aaaa`;
-  cycles as `24-Dez à 27-Jan`. Formatting lives in one place (gaps G15).
+  cycles as `24/Dez a 27/Jan` (`Ciclo 1 · 24/Dez a 27/Jan` in pickers). The text comes from
+  `Money::to_br_string` and the `to_br_string` of `oeconomicae-time`; `ui-egui/src/format.rs`
+  uses them and reads typed text back. Do not format amounts or dates anywhere else.
 
 ## Accessibility
 
@@ -80,11 +82,14 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 
 ## Visual checks
 
-Check both themes and both layouts with synthetic data. There is no offscreen snapshot tool yet
-(gaps G16); run the app and screenshot it. Screenshots go in the PR description.
+Check both themes and both layouts with synthetic data. `cargo run -p oeconomicae-ui-egui
+--example snapshots` saves Ciclo and Cartão with the demo household in both themes as PNG
+(`target/snapshots`); for other screens, run the app and screenshot it. Pictures go in the PR
+description.
 
 ## Revision history
 
+- 2026-12-04: pt-BR format in one place (G15); the `snapshots` example (G16).
 - 2026-12-03: the Cartão screen; changing a screen's cycle or account redraws it next frame.
 - 2026-12-03: the Ciclo screen replaces Visão Geral; `over_budget` token.
 - 2026-12-03: the Configurações screen exists; pt-BR input for amounts and dates.

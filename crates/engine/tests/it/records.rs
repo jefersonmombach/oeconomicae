@@ -340,7 +340,7 @@ fn a_cycle_closes_against_the_bank_balance() {
         .unwrap_err();
     let message = err.to_string();
     assert!(
-        message.contains("6500,00") && message.contains("-12,50"),
+        message.contains("R$ 6.500,00") && message.contains("R$ -12,50"),
         "{message}"
     );
     assert!(sent(&transport).is_empty());

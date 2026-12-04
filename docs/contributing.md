@@ -82,8 +82,11 @@ Every registered command is also run automatically against hostile params in eve
 ## UI
 
 - Colours and sizes come from `theme::Tokens`; add a token rather than a literal.
-- Check both themes and both layouts (wide and phone). Until an offscreen snapshot tool exists,
-  run the app and take a screenshot.
+- Check both themes and both layouts (wide and phone): `cargo run -p oeconomicae-ui-egui
+  --example snapshots` pictures Ciclo and Cartão; for the rest, run the app and take a
+  screenshot.
+- Amounts and dates on screen and in messages go through `Money::to_br_string` and the
+  `to_br_string` of `oeconomicae-time` (see `docs/ui-design.md` › Language and number format).
 - Use synthetic data in screenshots. Attach them to the PR description; do not commit them.
 
 ## Commits and pull requests
@@ -111,6 +114,7 @@ Every registered command is also run automatically against hostile params in eve
 
 ## Revision history
 
+- 2026-12-04: the `snapshots` example; one pt-BR format.
 - 2026-12-04: CI runs the checks on every push to `main` and every pull request.
 - 2026-12-02: no double entry; sections are configuration; commands respect frozen configuration.
 - 2026-12-02: aligned with `docs/sheets/gemini.md`: BRL only, cycles, planning layer, commands write

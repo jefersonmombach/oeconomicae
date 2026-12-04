@@ -124,9 +124,9 @@ pub fn run() -> ExitCode {
     match eframe::run_native(
         "Oeconomicae",
         options,
-        Box::new(move |cc| {
+        Box::new(move |_cc| {
             Ok(Box::new(DesktopApp {
-                app: OeconomicaeApp::new(cc, launch_config),
+                app: OeconomicaeApp::new(launch_config),
                 maximize_attempts: MAXIMIZE_ATTEMPTS,
             }))
         }),

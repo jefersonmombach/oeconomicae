@@ -153,6 +153,16 @@ API_URL=$API_URL PUBLISHABLE_KEY=$PUBLISHABLE_KEY cargo run -p oeconomicae-engin
  Tests use synthetic users and data and roll back.
 `supabase db push` to the live project needs the owner's approval (`AGENTS.md` rule 2).
 
+## Visual checks
+
+```sh
+cargo run -p oeconomicae-ui-egui --example snapshots            # PNGs in target/snapshots
+cargo run -p oeconomicae-ui-egui --example snapshots -- <dir>
+```
+
+Draws Ciclo and Cartão with the demo household on a fixed day, in both themes. It renders with
+wgpu, so it needs a GPU adapter; Mesa's software one (llvmpipe) works.
+
 ## Cross-platform checks
 
 ```sh
@@ -167,6 +177,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-04: the `snapshots` example (gaps G16).
 - 2026-12-04: CI; `rust-toolchain.toml` brings clippy, rustfmt and the wasm target.
 - 2026-12-04: `configure_year` starts 2028 from 2027 (gaps G21).
 - 2026-12-04: `trunk serve` on port 8765; `OECONOMICAE_CONFIG` for the web build.

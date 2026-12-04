@@ -6,7 +6,6 @@
 use oeconomicae_model::{
     AccountId, Budget, Entry, EntryId, Flow, SectionId, Settlement, Transfer, TransferId, YearState,
 };
-use oeconomicae_money::Money;
 use oeconomicae_storage::Method;
 use oeconomicae_time::{CivilDate, Cycle};
 use serde_json::{Map, Value, json};
@@ -113,11 +112,6 @@ fn owner_operating(session: &Session) -> Result<(), String> {
 
 pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
-}
-
-/// Decimal text in the Brazilian way, for messages (`-12,50`).
-fn reais(money: Money) -> String {
-    money.to_decimal_string().replace('.', ",")
 }
 
 /// The index of the cycle that holds `date`.
@@ -565,8 +559,8 @@ fn close_cycle(session: &mut Session, params: &Value) -> Result<Value, EngineErr
         return Err(invalid(format!(
             "o saldo do banco difere do calculado (R$ {}) em R$ {}; informe o motivo para \
              registrar a diferença como ajuste",
-            reais(computed),
-            reais(difference)
+            computed.to_br_string(),
+            difference.to_br_string()
         )));
     }
     let cycle_id = session

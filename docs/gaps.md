@@ -188,13 +188,24 @@ context before the first request. Done: Android builds from the same `ui-egui`, 
 touch-friendly quick-entry screen for spending and a layout for narrow screens, and reports by
 section.
 
-### G15. Text and number format
-UI strings are hardcoded Portuguese (fine); amounts are not formatted as `1.234,56`. Done:
-pt-BR number and date formatting in one place.
+### G15. Text and number format — done 2026-12-04
+Amounts are written by `Money::to_br_string` (`-1.234,56`), dates and times by the
+`to_br_string` of `oeconomicae-time` (`24/12/2026`, `24/12/2026 10:19`) and cycles by
+`Cycle::to_br_string` (`24/Dez a 23/Jan`, as `docs/sheets/gemini.md` §3.1 writes them); the
+engine's messages and the UI (`ui-egui/src/format.rs`, which also reads typed text back) use
+them. Fixed on the way: the top bar showed today's cycle as `2027-02-24..2027-03-23`, and the
+engine's messages wrote amounts without thousand dots. Checked with unit tests, a UI test that
+reads the app's accessibility tree, and in the web app. Was: amounts not formatted as
+`1.234,56`; done: pt-BR number and date formatting in one place.
 
-### G16. Visual check tool
-No offscreen snapshot example. Done: an `ui-egui` example that renders a screen with synthetic data
-to a PNG in both themes.
+### G16. Visual check tool — done 2026-12-04
+`cargo run -p oeconomicae-ui-egui --example snapshots -- [dir]` draws the app offscreen
+(`egui_kittest` with wgpu; a software adapter is enough) with the demo household on a fixed day
+and saves Ciclo and Cartão in the light and the dark theme as PNG (default `target/snapshots`).
+`OeconomicaeApp::new` no longer needs eframe's creation context and `OeconomicaeApp::show`
+draws a frame, so the harness drives the real app; its tests also read the app's accessibility
+tree without a GPU (`tests/it/app.rs`). Configurações is not pictured: it needs a signed-in
+household. Was: no offscreen snapshot example.
 
 ### G21. Card items across the year boundary — done 2026-12-04
 The owner's rule (`docs/sheets/gemini.md` §5, 2026-12-04): a card purchase lives in the year it
@@ -218,6 +229,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-04: G15 and G16 done.
 - 2026-12-04: G13 done.
 - 2026-12-04: G5 done.
 - 2026-12-04: G21 done.

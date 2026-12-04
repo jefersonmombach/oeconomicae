@@ -76,7 +76,7 @@ pub(crate) fn carry_into(session: &Session, book: &FiscalYearBook) -> Result<Car
             return Err(invalid(format!(
                 "a conta {} termina {before} com R$ {}; ela precisa continuar em {label}",
                 account.name,
-                closing.to_decimal_string().replace('.', ",")
+                closing.to_br_string()
             )));
         }
     }

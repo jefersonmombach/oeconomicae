@@ -133,3 +133,10 @@ fn the_hover_over_an_entry_says_who_created_and_changed_it() {
          Alterado em 05/12/2026 18:30 (autor desconhecido)"
     );
 }
+
+#[test]
+fn a_cycle_in_a_picker_reads_like_the_spreadsheet() {
+    let date = |y, m, d| CivilDate::new(y, m, d).unwrap();
+    let first = oeconomicae_time::Cycle::new(date(2026, 12, 24), date(2027, 1, 23)).unwrap();
+    assert_eq!(cycle(0, first), "Ciclo 1 · 24/Dez a 23/Jan");
+}

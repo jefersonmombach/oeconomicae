@@ -1,34 +1,19 @@
-//! Amounts and dates as Brazilians read and type them (`1.234,56`, `24/12/2026`), turned into
-//! the forms the engine takes (`1234.56`, `2026-12-24`). The engine checks the values; this only
-//! translates the notation. (The full number and date format work is gaps G15.)
+//! Amounts, dates and cycles as Brazilians read and type them (`1.234,56`, `24/12/2026`,
+//! `24/Dez a 23/Jan`), and typed text turned into the forms the engine takes (`1234.56`,
+//! `2026-12-24`). The engine checks the values; this only translates the notation. The text
+//! itself comes from `Money::to_br_string` and the `to_br_string` of `oeconomicae-time`, which
+//! the engine's messages use too.
 
 use oeconomicae_engine::{Authorship, Stamp};
 use oeconomicae_money::Money;
-use oeconomicae_time::CivilDate;
+use oeconomicae_time::{CivilDate, Cycle};
 
 /// Longest amount or date text accepted from a field.
 const MAX_INPUT_CHARS: usize = 32;
 
 /// `money` as `1.234,56` (`-12,50` when negative).
 pub fn amount(money: Money) -> String {
-    let canonical = money.to_decimal_string();
-    let (sign, digits) = match canonical.strip_prefix('-') {
-        Some(rest) => ("-", rest),
-        None => ("", canonical.as_str()),
-    };
-    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
-    let mut grouped = String::new();
-    for (index, digit) in whole.chars().enumerate() {
-        if index > 0 && (whole.len() - index) % 3 == 0 {
-            grouped.push('.');
-        }
-        grouped.push(digit);
-    }
-    if fraction.is_empty() {
-        format!("{sign}{grouped}")
-    } else {
-        format!("{sign}{grouped},{fraction}")
-    }
+    money.to_br_string()
 }
 
 /// Typed amount text to the engine's decimal form: `1.234,56`, `1234,5`, `R$ 12`, `-0,99`, and
@@ -85,6 +70,15 @@ pub fn parse_amount(text: &str) -> Result<String, String> {
 /// `date` as `24/12/2026`.
 pub fn date(date: CivilDate) -> String {
     date.to_br_string()
+}
+
+/// A cycle in a picker: `Ciclo 1 · 24/Dez a 23/Jan`, numbered from 1 by `index`.
+pub fn cycle(index: usize, cycle: Cycle) -> String {
+    format!(
+        "Ciclo {} · {}",
+        index.saturating_add(1),
+        cycle.to_br_string()
+    )
 }
 
 /// Typed date text (`24/12/2026`, `4/1/2027`, or `2026-12-24`) to `YYYY-MM-DD`.

@@ -284,19 +284,13 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
         }
         egui::ComboBox::from_id_salt("card_cycle_picker")
             .selected_text(format!(
-                "Fatura paga no ciclo {} · {} a {}",
-                cycle + 1,
-                format::date(range.start()),
-                format::date(range.end())
+                "Fatura paga no ciclo {} · {}",
+                cycle.saturating_add(1),
+                range.to_br_string()
             ))
             .show_ui(ui, |ui| {
                 for (index, c) in book.calendar().cycles().iter().enumerate() {
-                    let text = format!(
-                        "Ciclo {} · {} a {}",
-                        index + 1,
-                        format::date(c.start()),
-                        format::date(c.end())
-                    );
+                    let text = format::cycle(index, *c);
                     if ui.selectable_label(index == cycle, text).clicked() {
                         state.on_saved();
                         state.cycle = Some(index);

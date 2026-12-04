@@ -108,8 +108,9 @@ pub struct OverviewSummary {
     pub today: CivilDate,
     /// Label of the loaded fiscal year, if any.
     pub fiscal_year: Option<i32>,
-    /// The cycle that holds today, if a fiscal year is loaded and contains it.
-    pub current_cycle: Option<Cycle>,
+    /// The cycle that holds today and its index in the year, if a fiscal year is loaded and
+    /// contains it.
+    pub current_cycle: Option<(usize, Cycle)>,
     pub account_count: usize,
     pub supabase_configured: bool,
     pub supabase_connected: bool,
@@ -1308,7 +1309,7 @@ impl Session {
         OverviewSummary {
             today: self.today(),
             fiscal_year: self.fiscal_year().map(|y| y.calendar().label()),
-            current_cycle: self.current_cycle().map(|(_, cycle)| cycle),
+            current_cycle: self.current_cycle(),
             account_count: self.accounts().len(),
             supabase_configured: self.supabase.is_some(),
             supabase_connected: self.supabase_session.is_some(),

@@ -266,7 +266,24 @@ impl Cycle {
     pub fn days(self) -> i64 {
         self.start.days_until(self.end).saturating_add(1)
     }
+
+    /// The cycle as the spreadsheet names it, `24/Dez a 23/Jan` (`docs/sheets/gemini.md` §3.1).
+    pub fn to_br_string(self) -> String {
+        let short = |date: CivilDate| {
+            let month = MONTHS_BR
+                .get(usize::from(date.month()).saturating_sub(1))
+                .copied()
+                .unwrap_or("?");
+            format!("{:02}/{month}", date.day())
+        };
+        format!("{} a {}", short(self.start), short(self.end))
+    }
 }
+
+/// Month abbreviations in Brazilian Portuguese, January first.
+const MONTHS_BR: [&str; 12] = [
+    "Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez",
+];
 
 impl fmt::Display for Cycle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -432,6 +449,15 @@ impl LocalDateTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cycle_reads_as_day_and_month_name() {
+        let date = |y, m, d| CivilDate::new(y, m, d).unwrap();
+        let cycle = Cycle::new(date(2026, 12, 24), date(2027, 1, 23)).unwrap();
+        assert_eq!(cycle.to_br_string(), "24/Dez a 23/Jan");
+        let cycle = Cycle::new(date(2027, 2, 1), date(2027, 2, 9)).unwrap();
+        assert_eq!(cycle.to_br_string(), "01/Fev a 09/Fev");
+    }
 
     #[test]
     fn a_database_timestamp_reads_as_local_wall_clock_time() {

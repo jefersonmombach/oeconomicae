@@ -49,14 +49,21 @@ The same crate builds for the browser with Trunk, from `apps/oeconomicae`:
 
 ```sh
 cd apps/oeconomicae
-trunk serve            # http://127.0.0.1:8080, rebuilt on every change
+trunk serve            # http://127.0.0.1:8765, rebuilt on every change
 trunk build --release  # the site in target/web, ready to publish
 ```
 
 The web app reads its Supabase settings from `supabase.properties` beside the page. Trunk copies
-the `supabase.url` and `supabase.anon_key` lines of the repository's `supabase.properties` there
-(nothing else from the file); to publish against another project, replace that file in
-`target/web`. Without it, the login screen says to publish the file and sign-in stays off. The
+there the `supabase.url` and `supabase.anon_key` lines (nothing else) of the file named by
+`OECONOMICAE_CONFIG` (a relative path starts at the repository root), else of the repository's
+`supabase.properties`. To try the web app against the local stack, put its URL and anon key
+(`supabase status`) in a gitignored file such as `local.properties` at the repository root:
+
+```sh
+OECONOMICAE_CONFIG=local.properties trunk serve
+```
+
+To publish against another project, replace `supabase.properties` in `target/web`. Without it, the login screen says to publish the file and sign-in stays off. The
 sign-in is remembered in the browser's `localStorage` until "Sair". The Supabase API accepts
 requests from any origin, so the page may be served from any host.
 
@@ -151,6 +158,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-04: `trunk serve` on port 8765; `OECONOMICAE_CONFIG` for the web build.
 - 2026-12-04: the web app (Trunk); `cargo xtask wasm` passes.
 - 2026-12-03: `configure_year` example.
 - 2026-12-03: `year_round_trip` example; the desktop build remembers the sign-in.

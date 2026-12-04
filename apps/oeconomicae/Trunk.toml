@@ -5,13 +5,34 @@
 target = "index.html"
 dist = "../../target/web"
 
-# Publish the Supabase URL and anon key beside the page, taken from the repository's
-# `supabase.properties` when it exists. Only those two keys are copied, so nothing else in the
-# file reaches the browser.
+# 8080, Trunk's default, is often taken by other local services.
+[serve]
+port = 8765
+
+# Publish the Supabase URL and anon key beside the page, taken from the file named by
+# `OECONOMICAE_CONFIG` (a relative path starts at the repository root, wherever Trunk is run
+# from), else from the repository's `supabase.properties` when it exists. Only those two keys are copied, so nothing
+# else in the file reaches the browser.
 [[hooks]]
 stage = "post_build"
 command = "sh"
 command_arguments = [
     "-c",
-    "src=\"$TRUNK_SOURCE_DIR/../../supabase.properties\"; if [ -f \"$src\" ]; then grep -E '^[[:space:]]*supabase\\.(url|anon_key)[[:space:]]*[=:]' \"$src\" > \"$TRUNK_STAGING_DIR/supabase.properties\"; fi",
+    """
+    root="$TRUNK_SOURCE_DIR/../.."
+    if [ -n "$OECONOMICAE_CONFIG" ]; then
+        case "$OECONOMICAE_CONFIG" in
+            /*) src="$OECONOMICAE_CONFIG" ;;
+            *) src="$root/$OECONOMICAE_CONFIG" ;;
+        esac
+        if [ ! -f "$src" ]; then
+            echo "OECONOMICAE_CONFIG: '$src' não existe" >&2
+            exit 1
+        fi
+    else
+        src="$root/supabase.properties"
+        [ -f "$src" ] || exit 0
+    fi
+    grep -E '^[[:space:]]*supabase[.](url|anon_key)[[:space:]]*[=:]' "$src" > "$TRUNK_STAGING_DIR/supabase.properties"
+    """,
 ]

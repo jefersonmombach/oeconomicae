@@ -18,7 +18,7 @@ use oeconomicae_model::{
     Settlement, Statement, StatementId, TemplateId, Transfer, TransferId, YearState,
 };
 use oeconomicae_money::{CurrencyCode, Money};
-use oeconomicae_time::{CivilDate, Cycle, FiscalYear};
+use oeconomicae_time::{CivilDate, Cycle, FiscalYear, Timestamp};
 
 use crate::StorageError;
 
@@ -38,10 +38,73 @@ pub(crate) const YEAR_SELECT: &str = concat!(
     "statements(id,card_account_id,closing_date,due_date,paid_amount::text,paid_at),",
     "installment_plans(id,section_id,purchase_date,description,total::text,installment_count),",
     "entries(id,section_id,date,description,flow,planned::text,settled_amount::text,settled_at,",
-    "statement_id,installment_plan_id,installment_number,installment_count,checked),",
+    "statement_id,installment_plan_id,installment_number,installment_count,checked,",
+    "created_by,created_at,updated_by,updated_at),",
     "transfers(id,date,from_account_id,to_account_id,amount::text),",
     "adjustments(id,account_id,date,amount::text,reason)",
 );
+
+/// The signed-in user's household, with its members and pending invitations.
+pub(crate) const HOUSEHOLD_SELECT: &str = concat!(
+    "id,name,household_members(user_id,role,email,created_at),",
+    "household_invites(id,email,created_at)",
+);
+
+/// What a member may do in the household (`docs/gaps.md` G13).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemberRole {
+    /// Configures fiscal years, closes cycles and manages members.
+    Owner,
+    /// Does the day to day: entries, transfers, budgets, statements, installments.
+    Member,
+}
+
+/// Someone in the household.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Member {
+    /// The Auth user id.
+    pub user_id: String,
+    pub email: String,
+    pub role: MemberRole,
+}
+
+/// An invitation the household sent and nobody accepted yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invite {
+    pub id: Uuid,
+    pub email: String,
+    pub created_at: Timestamp,
+}
+
+/// The signed-in user's household.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Household {
+    pub id: HouseholdId,
+    pub name: String,
+    /// The owner first, then the members in the order they joined.
+    pub members: Vec<Member>,
+    pub invites: Vec<Invite>,
+}
+
+/// An invitation waiting for the signed-in user's verified e-mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingInvite {
+    pub id: Uuid,
+    pub household_name: String,
+    /// The e-mail of who sent it, while they are still in that household.
+    pub invited_by: Option<String>,
+    pub created_at: Timestamp,
+}
+
+/// Who created an entry and who changed it last, as the database stamped them. A user id is
+/// `None` when the row predates authorship or the account was deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryAuthorship {
+    pub created_by: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_by: Option<String>,
+    pub updated_at: Timestamp,
+}
 
 /// A fiscal year as listed: enough to choose which one to load.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +139,8 @@ pub struct LoadedYear {
     pub account_origins: BTreeMap<AccountId, AccountId>,
     /// For each section copied from the previous year, the section it was copied from.
     pub section_origins: BTreeMap<SectionId, SectionId>,
+    /// Who created and last changed each entry.
+    pub authorship: BTreeMap<EntryId, EntryAuthorship>,
 }
 
 // ---- reading ----------------------------------------------------------------------------------
@@ -199,6 +264,14 @@ struct EntryRow {
     installment_count: Option<i16>,
     #[serde(default)]
     checked: bool,
+    #[serde(default)]
+    created_by: Option<String>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    updated_by: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -286,14 +359,98 @@ fn calendar(label: i32, rows: &[CycleRow]) -> Result<Option<CyclesRead>, Storage
 #[derive(Deserialize)]
 struct HouseholdRow {
     id: String,
+    name: String,
+    household_members: Vec<MemberRow>,
+    household_invites: Vec<InviteRow>,
+}
+
+#[derive(Deserialize)]
+struct MemberRow {
+    user_id: String,
+    role: String,
+    email: Option<String>,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct InviteRow {
+    id: String,
+    email: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct PendingInviteRow {
+    id: String,
+    household_name: String,
+    invited_by: Option<String>,
+    created_at: String,
+}
+
+fn timestamp(text: &str) -> Result<Timestamp, StorageError> {
+    Timestamp::parse_rfc3339(text).map_err(|err| bad("data e hora inválidas", err))
 }
 
 /// Reads the response of a household listing.
-pub(crate) fn decode_households(value: Value) -> Result<Vec<HouseholdId>, StorageError> {
+pub(crate) fn decode_households(value: Value) -> Result<Vec<Household>, StorageError> {
     let rows: Vec<HouseholdRow> =
         serde_json::from_value(value).map_err(|err| bad("lista de famílias", err))?;
-    rows.iter()
-        .map(|row| Ok(HouseholdId::new(uuid(&row.id)?)))
+    rows.into_iter()
+        .map(|row| {
+            let mut members = row
+                .household_members
+                .into_iter()
+                .map(|m| {
+                    let role = match m.role.as_str() {
+                        "owner" => MemberRole::Owner,
+                        "member" => MemberRole::Member,
+                        other => return Err(bad("papel desconhecido", other)),
+                    };
+                    let joined = timestamp(&m.created_at)?;
+                    let member = Member {
+                        user_id: m.user_id,
+                        email: m.email.unwrap_or_default(),
+                        role,
+                    };
+                    Ok((member.role != MemberRole::Owner, joined, member))
+                })
+                .collect::<Result<Vec<_>, StorageError>>()?;
+            members.sort_by_key(|(not_owner, joined, _)| (*not_owner, *joined));
+            let mut invites = row
+                .household_invites
+                .into_iter()
+                .map(|i| {
+                    Ok(Invite {
+                        id: uuid(&i.id)?,
+                        email: i.email,
+                        created_at: timestamp(&i.created_at)?,
+                    })
+                })
+                .collect::<Result<Vec<_>, StorageError>>()?;
+            invites.sort_by_key(|i| i.created_at);
+            Ok(Household {
+                id: HouseholdId::new(uuid(&row.id)?),
+                name: row.name,
+                members: members.into_iter().map(|(_, _, m)| m).collect(),
+                invites,
+            })
+        })
+        .collect()
+}
+
+/// Reads the response of `my_invites`.
+pub(crate) fn decode_pending_invites(value: Value) -> Result<Vec<PendingInvite>, StorageError> {
+    let rows: Vec<PendingInviteRow> =
+        serde_json::from_value(value).map_err(|err| bad("convites", err))?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(PendingInvite {
+                id: uuid(&row.id)?,
+                household_name: row.household_name,
+                invited_by: row.invited_by,
+                created_at: timestamp(&row.created_at)?,
+            })
+        })
         .collect()
 }
 
@@ -394,6 +551,11 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
         .into_iter()
         .map(|(id, from)| (AccountId::new(id), AccountId::new(from)))
         .collect();
+    let authorship = row
+        .entries
+        .iter()
+        .filter_map(|e| authorship(e).transpose())
+        .collect::<Result<_, _>>()?;
     let section_origins = origins(&row.sections, |s| (&s.id, &s.copied_from))?
         .into_iter()
         .map(|(id, from)| (SectionId::new(id), SectionId::new(from)))
@@ -408,6 +570,7 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
             .map(FiscalYearId::new),
         account_origins,
         section_origins,
+        authorship,
         book,
         cycle_ids,
         closed_cycles,
@@ -555,6 +718,23 @@ fn plan(row: &PlanRow) -> Result<InstallmentPlan, StorageError> {
         money(&row.total)?,
         small(row.installment_count, "número de parcelas")?,
     ))
+}
+
+/// Who created and changed `row`, when the row says when (rows read without these columns do
+/// not).
+fn authorship(row: &EntryRow) -> Result<Option<(EntryId, EntryAuthorship)>, StorageError> {
+    let (Some(created_at), Some(updated_at)) = (&row.created_at, &row.updated_at) else {
+        return Ok(None);
+    };
+    Ok(Some((
+        EntryId::new(uuid(&row.id)?),
+        EntryAuthorship {
+            created_by: row.created_by.clone(),
+            created_at: timestamp(created_at)?,
+            updated_by: row.updated_by.clone(),
+            updated_at: timestamp(updated_at)?,
+        },
+    )))
 }
 
 fn entry(row: &EntryRow) -> Result<Entry, StorageError> {

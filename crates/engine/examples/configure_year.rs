@@ -4,6 +4,8 @@
 //! (recurring items, Executado, a Débito spending, a transfer, a budget) and closes it against
 //! the bank balance, then copies the year to 2028. Once 2027 is over (its statements paid and
 //! its cycles closed), 2028 starts with 2027's closing balances and the parcels still to pay.
+//! Last, the owner invites a second synthetic user, who creates an account, accepts, records an
+//! entry and cannot close a cycle; the owner sees who created it.
 //!
 //! ```sh
 //! eval "$(supabase status -o env | grep -E '^(API_URL|PUBLISHABLE_KEY)=')"
@@ -16,15 +18,16 @@ use std::env;
 use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use oeconomicae_model::EntryId;
 
 use oeconomicae_engine::{
     FixedClock, IdSource, Session, SessionEvent, SupabaseClient, SupabaseConfig, Value, json,
 };
 use oeconomicae_model::AccountId;
-use oeconomicae_storage::{HttpRequest, Method, platform_transport};
+use oeconomicae_storage::platform_transport;
 use oeconomicae_time::CivilDate;
 
 type Res<T> = Result<T, Box<dyn Error>>;
@@ -99,33 +102,18 @@ fn main() -> Res<()> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let email = format!("config-{stamp}@example.test");
     let password = format!("pw-{stamp}-local");
-    let (tx, rx) = mpsc::channel();
-    transport.fetch(
-        HttpRequest {
-            method: Method::Post,
-            url: format!("{}/auth/v1/signup", config.url),
-            headers: vec![
-                ("apikey".to_string(), key),
-                ("Content-Type".to_string(), "application/json".to_string()),
-            ],
-            body: Some(serde_json::to_vec(
-                &json!({"email": email, "password": password}),
-            )?),
-        },
-        Box::new(move |result| {
-            let _ = tx.send(result);
-        }),
-    );
-    rx.recv_timeout(Duration::from_secs(30))??;
+    let client = SupabaseClient::new(config, transport);
+    let clock = Arc::new(FixedClock(CivilDate::new(2027, 1, 10)?));
 
+    // The local stack confirms e-mails at once, so creating the account signs in.
     let mut session = Session::new(
-        Arc::new(FixedClock(CivilDate::new(2027, 1, 10)?)),
+        clock.clone(),
         Arc::new(RunIds(stamp, AtomicU64::new(1))),
-        Some(SupabaseClient::new(config, transport)),
+        Some(client.clone()),
     );
     run(
         &mut session,
-        "auth.signIn",
+        "auth.signUp",
         json!({"email": email, "password": password}),
     )?;
     run(
@@ -510,5 +498,67 @@ fn main() -> Res<()> {
     )?;
     entry_id(&session, "Presente")?;
     println!("a purchase of 20-Mar-2027 is recorded in 2028");
+
+    // A second person joins as a member and does the day to day.
+    let member_email = format!("member-{stamp}@example.test");
+    run(
+        &mut session,
+        "member.invite",
+        json!({"email": member_email}),
+    )?;
+    let mut member = Session::new(
+        clock,
+        Arc::new(RunIds(stamp.wrapping_add(1), AtomicU64::new(1))),
+        Some(client),
+    );
+    run(
+        &mut member,
+        "auth.signUp",
+        json!({"email": member_email, "password": password}),
+    )?;
+    let invite = member
+        .pending_invites()
+        .first()
+        .map(|i| i.id.to_string())
+        .ok_or("the member sees no invitation")?;
+    run(&mut member, "invite.accept", json!({"id": invite}))?;
+    if member.is_owner() || member.household().is_none() {
+        return Err("the member did not join as a member".into());
+    }
+    let year_2028 = member
+        .years()
+        .iter()
+        .find(|y| y.label == 2028)
+        .map(|y| y.id.to_string())
+        .ok_or("the member does not see 2028")?;
+    run(&mut member, "year.open", json!({"id": year_2028}))?;
+    let principal_28 = member
+        .fiscal_year()
+        .and_then(|y| y.config().sections.iter().find(|s| s.name == "Principal"))
+        .map(|s| s.id.to_string())
+        .ok_or("no Principal in 2028")?;
+    run(
+        &mut member,
+        "entry.add",
+        json!({"section": principal_28, "date": "2027-04-05", "description": "Feira",
+               "flow": "out", "planned": "85.00"}),
+    )?;
+    match member.check_enabled("cycle.close") {
+        Err(err) if err.to_string().contains("só o dono") => {}
+        other => return Err(format!("a member could close a cycle: {other:?}").into()),
+    }
+    run(&mut session, "year.open", json!({"id": year_2028}))?;
+    let feira = EntryId::new(uuid::Uuid::parse_str(&entry_id(&session, "Feira")?)?);
+    let author = session
+        .entry_authorship(feira)
+        .and_then(|a| a.created.by)
+        .ok_or("no author for the member's entry")?;
+    if author != member_email {
+        return Err(format!("the entry says it was created by {author}").into());
+    }
+    println!(
+        "{} members; the member's entry reads “criado por {author}”",
+        session.household().map_or(0, |h| h.members.len())
+    );
     Ok(())
 }

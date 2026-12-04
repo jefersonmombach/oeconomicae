@@ -100,3 +100,36 @@ fn dates_are_typed_as_brazilians_write_them() {
         assert!(parse_date(typed).is_err(), "{typed:?}");
     }
 }
+
+#[test]
+fn the_hover_over_an_entry_says_who_created_and_changed_it() {
+    use oeconomicae_engine::{Authorship, Stamp};
+    use oeconomicae_time::LocalDateTime;
+    let at = |day: u8, hour: u8, minute: u8| LocalDateTime {
+        date: CivilDate::new(2026, 12, day).unwrap(),
+        hour,
+        minute,
+    };
+    let created = Stamp {
+        by: Some("ana@example.test".to_string()),
+        at: at(4, 9, 5),
+    };
+    assert_eq!(
+        authorship(&Authorship {
+            created: created.clone(),
+            changed: None
+        }),
+        "Criado por ana@example.test em 04/12/2026 09:05"
+    );
+    assert_eq!(
+        authorship(&Authorship {
+            created,
+            changed: Some(Stamp {
+                by: None,
+                at: at(5, 18, 30)
+            }),
+        }),
+        "Criado por ana@example.test em 04/12/2026 09:05\n\
+         Alterado em 05/12/2026 18:30 (autor desconhecido)"
+    );
+}

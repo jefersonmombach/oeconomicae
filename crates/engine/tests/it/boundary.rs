@@ -151,7 +151,7 @@ fn opening_2028(current: &str) -> (Session, Arc<FakeTransport>) {
         .unwrap();
     transport.answer(200, &session_json("tok", "ref"));
     session.poll();
-    transport.answer(200, &json!([{"id": HOUSEHOLD}]).to_string());
+    transport.answer(200, &crate::support::households("owner"));
     session.poll();
     // The year list, then 2027 (it holds today); the user then opens 2028, being configured.
     transport.answer(200, &years_list());

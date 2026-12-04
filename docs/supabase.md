@@ -55,13 +55,15 @@ Migrations: `20261202000001_households.sql` (households, members, audit log, hel
 Every table of a fiscal year has `id uuid primary key`, `household_id`, `fiscal_year_id`,
 `created_at` and `updated_at`. Foreign keys include `fiscal_year_id`, and
 `(fiscal_year_id, household_id)` references `fiscal_years`, so a row can only point at rows of its
-own year and household. Who changed what is in `audit_log`, not in per-row columns. Amounts are
+own year and household. Who changed what is in `audit_log`; entries also carry `created_by` and
+`updated_by`, shown in the app. Amounts are
 `NUMERIC(14,2)`, never floating point; the currency is BRL. Helpers live in the `private` schema,
 which the Data API does not expose.
 
 | Table | Holds |
 |---|---|
-| `households`, `household_members` | the family and its users (`user_id`, role `owner` or `member`) |
+| `households`, `household_members` | the family and its users (`user_id`, role `owner` or `member`, `email`) |
+| `household_invites` | pending invitations: household, e-mail (lower case), who invited; written only by the functions below |
 | `fiscal_years` | label, state (`configuring`, `operating`, `closed`), `copied_from` year |
 | `cycles` | start and end dates; `closed_at`, `bank_account_id` and `bank_balance`, set by `close_cycle` |
 | `money_accounts` | name, kind (`checking`, `card`), `closing_day`, `due_day` and `paid_from_account_id` (cards only), opening balance |
@@ -70,7 +72,7 @@ which the Data API does not expose.
 | `budgets` | cycle, section, amount (overrides the section's default) |
 | `statements` | card account, closing and due dates; `paid_amount` and `paid_at`, set by `pay_statement` |
 | `installment_plans` | section, purchase date, description, total, `installment_count` (2 to 120) |
-| `entries` | section, date, description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count, `checked` (checked against the card statement) |
+| `entries` | section, date, description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count, `checked` (checked against the card statement), `created_by` and `updated_by` (stamped by a trigger) |
 | `transfers` | date, from account, to account, amount |
 | `adjustments` | account, date, amount, reason |
 | `audit_log` | household, table, row id, action, user, time, old and new row (written by a trigger) |
@@ -78,8 +80,8 @@ which the Data API does not expose.
 ### Invariants enforced in the database
 
 - **Membership.** Every table has RLS: a member of a household reads and writes its rows, nobody
-  else does; `anon` has no privileges. Households are created by `create_household`; adding
-  members waits for gaps G13.
+  else does; `anon` has no privileges. Households are created by `create_household`; members join
+  by invitation (below).
 - **Cycles** never overlap, within a year or across the household's years (exclusion constraint).
   Contiguity is checked when the year starts.
 - **Frozen configuration.** `cycles`, `money_accounts`, `sections` and `recurring_templates`
@@ -98,8 +100,18 @@ which the Data API does not expose.
   section and that card; installments only where the section allows them (trigger). A transfer
   has two different accounts and a positive amount; an installment number is between 1 and the
   count (check constraints).
-- **Audit.** Every change to a fiscal-year table writes `audit_log`, with the user; users can
-  read their household's log and cannot write it.
+- **Owner and members.** Only the owner changes `fiscal_years`, `cycles`, `money_accounts`,
+  `sections`, `recurring_templates`, `adjustments` and the household itself (trigger
+  `private.owner_only`, named `*_access` so it fires before the `*_guard` triggers; being a
+  trigger, it also holds inside definer functions such as `start_fiscal_year` and
+  `close_cycle`). Members write the records. Without a signed-in user (migrations) it does not
+  apply.
+- **Authorship.** `entries.created_by` and `updated_by` are set from `auth.uid()` by a trigger,
+  whatever the client sends; the operation guard ignores `updated_by` when telling a settlement
+  from an edit.
+- **Audit.** Every change to a fiscal-year table, to `household_members` and to
+  `household_invites` writes `audit_log`, with the user; users can read their household's log and
+  cannot write it.
 
 The rest of the configuration rules (a checking account exists, a card is paid from a checking
 account, a card settlement exactly when the means is a card, installments only on cards, templates
@@ -115,6 +127,12 @@ through the Data API, checked by RLS and the triggers. Functions are for operati
 state or touch several rows; each runs in one transaction.
 
 - `create_household(name) → uuid`: the household, with the caller as owner.
+- `invite_member(email) → uuid`, `cancel_invite(id)`, `remove_member(user)`: the owner's; an
+  e-mail already a member or invited is refused, and the owner cannot be removed.
+- `my_invites() → (id, household_name, invited_by, created_at)`: the invitations for the
+  caller's e-mail, only once it is confirmed in Auth.
+- `accept_invite(id) → uuid`: joins that household as a member, for a confirmed e-mail and a
+  caller in no household yet; the invitation is used up.
 - `start_fiscal_year(year, plans, parcels)`: validates the configuration and cycles (contiguous;
   the day after the `copied_from` year) and moves the year to `operating`. For a copied year, the
   previous one must be over (every cycle closed, every card purchase paid); each account copied
@@ -163,6 +181,8 @@ supabase test db      # runs the pgTAP tests
 
 ## Revision history
 
+- 2026-12-04: G13: `household_invites` and the member functions, owner-only configuration,
+  `entries.created_by`/`updated_by`, membership audit.
 - 2026-12-04: G21: lineage (`copied_from`) on money accounts and sections, carried installment
   purchases (`continues`), card purchases from the lead-in, and `start_fiscal_year` carrying the
   previous year's closing balances and parcels.

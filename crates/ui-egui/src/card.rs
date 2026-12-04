@@ -9,7 +9,7 @@ use oeconomicae_model::{AccountId, Entry, Flow, Settlement, Statement, YearState
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{default_cycle, execute_date};
+use crate::cycle::{default_cycle, execute_date, hover_authorship};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -424,11 +424,12 @@ fn items(
                     );
                 }
                 ui.label(format::date(entry.date));
-                if entry.statement.is_none() {
-                    ui.label(format!("{} (aguarda a fatura)", entry.description));
+                let response = if entry.statement.is_none() {
+                    ui.label(format!("{} (aguarda a fatura)", entry.description))
                 } else {
-                    ui.label(&entry.description);
-                }
+                    ui.label(&entry.description)
+                };
+                hover_authorship(response, session, entry.id);
                 ui.label(parcel_label(entry));
                 let amount = entry.settled().map_or(entry.planned, |s| s.amount);
                 match state.correcting.take() {

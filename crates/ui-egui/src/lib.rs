@@ -115,14 +115,17 @@ impl OeconomicaeApp {
         }
     }
 
-    fn start_login(&mut self) {
+    /// Signs in (`auth.signIn`) or creates the account (`auth.signUp`) with the typed e-mail
+    /// and password.
+    fn start_login(&mut self, command: &str) {
         let params = json!({
             "email": self.ui_state.login_email,
             "password": self.ui_state.login_password,
         });
         // The password leaves the UI with the request; it is not kept for a retry.
         self.ui_state.login_password.clear();
-        match self.session.dispatch("auth.signIn", &params) {
+        self.ui_state.login_notice = None;
+        match self.session.dispatch(command, &params) {
             Ok(_) => self.ui_state.login_error = None,
             Err(err) => self.ui_state.login_error = Some(err.to_string()),
         }
@@ -138,6 +141,13 @@ impl OeconomicaeApp {
                     self.ui_state.auth_state = AuthScreenState::Authenticated;
                 }
                 SessionEvent::SignInFailed(err) => self.ui_state.login_error = Some(err),
+                SessionEvent::ConfirmationSent(email) => {
+                    self.ui_state.login_error = None;
+                    self.ui_state.login_notice = Some(format!(
+                        "Conta criada. Enviamos um e-mail de confirmação para {email}; \
+                         confirme e depois entre."
+                    ));
+                }
                 SessionEvent::SignedOut(reason) => {
                     self.ui_state.login_error = Some(reason);
                     self.ui_state.auth_state = AuthScreenState::Login;
@@ -227,6 +237,10 @@ impl OeconomicaeApp {
                                 ui.add_space(10.0);
                                 ui.colored_label(tokens.status_offline, err);
                             }
+                            if let Some(notice) = &self.ui_state.login_notice {
+                                ui.add_space(10.0);
+                                ui.colored_label(tokens.status_online, notice);
+                            }
 
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
@@ -242,7 +256,20 @@ impl OeconomicaeApp {
                                     )
                                     .clicked();
                                 if (submit || enter_pressed) && overview.supabase_configured {
-                                    self.start_login();
+                                    self.start_login("auth.signIn");
+                                }
+                                if ui
+                                    .add_enabled(
+                                        !is_loading && overview.supabase_configured,
+                                        egui::Button::new("Criar conta"),
+                                    )
+                                    .on_hover_text(
+                                        "Cria uma conta com este e-mail e senha. Para entrar \
+                                         na família de alguém, use o e-mail convidado.",
+                                    )
+                                    .clicked()
+                                {
+                                    self.start_login("auth.signUp");
                                 }
 
                                 // A web page cannot close its browser tab.

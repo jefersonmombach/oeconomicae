@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::support::{FakeTransport, configured, session_json};
 
-const HOUSEHOLD: &str = "00000000-0000-0000-0000-000000000009";
+use crate::support::HOUSEHOLD;
 
 fn year_id(label: i32) -> String {
     format!("00000000-0000-0000-0000-00000000{label:04}")
@@ -80,7 +80,7 @@ fn signed_in_listing() -> (Session, Arc<FakeTransport>) {
         households.contains("/rest/v1/households?select=id"),
         "{households}"
     );
-    transport.answer(200, &json!([{"id": HOUSEHOLD}]).to_string());
+    transport.answer(200, &crate::support::households("owner"));
     assert_eq!(session.poll(), vec![]);
     assert!(session.overview().has_household);
     let list = urls(&transport).pop().unwrap();

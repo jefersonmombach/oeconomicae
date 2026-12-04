@@ -326,3 +326,128 @@ fn request_debug_output_hides_secrets() {
     assert!(!printed.contains("secret-token"));
     assert!(!printed.contains("segredo"));
 }
+
+#[test]
+fn sign_up_reads_the_session_when_the_account_is_ready_and_none_when_it_must_be_confirmed() {
+    let ready = fake(
+        200,
+        r#"{"access_token":"tok","refresh_token":"ref","user":{"id":"u-9","email":"bia@example.test"}}"#,
+    );
+    let session = outcome(|done| client(&ready).sign_up(" bia@example.test ", "segredo", done))
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.user_id, "u-9");
+    let sent = ready.sent.lock().unwrap();
+    assert_eq!(sent[0].url, "https://demo.supabase.test/auth/v1/signup");
+    let body: Value = serde_json::from_slice(sent[0].body.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        body,
+        json!({"email": "bia@example.test", "password": "segredo"})
+    );
+
+    let to_confirm = fake(
+        200,
+        r#"{"id":"u-9","email":"bia@example.test","confirmation_sent_at":"2026-12-04T10:00:00Z"}"#,
+    );
+    assert_eq!(
+        outcome(|done| client(&to_confirm).sign_up("bia@example.test", "segredo", done)),
+        Ok(None)
+    );
+
+    let refused = fake(
+        422,
+        r#"{"code":422,"msg":"Password should be at least 6 characters"}"#,
+    );
+    assert_eq!(
+        outcome(|done| client(&refused).sign_up("bia@example.test", "123", done)),
+        Err(StorageError::AuthFailed(
+            "Password should be at least 6 characters".to_string()
+        ))
+    );
+    assert!(matches!(
+        outcome(|done| client(&refused).sign_up("bia@example.test", "", done)),
+        Err(StorageError::AuthFailed(_))
+    ));
+    assert_eq!(
+        refused.sent.lock().unwrap().len(),
+        1,
+        "an empty password is never sent"
+    );
+}
+
+#[test]
+fn the_household_lists_the_owner_first_then_members_and_invitations_by_date() {
+    let transport = fake(
+        200,
+        &json!([{
+            "id": "00000000-0000-0000-0000-0000000000a1",
+            "name": "Casa",
+            "household_members": [
+                {"user_id": "u-3", "role": "member", "email": "caio@example.test",
+                 "created_at": "2026-12-04T12:00:00+00:00"},
+                {"user_id": "u-2", "role": "member", "email": "bia@example.test",
+                 "created_at": "2026-12-04T11:00:00+00:00"},
+                {"user_id": "u-1", "role": "owner", "email": "ana@example.test",
+                 "created_at": "2026-12-04T13:00:00+00:00"}
+            ],
+            "household_invites": [
+                {"id": "00000000-0000-0000-0000-0000000000b2", "email": "duda@example.test",
+                 "created_at": "2026-12-04T15:00:00.5+00:00"},
+                {"id": "00000000-0000-0000-0000-0000000000b1", "email": "edu@example.test",
+                 "created_at": "2026-12-04T14:00:00+00:00"}
+            ]
+        }])
+        .to_string(),
+    );
+    let households = outcome(|done| client(&transport).list_households("tok", done)).unwrap();
+    let [household] = households.as_slice() else {
+        panic!("one household");
+    };
+    assert_eq!(household.name, "Casa");
+    let members: Vec<(&str, MemberRole)> = household
+        .members
+        .iter()
+        .map(|m| (m.email.as_str(), m.role))
+        .collect();
+    assert_eq!(
+        members,
+        [
+            ("ana@example.test", MemberRole::Owner),
+            ("bia@example.test", MemberRole::Member),
+            ("caio@example.test", MemberRole::Member)
+        ]
+    );
+    let invites: Vec<&str> = household.invites.iter().map(|i| i.email.as_str()).collect();
+    assert_eq!(invites, ["edu@example.test", "duda@example.test"]);
+    let sent = transport.sent.lock().unwrap();
+    assert!(sent[0].url.contains("household_members"), "{}", sent[0].url);
+
+    let unknown_role = fake(
+        200,
+        r#"[{"id":"00000000-0000-0000-0000-0000000000a1","name":"Casa","household_invites":[],
+            "household_members":[{"user_id":"u-1","role":"admin","email":null,
+            "created_at":"2026-12-04T13:00:00+00:00"}]}]"#,
+    );
+    assert!(matches!(
+        outcome(|done| client(&unknown_role).list_households("tok", done)),
+        Err(StorageError::InvalidResponse(_))
+    ));
+}
+
+#[test]
+fn my_invites_calls_the_function_and_reads_who_invited() {
+    let transport = fake(
+        200,
+        r#"[{"id":"00000000-0000-0000-0000-0000000000b1","household_name":"Casa",
+             "invited_by":"ana@example.test","created_at":"2026-12-04T14:00:00+00:00"}]"#,
+    );
+    let invites = outcome(|done| client(&transport).my_invites("tok", done)).unwrap();
+    assert_eq!(invites.len(), 1);
+    assert_eq!(invites[0].household_name, "Casa");
+    assert_eq!(invites[0].invited_by.as_deref(), Some("ana@example.test"));
+    let sent = transport.sent.lock().unwrap();
+    assert_eq!(
+        sent[0].url,
+        "https://demo.supabase.test/rest/v1/rpc/my_invites"
+    );
+}

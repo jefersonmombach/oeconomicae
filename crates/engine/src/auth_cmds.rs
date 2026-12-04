@@ -17,6 +17,15 @@ pub fn specs() -> Vec<CommandSpec> {
             run: sign_in,
         },
         CommandSpec {
+            id: "auth.signUp",
+            label: "Criar conta",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"email":string,"password":string}"#,
+            enabled: can_sign_in,
+            run: sign_up,
+        },
+        CommandSpec {
             id: "auth.signOut",
             label: "Sair",
             menu: &[],
@@ -44,6 +53,20 @@ fn can_sign_in(session: &Session) -> Result<(), String> {
 /// Starts signing in and returns at once; the outcome arrives as a `SessionEvent` from
 /// `Session::poll`.
 fn sign_in(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    let (email, password) = credentials(params)?;
+    session.begin_sign_in(email, password)?;
+    Ok(Value::Null)
+}
+
+/// Starts creating an account and returns at once; the outcome arrives as a `SessionEvent`
+/// from `Session::poll`: signed in, or a confirmation e-mail sent.
+fn sign_up(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    let (email, password) = credentials(params)?;
+    session.begin_sign_up(email, password)?;
+    Ok(Value::Null)
+}
+
+fn credentials(params: &Value) -> Result<(&str, &str), EngineError> {
     let invalid = || {
         EngineError::InvalidParams(r#"esperado {"email": texto, "password": texto}"#.to_string())
     };
@@ -59,8 +82,7 @@ fn sign_in(session: &mut Session, params: &Value) -> Result<Value, EngineError> 
         .get("password")
         .and_then(Value::as_str)
         .ok_or_else(invalid)?;
-    session.begin_sign_in(email, password)?;
-    Ok(Value::Null)
+    Ok((email, password))
 }
 
 fn signed_in(session: &Session) -> Result<(), String> {

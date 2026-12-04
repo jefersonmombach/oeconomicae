@@ -34,8 +34,8 @@ its card statements checked and paid. Next, for M6:
 
 1. The Android app and the phone screens (gaps G14). The web app and `cargo xtask wasm`
    passing (G6) were done on 2026-12-04, and so was the year boundary (G21).
-2. Household members (G13), number and date format (G15), visual checks (G16), reports. CI
-   (G5) runs since 2026-12-04.
+2. Number and date format (G15), visual checks (G16), reports. CI (G5) runs and household
+   members (G13) work since 2026-12-04.
 
 ## Later
 

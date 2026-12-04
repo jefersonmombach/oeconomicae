@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             menu: &[],
             shortcut: None,
             params: r#"{"label":i32,"cycles":[{"start":date,"end":date}]}"#,
-            enabled: has_household,
+            enabled: owner,
             run: create_year,
         },
         CommandSpec {
@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             menu: &[],
             shortcut: None,
             params: r#"{"label":i32,"cycles":[{"start":date,"end":date}]}"#,
-            enabled: year_loaded,
+            enabled: owner_with_year,
             run: copy_to_next,
         },
     ]
@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn can_create_household(session: &Session) -> Result<(), String> {
     session.ready_to_write()?;
-    if session.household().is_some() {
+    if session.household_id().is_some() {
         Err("a família já existe".to_string())
     } else {
         Ok(())
@@ -84,22 +84,33 @@ fn can_create_household(session: &Session) -> Result<(), String> {
 fn has_household(session: &Session) -> Result<(), String> {
     session.ready_to_write()?;
     session
-        .household()
+        .household_id()
         .map(|_| ())
         .ok_or_else(|| "crie a família primeiro".to_string())
 }
 
-fn year_loaded(session: &Session) -> Result<(), String> {
+/// The signed-in user owns the household: setting up fiscal years, closing cycles and managing
+/// members are theirs (`docs/gaps.md` G13).
+pub(crate) fn owner(session: &Session) -> Result<(), String> {
     has_household(session)?;
+    if session.is_owner() {
+        Ok(())
+    } else {
+        Err("só o dono da família pode fazer isso".to_string())
+    }
+}
+
+fn owner_with_year(session: &Session) -> Result<(), String> {
+    owner(session)?;
     session
         .year_id()
         .map(|_| ())
         .ok_or_else(|| "nenhum exercício carregado".to_string())
 }
 
-/// A year read from Supabase, still configuring.
+/// A year read from Supabase, still configuring, and the owner signed in.
 pub(crate) fn configuring(session: &Session) -> Result<(), String> {
-    year_loaded(session)?;
+    owner_with_year(session)?;
     match session.fiscal_year().map(|year| year.state()) {
         Some(YearState::Configuring) => Ok(()),
         _ => Err("a configuração deste exercício está congelada".to_string()),
@@ -182,7 +193,7 @@ fn create_year(session: &mut Session, params: &Value) -> Result<Value, EngineErr
     let calendar = params::calendar(map, label, "cycles")?;
     check_against_other_years(session, &calendar, None)?;
     let household = session
-        .household()
+        .household_id()
         .ok_or_else(|| EngineError::InvalidParams("crie a família primeiro".to_string()))?;
     let id = FiscalYearId::new(session.new_id()?);
     let cycles = cycles_arg(session, &calendar)?;

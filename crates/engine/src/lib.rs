@@ -15,6 +15,7 @@ pub mod commands;
 mod config_cmds;
 mod demo;
 mod ids;
+mod member_cmds;
 mod params;
 mod record_cmds;
 mod year_cmds;
@@ -31,15 +32,19 @@ use oeconomicae_analytics::{AnalyticsError, Records};
 /// The cycle view's numbers.
 pub use oeconomicae_analytics::{BudgetStatus, Column, CycleTotals, Reserve, SubsheetTotal};
 use oeconomicae_model::{
-    AccountId, Adjustment, Budget, CycleId, Entry, FiscalYearBook, FiscalYearId, HouseholdId,
-    InstallmentPlan, ModelError, MoneyAccount, SectionId, Statement, Transfer, YearState,
+    AccountId, Adjustment, Budget, CycleId, Entry, EntryId, FiscalYearBook, FiscalYearId,
+    HouseholdId, InstallmentPlan, ModelError, MoneyAccount, SectionId, Statement, Transfer,
+    YearState,
 };
 use oeconomicae_money::Money;
-pub use oeconomicae_storage::{
-    HttpTransport, SupabaseClient, SupabaseConfig, SupabaseSession, TokenStore,
+use oeconomicae_storage::{
+    EntryAuthorship, LoadedYear, Method, RowWriter, StorageError, YearSummary,
 };
-use oeconomicae_storage::{LoadedYear, Method, RowWriter, StorageError, YearSummary};
-use oeconomicae_time::{CivilDate, Cycle};
+pub use oeconomicae_storage::{
+    Household, HttpTransport, Invite, Member, MemberRole, PendingInvite, SupabaseClient,
+    SupabaseConfig, SupabaseSession, TokenStore,
+};
+use oeconomicae_time::{CivilDate, Cycle, LocalDateTime, Timestamp};
 /// Command params and results are JSON values.
 pub use serde_json::{Value, json};
 
@@ -122,6 +127,24 @@ pub struct OverviewSummary {
     pub user_display_name: Option<String>,
 }
 
+/// Who created an entry and who changed it last, as the household reads it: e-mails and the
+/// device's local time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Authorship {
+    pub created: Stamp,
+    /// `None` while the entry is as it was created.
+    pub changed: Option<Stamp>,
+}
+
+/// One change of an entry: by whom and when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stamp {
+    /// The e-mail of who did it; `None` when not known (a row from before authorship was
+    /// recorded, or an account since deleted).
+    pub by: Option<String>,
+    pub at: LocalDateTime,
+}
+
 /// The records of the loaded fiscal year.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct YearData {
@@ -153,13 +176,17 @@ pub enum SessionEvent {
     SignInFailed(String),
     /// The server ended the session (its refresh was refused); the user must sign in again.
     SignedOut(String),
+    /// The account was created and Auth sent a confirmation e-mail to this address; the user
+    /// signs in after confirming.
+    ConfirmationSent(String),
     /// Signed in, but the sign-in could not be saved for the next run.
     NotRemembered(String),
     /// The fiscal year with this label was loaded from Supabase.
     YearLoaded(i32),
     /// The household has no fiscal year with cycles yet.
     NoFiscalYear,
-    /// The signed-in user belongs to no household yet.
+    /// The signed-in user belongs to no household yet (and the invitations waiting for them,
+    /// if any, are listed).
     NoHousehold,
     YearLoadFailed(String),
     /// A change was written; the year is reloaded next.
@@ -188,9 +215,23 @@ enum Completion {
         epoch: u64,
         result: Result<SupabaseSession, StorageError>,
     },
+    SignUp {
+        epoch: u64,
+        email: String,
+        result: Result<Option<SupabaseSession>, StorageError>,
+    },
     Households {
         epoch: u64,
-        result: Result<Vec<HouseholdId>, StorageError>,
+        result: Result<Vec<Household>, StorageError>,
+    },
+    Invites {
+        epoch: u64,
+        result: Result<Vec<PendingInvite>, StorageError>,
+    },
+    /// The household read again to learn members who joined since it was loaded.
+    Members {
+        epoch: u64,
+        result: Result<Vec<Household>, StorageError>,
     },
     Years {
         epoch: u64,
@@ -245,7 +286,8 @@ pub(crate) enum Write {
 pub(crate) enum AfterWrite {
     /// This fiscal year, which then becomes the one shown.
     Year(FiscalYearId),
-    /// Everything from the household on (after creating the household).
+    /// Everything from the household on (after creating or joining a household, or changing
+    /// its members), keeping the year shown.
     Household,
 }
 
@@ -277,7 +319,11 @@ pub struct Session {
     /// it hands over when it starts.
     previous: Option<Box<LoadedYear>>,
     /// The signed-in user's household, once known.
-    household: Option<HouseholdId>,
+    household: Option<Household>,
+    /// The invitations waiting for a signed-in user who belongs to no household.
+    pending_invites: Vec<PendingInvite>,
+    /// Who created and last changed each entry of the loaded year.
+    authorship: BTreeMap<EntryId, EntryAuthorship>,
     /// The household's fiscal years, as last listed.
     years: Vec<YearSummary>,
     /// A write is on its way.
@@ -292,6 +338,8 @@ pub struct Session {
     signing_in: bool,
     /// A refresh of the current session is on its way.
     refreshing: bool,
+    /// The household's members are being read again.
+    refreshing_members: bool,
     /// The year list or a fiscal year is on its way.
     loading_year: bool,
     /// When the current session should be refreshed (Unix seconds).
@@ -321,6 +369,8 @@ impl Session {
             lineage: Lineage::default(),
             previous: None,
             household: None,
+            pending_invites: Vec::new(),
+            authorship: BTreeMap::new(),
             years: Vec::new(),
             saving: false,
             open_after_list: None,
@@ -329,6 +379,7 @@ impl Session {
             token_store: None,
             signing_in: false,
             refreshing: false,
+            refreshing_members: false,
             loading_year: false,
             refresh_at: None,
             auth_epoch: 0,
@@ -372,9 +423,43 @@ impl Session {
                         self.apply_auth(request, result, &mut events);
                     }
                 }
+                Completion::SignUp {
+                    epoch,
+                    email,
+                    result,
+                } => {
+                    if epoch == self.auth_epoch {
+                        self.apply_sign_up(email, result, &mut events);
+                    }
+                }
                 Completion::Households { epoch, result } => {
                     if epoch == self.auth_epoch {
                         self.apply_households(result, &mut events);
+                    }
+                }
+                Completion::Members { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.refreshing_members = false;
+                        // Only an answer about the same household replaces it; anything else
+                        // waits for the next full load.
+                        if let Ok(mut households) = result
+                            && households.len() == 1
+                            && households.first().map(|h| h.id) == self.household_id()
+                        {
+                            self.household = households.pop();
+                        }
+                    }
+                }
+                Completion::Invites { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.loading_year = false;
+                        match result {
+                            Ok(invites) => self.pending_invites = invites,
+                            Err(err) => events.push(SessionEvent::YearLoadFailed(format!(
+                                "os convites não puderam ser lidos: {err}"
+                            ))),
+                        }
+                        events.push(SessionEvent::NoHousehold);
                     }
                 }
                 Completion::Years { epoch, result } => {
@@ -424,7 +509,11 @@ impl Session {
 
     /// True while a request has not come back.
     pub fn is_busy(&self) -> bool {
-        self.signing_in || self.refreshing || self.loading_year || self.saving
+        self.signing_in
+            || self.refreshing
+            || self.loading_year
+            || self.saving
+            || self.refreshing_members
     }
 
     /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI
@@ -507,19 +596,42 @@ impl Session {
         );
     }
 
-    fn apply_households(
+    fn apply_sign_up(
         &mut self,
-        result: Result<Vec<HouseholdId>, StorageError>,
+        email: String,
+        result: Result<Option<SupabaseSession>, StorageError>,
         events: &mut Vec<SessionEvent>,
     ) {
-        match result.as_deref() {
-            Ok([]) => {
-                self.loading_year = false;
-                self.household = None;
-                events.push(SessionEvent::NoHousehold);
+        self.signing_in = false;
+        match result {
+            Ok(Some(session)) => {
+                let save = self.accept_session(session);
+                events.push(SessionEvent::SignedIn);
+                self.begin_load_year();
+                if let Err(err) = save {
+                    events.push(SessionEvent::NotRemembered(err.to_string()));
+                }
             }
-            Ok([household]) => {
-                self.household = Some(*household);
+            Ok(None) => events.push(SessionEvent::ConfirmationSent(email)),
+            Err(err) => events.push(SessionEvent::SignInFailed(err.to_string())),
+        }
+    }
+
+    fn apply_households(
+        &mut self,
+        result: Result<Vec<Household>, StorageError>,
+        events: &mut Vec<SessionEvent>,
+    ) {
+        match result {
+            Ok(households) if households.is_empty() => {
+                self.household = None;
+                self.forget_year();
+                self.years.clear();
+                self.list_invites();
+            }
+            Ok(mut households) if households.len() == 1 => {
+                self.household = households.pop();
+                self.pending_invites.clear();
                 self.list_years();
             }
             Ok(_) => {
@@ -533,6 +645,23 @@ impl Session {
                 events.push(SessionEvent::YearLoadFailed(err.to_string()));
             }
         }
+    }
+
+    /// Lists the invitations waiting for the signed-in user (who belongs to no household).
+    fn list_invites(&mut self) {
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            self.loading_year = false;
+            return;
+        };
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.loading_year = true;
+        client.my_invites(
+            &session.access_token,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Invites { epoch, result });
+            }),
+        );
     }
 
     fn list_years(&mut self) {
@@ -596,6 +725,10 @@ impl Session {
             sections: loaded.section_origins.clone(),
         };
         self.previous = None;
+        self.authorship.clone_from(&loaded.authorship);
+        if self.has_unknown_authors() {
+            self.refresh_members();
+        }
         let previous = match loaded.book.state() {
             YearState::Configuring => loaded.copied_from,
             _ => None,
@@ -605,6 +738,38 @@ impl Session {
         if let Some(previous) = previous {
             self.load_previous(previous, id);
         }
+    }
+
+    /// True when an entry of the loaded year names a user the household's member list does not
+    /// hold: someone who joined after it was read (or left since).
+    fn has_unknown_authors(&self) -> bool {
+        let Some(household) = &self.household else {
+            return false;
+        };
+        self.authorship
+            .values()
+            .flat_map(|a| [&a.created_by, &a.updated_by])
+            .flatten()
+            .any(|user| !household.members.iter().any(|m| &m.user_id == user))
+    }
+
+    /// Reads the household again, in the background, for its current members.
+    fn refresh_members(&mut self) {
+        let (Some(client), Some(session)) = (&self.supabase, &self.supabase_session) else {
+            return;
+        };
+        if self.refreshing_members {
+            return;
+        }
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        self.refreshing_members = true;
+        client.list_households(
+            &session.access_token,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::Members { epoch, result });
+            }),
+        );
     }
 
     /// Loads `previous`, the year `for_year` was copied from.
@@ -764,7 +929,10 @@ impl Session {
                 self.open_after_list = Some(id);
                 self.list_years();
             }
-            AfterWrite::Household => self.begin_load_year(),
+            AfterWrite::Household => {
+                self.open_after_list = self.year_id;
+                self.begin_load_year();
+            }
         }
     }
 
@@ -789,8 +957,60 @@ impl Session {
         ))
     }
 
-    pub(crate) fn household(&self) -> Option<HouseholdId> {
-        self.household
+    pub(crate) fn household_id(&self) -> Option<HouseholdId> {
+        self.household.as_ref().map(|h| h.id)
+    }
+
+    /// The signed-in user's household, once known, with its members and pending invitations.
+    pub fn household(&self) -> Option<&Household> {
+        self.household.as_ref()
+    }
+
+    /// The invitations waiting for the signed-in user, while they belong to no household.
+    pub fn pending_invites(&self) -> &[PendingInvite] {
+        &self.pending_invites
+    }
+
+    /// The signed-in user's Auth id.
+    pub(crate) fn user_id(&self) -> Option<&str> {
+        self.supabase_session.as_ref().map(|s| s.user_id.as_str())
+    }
+
+    /// True when the signed-in user owns their household: they configure fiscal years, close
+    /// cycles and manage members.
+    pub fn is_owner(&self) -> bool {
+        let (Some(household), Some(user)) = (&self.household, self.user_id()) else {
+            return false;
+        };
+        household
+            .members
+            .iter()
+            .any(|m| m.user_id == user && m.role == MemberRole::Owner)
+    }
+
+    /// Who created entry `id` and who changed it last, when the database recorded it. A user
+    /// no longer in the household reads as unknown.
+    pub fn entry_authorship(&self, id: EntryId) -> Option<Authorship> {
+        let raw = self.authorship.get(&id)?;
+        let stamp = |by: &Option<String>, at: Timestamp| -> Option<Stamp> {
+            let at = at.local(self.clock.utc_offset_seconds(at)).ok()?;
+            let by = by.as_ref().and_then(|user| {
+                self.household
+                    .as_ref()?
+                    .members
+                    .iter()
+                    .find(|m| &m.user_id == user)
+                    .map(|m| m.email.clone())
+            });
+            Some(Stamp { by, at })
+        };
+        let created = stamp(&raw.created_by, raw.created_at)?;
+        let changed = if raw.updated_at > raw.created_at {
+            stamp(&raw.updated_by, raw.updated_at)
+        } else {
+            None
+        };
+        Some(Authorship { created, changed })
     }
 
     /// The household's fiscal years, as last listed.
@@ -877,21 +1097,29 @@ impl Session {
         })
     }
 
-    /// Drops the current session, the data it loaded and anything still on its way for it.
-    fn end_session(&mut self) {
-        self.supabase_session = None;
+    /// Drops the loaded year.
+    fn forget_year(&mut self) {
         self.year = None;
         self.year_id = None;
         self.cycle_ids.clear();
         self.closed_cycles.clear();
         self.lineage = Lineage::default();
         self.previous = None;
+        self.authorship.clear();
+    }
+
+    /// Drops the current session, the data it loaded and anything still on its way for it.
+    fn end_session(&mut self) {
+        self.supabase_session = None;
+        self.forget_year();
         self.household = None;
+        self.pending_invites.clear();
         self.years.clear();
         self.saving = false;
         self.open_after_list = None;
         self.refresh_at = None;
         self.refreshing = false;
+        self.refreshing_members = false;
         self.signing_in = false;
         self.loading_year = false;
         self.auth_epoch = self.auth_epoch.wrapping_add(1);
@@ -903,6 +1131,30 @@ impl Session {
             // refused again on the next resume, which then retries the clear.
             let _ = store.clear();
         }
+    }
+
+    /// Starts creating an account; the outcome arrives through [`Session::poll`].
+    pub(crate) fn begin_sign_up(&mut self, email: &str, password: &str) -> Result<(), EngineError> {
+        let client = self
+            .supabase
+            .clone()
+            .ok_or(EngineError::SupabaseNotConfigured)?;
+        let inbox = self.inbox_tx.clone();
+        let epoch = self.auth_epoch;
+        let address = email.trim().to_string();
+        self.signing_in = true;
+        client.sign_up(
+            email,
+            password,
+            Box::new(move |result| {
+                let _ = inbox.send(Completion::SignUp {
+                    epoch,
+                    email: address,
+                    result,
+                });
+            }),
+        );
+        Ok(())
     }
 
     /// Starts signing in; the outcome arrives through [`Session::poll`].
@@ -932,6 +1184,7 @@ impl Session {
         self.closed_cycles.clear();
         self.lineage = Lineage::default();
         self.previous = None;
+        self.authorship.clear();
     }
 
     pub fn today(&self) -> CivilDate {

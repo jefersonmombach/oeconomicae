@@ -12,7 +12,7 @@
 //! does differently.
 
 use oeconomicae_engine::{Clock, IdSource};
-use oeconomicae_time::CivilDate;
+use oeconomicae_time::{CivilDate, Timestamp};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
@@ -41,6 +41,14 @@ impl Clock for LocalClock {
 
     fn now_unix_seconds(&self) -> i64 {
         chrono::Utc::now().timestamp()
+    }
+
+    fn utc_offset_seconds(&self, at: Timestamp) -> i32 {
+        use chrono::{Offset, TimeZone};
+        chrono::Local
+            .timestamp_opt(at.unix_seconds(), 0)
+            .earliest()
+            .map_or(0, |local| local.offset().fix().local_minus_utc())
     }
 }
 

@@ -345,8 +345,23 @@ fn main() -> Res<()> {
         copied_from: None,
         account_origins: Default::default(),
         section_origins: Default::default(),
+        authorship: loaded.authorship.clone(),
     };
     expected.entries.sort_by_key(|e| (e.date, e.id));
+    // The database stamps who created each entry: the signed-in user, never what was sent.
+    let stamped = expected.entries.iter().all(|e| {
+        loaded.authorship.get(&e.id).is_some_and(|a| {
+            a.created_by.as_deref() == Some(session.user_id.as_str())
+                && a.updated_by.as_deref() == Some(session.user_id.as_str())
+        })
+    });
+    if !stamped {
+        return Err(format!(
+            "entries not stamped with their author: {:?}",
+            loaded.authorship
+        )
+        .into());
+    }
     if loaded != expected {
         return Err(format!("read back differs:\n{loaded:#?}\nexpected:\n{expected:#?}").into());
     }

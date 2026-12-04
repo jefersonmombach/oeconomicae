@@ -56,6 +56,8 @@ pub struct UiState {
     pub login_email: String,
     pub login_password: String,
     pub login_error: Option<String>,
+    /// What the login screen tells after an account was created and awaits confirmation.
+    pub login_notice: Option<String>,
     pub config_error: Option<String>,
     pub config_source_label: String,
     pub config_hint: String,
@@ -78,6 +80,7 @@ impl Default for UiState {
             login_email: String::new(),
             login_password: String::new(),
             login_error: None,
+            login_notice: None,
             config_error: None,
             last_error: None,
             settings: SettingsState::default(),

@@ -145,3 +145,7 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - Uma compra no cartão pertence ao exercício em que é paga. Uma compra feita no fim do exercício N e paga numa fatura do N+1 é lançada no N+1, com a data da compra (anterior ao primeiro ciclo do N+1).
   - As parcelas de uma compra parcelada que caem depois do fim do N passam automaticamente para o N+1 quando ele começa.
   - O saldo inicial das contas do N+1 é sempre o saldo final calculado do N, sem digitação. Por isso o N+1 só começa com todos os ciclos do N fechados (e as faturas do N pagas).
+- 2026-12-04 (membros da família):
+  - O dono convida por e-mail. Quem entra com esse e-mail, confirmado, vê o convite e aceita. O app tem "Criar conta" na tela de entrada.
+  - Membros fazem o dia a dia: lançamentos, transferências, orçamentos, faturas, parcelamentos e itens recorrentes. Só o dono configura os exercícios (criar, copiar, ciclos, iniciar; contas, seções e modelos), fecha ciclos e cuida dos membros (convidar, cancelar convite, remover).
+  - Quem criou e quem alterou por último cada lançamento aparece ao passar o mouse sobre a linha.

@@ -62,14 +62,14 @@ impl HttpTransport for FakeTransport {
     }
 }
 
-pub const SESSION_JSON: &str = r#"{"access_token":"tok","refresh_token":"ref","user":{"id":"u-1","email":"ana@example.test","user_metadata":{"name":"Ana"}}}"#;
+pub const SESSION_JSON: &str = r#"{"access_token":"tok","refresh_token":"ref","user":{"id":"00000000-0000-0000-0000-0000000000a1","email":"ana@example.test","user_metadata":{"name":"Ana"}}}"#;
 
 pub const PROJECT_URL: &str = "https://demo.supabase.test";
 
 /// An Auth answer with these tokens, valid for an hour.
 pub fn session_json(access: &str, refresh: &str) -> String {
     format!(
-        r#"{{"access_token":"{access}","refresh_token":"{refresh}","expires_in":3600,"user":{{"id":"u-1","email":"ana@example.test"}}}}"#
+        r#"{{"access_token":"{access}","refresh_token":"{refresh}","expires_in":3600,"user":{{"id":"00000000-0000-0000-0000-0000000000a1","email":"ana@example.test"}}}}"#
     )
 }
 
@@ -94,6 +94,10 @@ impl Clock for ManualClock {
 
     fn now_unix_seconds(&self) -> i64 {
         self.0.load(Ordering::SeqCst)
+    }
+
+    fn utc_offset_seconds(&self, _at: oeconomicae_time::Timestamp) -> i32 {
+        -3 * 3600
     }
 }
 
@@ -189,6 +193,33 @@ pub fn signed_in() -> Session {
 }
 
 pub const HOUSEHOLD: &str = "00000000-0000-0000-0000-000000000009";
+/// The Auth id of the user `session_json` signs in (Ana), and of Bia, the other member.
+pub const ANA: &str = "00000000-0000-0000-0000-0000000000a1";
+pub const BIA: &str = "00000000-0000-0000-0000-0000000000b1";
+pub const INVITE: &str = "00000000-0000-0000-0000-0000000000c1";
+
+/// The household listing: Ana with `role` (the other of Ana and Bia owns it when Ana is a
+/// member), and one pending invitation.
+pub fn households(role: &str) -> String {
+    let (ana, bia) = if role == "owner" {
+        ("owner", "member")
+    } else {
+        ("member", "owner")
+    };
+    serde_json::json!([{
+        "id": HOUSEHOLD, "name": "Casa",
+        "household_members": [
+            {"user_id": ANA, "role": ana, "email": "ana@example.test",
+             "created_at": "2026-12-01T10:00:00+00:00"},
+            {"user_id": BIA, "role": bia, "email": "bia@example.test",
+             "created_at": "2026-12-02T10:00:00+00:00"},
+        ],
+        "household_invites": [
+            {"id": INVITE, "email": "caio@example.test", "created_at": "2026-12-03T10:00:00+00:00"},
+        ],
+    }])
+    .to_string()
+}
 pub const YEAR_2027: &str = "00000000-0000-0000-0000-000000002027";
 pub const YEAR_2026: &str = "00000000-0000-0000-0000-000000002026";
 pub const CHECKING: &str = "00000000-0000-0000-0000-000000000010";
@@ -235,8 +266,14 @@ pub fn years_list(state: &str) -> String {
     .to_string()
 }
 
-/// Signed in with fiscal year 2027 (`year_json`) loaded; every later request is held.
+/// Signed in as the owner with fiscal year 2027 (`year_json`) loaded; every later request is
+/// held.
 pub fn with_year(state: &str, year_json: &str) -> (Session, Arc<FakeTransport>) {
+    with_year_as("owner", state, year_json)
+}
+
+/// As `with_year`, signed in with `role` in the household.
+pub fn with_year_as(role: &str, state: &str, year_json: &str) -> (Session, Arc<FakeTransport>) {
     let transport = FakeTransport::holding();
     let mut session = configured(transport.clone());
     session
@@ -247,7 +284,7 @@ pub fn with_year(state: &str, year_json: &str) -> (Session, Arc<FakeTransport>) 
         .unwrap();
     transport.answer(200, &session_json("tok", "ref"));
     session.poll();
-    transport.answer(200, &serde_json::json!([{"id": HOUSEHOLD}]).to_string());
+    transport.answer(200, &households(role));
     session.poll();
     transport.answer(200, &years_list(state));
     session.poll();

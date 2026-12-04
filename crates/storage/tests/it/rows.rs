@@ -226,6 +226,7 @@ fn year() -> (LoadedYear, Value) {
         copied_from: None,
         account_origins: Default::default(),
         section_origins: Default::default(),
+        authorship: Default::default(),
     };
     (expected, body)
 }
@@ -274,6 +275,37 @@ fn a_copied_year_reads_back_where_it_and_its_accounts_and_sections_came_from() {
     assert_eq!(load(&body), Ok(expected));
 
     body[0]["money_accounts"][0]["copied_from"] = json!("não é um uuid");
+    assert!(matches!(load(&body), Err(StorageError::InvalidResponse(_))));
+}
+
+#[test]
+fn an_entry_reads_back_who_created_and_last_changed_it() {
+    let (mut expected, mut body) = year();
+    let salary = expected.entries[0].id;
+    for row in body[0]["entries"].as_array_mut().unwrap() {
+        if row["id"] == salary.to_string() {
+            row["created_by"] = json!("u-1");
+            row["created_at"] = json!("2026-12-26T09:00:00.123+00:00");
+            row["updated_by"] = json!(null);
+            row["updated_at"] = json!("2026-12-27T18:30:00-03:00");
+        }
+    }
+    expected.authorship.insert(
+        salary,
+        EntryAuthorship {
+            created_by: Some("u-1".to_string()),
+            created_at: oeconomicae_time::Timestamp::parse_rfc3339("2026-12-26T09:00:00Z").unwrap(),
+            updated_by: None,
+            updated_at: oeconomicae_time::Timestamp::parse_rfc3339("2026-12-27T21:30:00Z").unwrap(),
+        },
+    );
+    assert_eq!(load(&body), Ok(expected));
+
+    for row in body[0]["entries"].as_array_mut().unwrap() {
+        if row["id"] == salary.to_string() {
+            row["created_at"] = json!("ontem");
+        }
+    }
     assert!(matches!(load(&body), Err(StorageError::InvalidResponse(_))));
 }
 

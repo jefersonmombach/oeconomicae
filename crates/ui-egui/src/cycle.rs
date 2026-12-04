@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use oeconomicae_engine::{EngineError, Session, Value, json};
 use oeconomicae_model::{
-    AccountId, Entry, FiscalYearBook, Flow, SectionDisplay, Settlement, YearState,
+    AccountId, Entry, EntryId, FiscalYearBook, Flow, SectionDisplay, Settlement, YearState,
 };
 use oeconomicae_money::Money;
 use oeconomicae_time::{CivilDate, Cycle};
@@ -60,6 +60,18 @@ impl Row {
             actual_out: None,
         }
     }
+}
+
+/// Shows who created and last changed entry `id` while `response` is hovered.
+pub(crate) fn hover_authorship(response: egui::Response, session: &Session, id: EntryId) {
+    response.on_hover_ui(|ui| match session.entry_authorship(id) {
+        Some(authorship) => {
+            ui.label(format::authorship(&authorship));
+        }
+        None => {
+            ui.label("Autoria não registrada");
+        }
+    });
 }
 
 /// The cycle that holds `today`; before the year its first, after it its last.
@@ -588,6 +600,16 @@ fn table(
                     RowKind::Subsheet | RowKind::Reserve | RowKind::Adjustments => {
                         ui.colored_label(tokens.text_muted, &row.label);
                     }
+                    RowKind::Entry { ref id, .. } => {
+                        let response = ui.label(&row.label);
+                        let entry = session
+                            .year_data()
+                            .and_then(|d| d.entries.iter().find(|e| e.id.to_string() == *id))
+                            .map(|e| e.id);
+                        if let Some(entry) = entry {
+                            hover_authorship(response, session, entry);
+                        }
+                    }
                     _ => {
                         ui.label(&row.label);
                     }
@@ -869,7 +891,8 @@ fn subsheets(
                 egui::Grid::new(format!("entries_{id}")).striped(true).show(ui, |ui| {
                     for entry in &entries {
                         ui.label(format::date(entry.date));
-                        ui.label(&entry.description);
+                        let response = ui.label(&entry.description);
+                        hover_authorship(response, session, entry.id);
                         let amount = match entry.flow {
                             Flow::Out => entry.planned,
                             Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),
@@ -978,7 +1001,8 @@ fn close_form(
     range: Cycle,
     closed: bool,
 ) {
-    if closed {
+    // Closing a cycle is the owner's; members do not see the form.
+    if closed || !session.is_owner() {
         return;
     }
     if (0..cycle).any(|earlier| !session.is_cycle_closed(earlier)) {

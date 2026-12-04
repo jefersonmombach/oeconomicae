@@ -158,8 +158,22 @@ paying R$ 449,76, and the Ciclo screen showing it.
 Accounting views (chart of accounts, ledger, trial balance, DRE): there is no double entry.
 Reports by section are part of G14's scope.
 
-### G13. Household members and audit
-Done: inviting a member, membership-based access, and "created/changed by" shown on entries.
+### G13. Household members and audit — done 2026-12-04
+The owner's rules (2026-12-04): the owner invites by e-mail in Configurações › Família; whoever
+signs in with that e-mail, confirmed, sees the invitation and accepts it (the login screen has
+"Criar conta", Auth's own sign-up, since the app holds only the anon key). Members do the day to
+day (entries, transfers, budgets, statements, installments, recurring items); the owner alone
+sets up fiscal years, closes cycles and manages members. Hovering an entry in Ciclo or Cartão
+shows who created it and who changed it last, in local time. The database enforces it
+(migration `0007_members`): an `owner_only` trigger on the configuration tables, the cycles and
+the household (so it holds inside definer functions too), `household_invites` written only
+through `invite_member`, `cancel_invite`, `remove_member`, `my_invites` and `accept_invite`
+(which require a confirmed e-mail), and `entries.created_by`/`updated_by` stamped by a trigger;
+joining and leaving are audited. The engine gates the owner's commands by role and reads the
+household again when a year names an author it does not know yet. Checked with pgTAP
+(`members`), engine tests, the `configure_year` example on the local stack (a member signs up,
+accepts, records an entry and cannot close a cycle) and in the web app (invite, sign-up, accept,
+the member's read-only Configurações, the tooltip).
 
 ### G14. Web and Android apps — web app done 2026-12-04
 The web app is `apps/oeconomicae` built for `wasm32` with Trunk (`src/web.rs`, `index.html`,
@@ -204,6 +218,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-04: G13 done.
 - 2026-12-04: G5 done.
 - 2026-12-04: G21 done.
 - 2026-12-04: G6 done; G14's web app done, Android and the phone screens remain.

@@ -101,24 +101,27 @@ What exists today (everything else in `docs/architecture.md` is planned):
 ```text
 crates/money     L0  Money (i128 minor units), CurrencyCode (BRL), checked arithmetic, split,
                      decimal text
-crates/time      L0  CivilDate (on chrono, ISO text), YearMonth, Cycle, FiscalYear (contiguous cycles)
+crates/time      L0  CivilDate (on chrono, ISO text), YearMonth, Cycle, FiscalYear (contiguous cycles),
+                     Timestamp / LocalDateTime
 crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
                      (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers)
 crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
-                     SupabaseClient (password sign-in, refresh, sign-out, PostgREST, RPC,
-                     list_years / load_year), row codec (RowWriter, LoadedYear),
+                     SupabaseClient (password sign-in, sign-up, refresh, sign-out, PostgREST,
+                     RPC, households / invites / list_years / load_year), row codec (RowWriter,
+                     LoadedYear, entry authorship),
                      TokenStore (file / localStorage)
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
                      cycle_totals, background requests applied by `poll`, token refresh and
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
-                     command registry (`commands.rs`: auth, household/year, account/section/
+                     household members and the owner's role; command registry (`commands.rs`:
+                     auth (sign-in, sign-up), household/year, members and invitations, account/section/
                      template configuration, entries/transfers/budgets/cycle close, card
                      statements and installments); the year boundary (carry.rs: what a year
                      hands over to the copy that starts after it)
-crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, Ciclo (cycle.rs), Cartão (card.rs),
-                     Configurações (settings.rs;
+crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta), sidebar shell, Ciclo
+                     (cycle.rs), Cartão (card.rs), Configurações (settings.rs, with Família;
                      forms.rs and format.rs turn pt-BR input into command params),
                      theme::Tokens, UiState
 apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop binary used for

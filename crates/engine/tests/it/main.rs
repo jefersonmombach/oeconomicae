@@ -12,6 +12,8 @@ mod commands;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod members;
+#[cfg(test)]
 mod records;
 #[cfg(test)]
 mod refresh;

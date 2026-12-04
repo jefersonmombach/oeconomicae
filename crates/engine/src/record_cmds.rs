@@ -80,12 +80,15 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"cycle":usize}"#,
             add_recurring,
         ),
-        spec(
-            "cycle.close",
-            "Fechar ciclo",
-            r#"{"cycle":usize,"account":uuid,"bankBalance":decimal,"reason"?:string}"#,
-            close_cycle,
-        ),
+        CommandSpec {
+            enabled: owner_operating,
+            ..spec(
+                "cycle.close",
+                "Fechar ciclo",
+                r#"{"cycle":usize,"account":uuid,"bankBalance":decimal,"reason"?:string}"#,
+                close_cycle,
+            )
+        },
     ]
 }
 
@@ -100,6 +103,12 @@ pub(crate) fn operating(session: &Session) -> Result<(), String> {
         Some(YearState::Configuring) => Err("inicie o exercício para lançar".to_string()),
         _ => Err("o exercício está encerrado".to_string()),
     }
+}
+
+/// An operating year, and the owner signed in (closing a cycle is the owner's).
+fn owner_operating(session: &Session) -> Result<(), String> {
+    operating(session)?;
+    crate::year_cmds::owner(session)
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> EngineError {

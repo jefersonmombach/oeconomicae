@@ -2,6 +2,7 @@
 //! the forms the engine takes (`1234.56`, `2026-12-24`). The engine checks the values; this only
 //! translates the notation. (The full number and date format work is gaps G15.)
 
+use oeconomicae_engine::{Authorship, Stamp};
 use oeconomicae_money::Money;
 use oeconomicae_time::CivilDate;
 
@@ -124,4 +125,19 @@ pub fn parse_date(text: &str) -> Result<String, String> {
     CivilDate::new(i32::from(year), month, day)
         .map(|d| d.to_string())
         .map_err(|_| invalid())
+}
+
+/// Who created an entry and who changed it last, one line each, as the hover over its row
+/// reads.
+pub fn authorship(authorship: &Authorship) -> String {
+    let line = |verb: &str, stamp: &Stamp| match &stamp.by {
+        Some(email) => format!("{verb} por {email} em {}", stamp.at.to_br_string()),
+        None => format!("{verb} em {} (autor desconhecido)", stamp.at.to_br_string()),
+    };
+    let mut text = line("Criado", &authorship.created);
+    if let Some(changed) = &authorship.changed {
+        text.push('\n');
+        text.push_str(&line("Alterado", changed));
+    }
+    text
 }

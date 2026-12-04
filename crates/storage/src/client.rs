@@ -7,10 +7,10 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use oeconomicae_model::{FiscalYearId, HouseholdId};
+use oeconomicae_model::FiscalYearId;
 
 use crate::http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone};
-use crate::rows::{self, LoadedYear, YearSummary};
+use crate::rows::{self, Household, LoadedYear, PendingInvite, YearSummary};
 use crate::{StorageError, SupabaseConfig};
 
 /// Longest accepted e-mail, password and refresh token, so a hostile input never builds a huge
@@ -106,25 +106,47 @@ impl SupabaseClient {
         password: &str,
         on_done: OnDone<SupabaseSession>,
     ) {
+        let body = match credentials(email, password) {
+            Ok(body) => body,
+            Err(err) => {
+                on_done(Err(err));
+                return;
+            }
+        };
         let email = email.trim().to_string();
-        if email.is_empty() || password.is_empty() {
-            on_done(Err(StorageError::AuthFailed(
-                "informe e-mail e senha".to_string(),
-            )));
-            return;
-        }
-        if email.chars().count() > MAX_EMAIL_CHARS || password.chars().count() > MAX_PASSWORD_CHARS
-        {
-            on_done(Err(StorageError::AuthFailed(
-                "e-mail ou senha longos demais".to_string(),
-            )));
-            return;
-        }
-        let body = serde_json::to_vec(&PasswordGrantRequest {
-            email: &email,
-            password,
-        });
         self.token_grant("password", body, email, on_done);
+    }
+
+    /// Creates an account with e-mail and password (Auth's public sign-up). When the project
+    /// confirms e-mails first, the answer is `None` and the user signs in after confirming;
+    /// otherwise it is the new account's session.
+    pub fn sign_up(&self, email: &str, password: &str, on_done: OnDone<Option<SupabaseSession>>) {
+        let body = match credentials(email, password) {
+            Ok(body) => body,
+            Err(err) => {
+                on_done(Err(err));
+                return;
+            }
+        };
+        let email = email.trim().to_string();
+        let request = HttpRequest {
+            method: Method::Post,
+            url: format!("{}/auth/v1/signup", self.config.url),
+            headers: self.auth_json_headers(),
+            body: Some(body),
+        };
+        self.transport.fetch(
+            request,
+            Box::new(move |result| {
+                on_done(result.and_then(|response| {
+                    parse_sign_up_response(
+                        response.status,
+                        &String::from_utf8_lossy(&response.body),
+                        &email,
+                    )
+                }));
+            }),
+        );
     }
 
     /// Trades a refresh token for a new session (with a new refresh token: Auth rotates them).
@@ -135,8 +157,10 @@ impl SupabaseClient {
             )));
             return;
         }
-        let body = serde_json::to_vec(&RefreshGrantRequest { refresh_token });
-        self.token_grant("refresh_token", body, String::new(), on_done);
+        match serde_json::to_vec(&RefreshGrantRequest { refresh_token }) {
+            Ok(body) => self.token_grant("refresh_token", body, String::new(), on_done),
+            Err(err) => on_done(Err(StorageError::InvalidRequest(err.to_string()))),
+        }
     }
 
     /// Ends the session on the server, so its refresh token stops working.
@@ -173,30 +197,14 @@ impl SupabaseClient {
     fn token_grant(
         &self,
         grant_type: &str,
-        body: Result<Vec<u8>, serde_json::Error>,
+        body: Vec<u8>,
         fallback_email: String,
         on_done: OnDone<SupabaseSession>,
     ) {
-        let body = match body {
-            Ok(body) => body,
-            Err(err) => {
-                on_done(Err(StorageError::InvalidRequest(err.to_string())));
-                return;
-            }
-        };
-        let mut headers = self.auth_headers();
-        headers.push(("Content-Type".to_string(), "application/json".to_string()));
-        // Legacy anon keys are JWTs and also go as the bearer; publishable keys do not.
-        if self.config.anon_key.starts_with("eyJ") {
-            headers.push((
-                "Authorization".to_string(),
-                format!("Bearer {}", self.config.anon_key),
-            ));
-        }
         let request = HttpRequest {
             method: Method::Post,
             url: format!("{}/auth/v1/token?grant_type={grant_type}", self.config.url),
-            headers,
+            headers: self.auth_json_headers(),
             body: Some(body),
         };
         self.transport.fetch(
@@ -215,6 +223,20 @@ impl SupabaseClient {
 
     fn auth_headers(&self) -> Vec<(String, String)> {
         vec![("apikey".to_string(), self.config.anon_key.clone())]
+    }
+
+    /// The headers of a JSON request to Auth made without a session.
+    fn auth_json_headers(&self) -> Vec<(String, String)> {
+        let mut headers = self.auth_headers();
+        headers.push(("Content-Type".to_string(), "application/json".to_string()));
+        // Legacy anon keys are JWTs and also go as the bearer; publishable keys do not.
+        if self.config.anon_key.starts_with("eyJ") {
+            headers.push((
+                "Authorization".to_string(),
+                format!("Bearer {}", self.config.anon_key),
+            ));
+        }
+        headers
     }
 
     /// A PostgREST request on `table` as the signed-in user: `query` holds the filters and
@@ -246,15 +268,26 @@ impl SupabaseClient {
         self.send_json(access_token, method, url, body, on_done);
     }
 
-    /// The households the signed-in user belongs to.
-    pub fn list_households(&self, access_token: &str, on_done: OnDone<Vec<HouseholdId>>) {
+    /// The households the signed-in user belongs to, with their members and pending
+    /// invitations.
+    pub fn list_households(&self, access_token: &str, on_done: OnDone<Vec<Household>>) {
         self.rest(
             access_token,
             Method::Get,
             "households",
-            &[("select", "id"), ("order", "created_at")],
+            &[("select", rows::HOUSEHOLD_SELECT), ("order", "created_at")],
             None,
             Box::new(move |result| on_done(result.and_then(rows::decode_households))),
+        );
+    }
+
+    /// The invitations waiting for the signed-in user's verified e-mail.
+    pub fn my_invites(&self, access_token: &str, on_done: OnDone<Vec<PendingInvite>>) {
+        self.rpc(
+            access_token,
+            "my_invites",
+            &Value::Object(serde_json::Map::new()),
+            Box::new(move |result| on_done(result.and_then(rows::decode_pending_invites))),
         );
     }
 
@@ -366,6 +399,41 @@ pub fn parse_auth_response(
         });
     }
     Err(auth_error(status, body))
+}
+
+/// Reads an Auth sign-up response: the session when the account is ready to use, `None` when
+/// Auth sent a confirmation e-mail first.
+pub fn parse_sign_up_response(
+    status: u16,
+    body: &str,
+    email: &str,
+) -> Result<Option<SupabaseSession>, StorageError> {
+    if !(200..300).contains(&status) {
+        return Err(auth_error(status, body));
+    }
+    let value: Value = serde_json::from_str(body)
+        .map_err(|e| StorageError::InvalidResponse(format!("JSON inválido: {e}")))?;
+    if value.get("access_token").is_none() {
+        return Ok(None);
+    }
+    parse_auth_response(status, body, email).map(Some)
+}
+
+/// The JSON body of a password request, or why the e-mail and password cannot be sent.
+fn credentials(email: &str, password: &str) -> Result<Vec<u8>, StorageError> {
+    let email = email.trim();
+    if email.is_empty() || password.is_empty() {
+        return Err(StorageError::AuthFailed(
+            "informe e-mail e senha".to_string(),
+        ));
+    }
+    if email.chars().count() > MAX_EMAIL_CHARS || password.chars().count() > MAX_PASSWORD_CHARS {
+        return Err(StorageError::AuthFailed(
+            "e-mail ou senha longos demais".to_string(),
+        ));
+    }
+    serde_json::to_vec(&PasswordGrantRequest { email, password })
+        .map_err(|err| StorageError::InvalidRequest(err.to_string()))
 }
 
 /// An Auth refusal. Only a 4xx other than 429 is a verdict on the credentials (`AuthFailed`);

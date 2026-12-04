@@ -12,7 +12,7 @@
 
 use std::fmt;
 
-use chrono::{Datelike, Days, Months, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate, Timelike};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeError {
@@ -42,6 +42,8 @@ pub enum TimeError {
     },
     /// Text that is not a `YYYY-MM-DD` date.
     InvalidDateText,
+    /// Text that is not an RFC 3339 date and time.
+    InvalidTimestampText,
 }
 
 impl fmt::Display for TimeError {
@@ -77,6 +79,7 @@ impl fmt::Display for TimeError {
                 next_start.to_br_string()
             ),
             Self::InvalidDateText => write!(f, "data inválida (use AAAA-MM-DD)"),
+            Self::InvalidTimestampText => write!(f, "data e hora inválidas"),
         }
     }
 }
@@ -369,9 +372,83 @@ impl FiscalYear {
     }
 }
 
+/// An instant, in whole seconds since 1970-01-01 UTC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Timestamp(i64);
+
+impl Timestamp {
+    pub const fn from_unix_seconds(seconds: i64) -> Self {
+        Self(seconds)
+    }
+
+    pub const fn unix_seconds(self) -> i64 {
+        self.0
+    }
+
+    /// Parses RFC 3339 text (`2026-12-04T13:05:09.123456+00:00`), the form PostgREST writes
+    /// `timestamptz` in. Fractions of a second are dropped.
+    pub fn parse_rfc3339(text: &str) -> Result<Self, TimeError> {
+        chrono::DateTime::parse_from_rfc3339(text)
+            .map(|at| Self(at.timestamp()))
+            .map_err(|_| TimeError::InvalidTimestampText)
+    }
+
+    /// The date and time on a clock `offset_seconds` east of UTC.
+    pub fn local(self, offset_seconds: i32) -> Result<LocalDateTime, TimeError> {
+        let at = chrono::DateTime::from_timestamp(self.0, 0)
+            .ok_or(TimeError::OutOfRange)?
+            .naive_utc()
+            .checked_add_signed(chrono::TimeDelta::seconds(i64::from(offset_seconds)))
+            .ok_or(TimeError::OutOfRange)?;
+        let part = |value: u32| u8::try_from(value).map_err(|_| TimeError::OutOfRange);
+        Ok(LocalDateTime {
+            date: CivilDate(at.date()),
+            hour: part(at.hour())?,
+            minute: part(at.minute())?,
+        })
+    }
+}
+
+/// A date and time on a wall clock, to the minute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LocalDateTime {
+    pub date: CivilDate,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+impl LocalDateTime {
+    /// As Brazilians write it, `dd/mm/aaaa hh:mm`.
+    pub fn to_br_string(self) -> String {
+        format!(
+            "{} {:02}:{:02}",
+            self.date.to_br_string(),
+            self.hour,
+            self.minute
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_database_timestamp_reads_as_local_wall_clock_time() {
+        let at = Timestamp::parse_rfc3339("2026-12-04T01:30:59.987654+00:00").unwrap();
+        assert_eq!(at.unix_seconds(), 1_796_347_859);
+        let brasilia = at.local(-3 * 3600).unwrap();
+        assert_eq!(brasilia.to_br_string(), "03/12/2026 22:30");
+        assert_eq!(at.local(0).unwrap().to_br_string(), "04/12/2026 01:30");
+        assert_eq!(
+            Timestamp::parse_rfc3339("2026-12-04"),
+            Err(TimeError::InvalidTimestampText)
+        );
+        assert_eq!(
+            Timestamp::from_unix_seconds(i64::MAX).local(0),
+            Err(TimeError::OutOfRange)
+        );
+    }
 
     #[test]
     fn the_lead_in_is_the_two_months_before_the_first_cycle() {

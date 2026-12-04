@@ -3,7 +3,7 @@
 //! the next year (`docs/sheets/gemini.md` §2.2, §2.3, §3.1). Read-only once the year operates.
 //! Every change goes through `Session::dispatch`.
 
-use oeconomicae_engine::{Session, Value, json};
+use oeconomicae_engine::{MemberRole, Session, Value, json};
 use oeconomicae_model::{
     AccountId, AccountKind, Direction, FiscalYearBook, Flow, MoneyAccount, SectionDisplay,
     Settlement, YearState,
@@ -18,6 +18,8 @@ use crate::theme::Tokens;
 #[derive(Debug, Clone, Default)]
 pub struct SettingsState {
     pub household_name: String,
+    /// The e-mail typed to invite someone.
+    pub invite_email: String,
     pub new_year: Option<YearDraft>,
     pub copy: Option<YearDraft>,
     pub cycles: Option<YearDraft>,
@@ -162,6 +164,8 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState,
             household(ui, session, state, tokens);
             return;
         }
+        family(ui, session, state, tokens);
+        ui.add_space(12.0);
         years(ui, session, state, tokens);
         if let Some(book) = session.fiscal_year().cloned() {
             ui.add_space(12.0);
@@ -171,7 +175,39 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState,
 }
 
 fn household(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, tokens: Tokens) {
-    ui.label("Você ainda não faz parte de uma família. Crie a sua para começar.");
+    let invites = session.pending_invites().to_vec();
+    if !invites.is_empty() {
+        ui.heading("Convites");
+        egui::Grid::new("pending_invites")
+            .striped(true)
+            .show(ui, |ui| {
+                for invite in &invites {
+                    ui.label(format!("Família “{}”", invite.household_name));
+                    match &invite.invited_by {
+                        Some(by) => ui.colored_label(tokens.text_muted, format!("convite de {by}")),
+                        None => ui.label(""),
+                    };
+                    if ui.button("Aceitar").clicked() {
+                        let id = invite.id.to_string();
+                        send(session, state, "invite.accept", Ok(json!({"id": id})));
+                    }
+                    ui.end_row();
+                }
+            });
+        ui.colored_label(
+            tokens.text_muted,
+            "Ao aceitar, você passa a ver e lançar no dia a dia dessa família.",
+        );
+        ui.add_space(12.0);
+        ui.label("Ou crie a sua própria família.");
+    } else {
+        ui.label("Você ainda não faz parte de uma família. Crie a sua para começar.");
+        ui.colored_label(
+            tokens.text_muted,
+            "Se alguém convidou você, o convite aparece aqui assim que seu e-mail estiver \
+             confirmado.",
+        );
+    }
     ui.horizontal(|ui| {
         ui.label("Nome da família");
         ui.text_edit_singleline(&mut state.household_name);
@@ -186,6 +222,74 @@ fn household(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState
         }
     });
     ui.colored_label(tokens.text_muted, "Depois, crie o primeiro exercício.");
+}
+
+/// The household's members and pending invitations; the owner invites, withdraws and removes.
+fn family(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, tokens: Tokens) {
+    let Some(household) = session.household().cloned() else {
+        return;
+    };
+    let owner = session.is_owner();
+    let me = session.overview().user_email;
+    egui::CollapsingHeader::new(format!("Família “{}”", household.name))
+        .default_open(false)
+        .show(ui, |ui| {
+            egui::Grid::new("members").striped(true).show(ui, |ui| {
+                for member in &household.members {
+                    ui.label(&member.email);
+                    ui.label(match member.role {
+                        MemberRole::Owner => "dono",
+                        MemberRole::Member => "membro",
+                    });
+                    if me.as_deref() == Some(member.email.as_str()) {
+                        ui.colored_label(tokens.text_muted, "você");
+                    } else if owner && member.role == MemberRole::Member {
+                        if ui.small_button("Remover").clicked() {
+                            let id = member.user_id.clone();
+                            send(session, state, "member.remove", Ok(json!({"userId": id})));
+                        }
+                    } else {
+                        ui.label("");
+                    }
+                    ui.end_row();
+                }
+                for invite in &household.invites {
+                    ui.label(&invite.email);
+                    ui.colored_label(tokens.text_muted, "convidado");
+                    if !owner {
+                        ui.label("");
+                    } else if ui.small_button("Cancelar convite").clicked() {
+                        let id = invite.id.to_string();
+                        send(session, state, "member.cancelInvite", Ok(json!({"id": id})));
+                    }
+                    ui.end_row();
+                }
+            });
+            if !owner {
+                ui.colored_label(
+                    tokens.text_muted,
+                    "Só o dono configura os exercícios, fecha ciclos e cuida dos membros.",
+                );
+                return;
+            }
+            ui.horizontal(|ui| {
+                ui.label("Convidar por e-mail");
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.invite_email)
+                        .hint_text("pessoa@exemplo.com"),
+                );
+                if ui.button("Convidar").clicked() {
+                    let email = state.invite_email.clone();
+                    send(session, state, "member.invite", Ok(json!({"email": email})));
+                }
+            });
+            ui.colored_label(
+                tokens.text_muted,
+                "A pessoa cria a conta com esse e-mail, confirma o e-mail e aceita o convite \
+                 ao entrar. Membros lançam o dia a dia; só você configura os exercícios, \
+                 fecha ciclos e cuida dos membros.",
+            );
+        });
 }
 
 fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, tokens: Tokens) {
@@ -224,7 +328,7 @@ fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, to
         }
     });
     ui.add_space(6.0);
-    if state.new_year.is_none() && ui.button("Novo exercício").clicked() {
+    if session.is_owner() && state.new_year.is_none() && ui.button("Novo exercício").clicked() {
         state.new_year = Some(YearDraft {
             label: String::new(),
             cycles: vec![Default::default()],
@@ -295,12 +399,18 @@ fn year(
     book: &FiscalYearBook,
 ) {
     let configuring = book.state() == YearState::Configuring;
+    let owner = session.is_owner();
     ui.heading(format!(
         "Exercício {} · {}",
         book.calendar().label(),
         state_label(book.state())
     ));
-    if configuring {
+    if configuring && !owner {
+        ui.colored_label(
+            tokens.text_muted,
+            "Este exercício está em configuração; só o dono da família o configura e inicia.",
+        );
+    } else if configuring {
         match book.config().validate() {
             Ok(()) => {
                 ui.colored_label(tokens.status_online, "Configuração completa.");
@@ -329,7 +439,8 @@ fn year(
             tokens.text_muted,
             "A configuração está congelada enquanto o exercício existe; ajuste-a no próximo.",
         );
-        if state.copy.is_none() && ui.button("Copiar para o próximo exercício").clicked() {
+        if owner && state.copy.is_none() && ui.button("Copiar para o próximo exercício").clicked()
+        {
             state.copy = Some(YearDraft::next_after(book));
         }
     }
@@ -359,10 +470,12 @@ fn year(
     }
 
     ui.add_space(8.0);
-    cycles(ui, session, state, tokens, book, configuring);
-    accounts(ui, session, state, tokens, book, configuring);
-    sections(ui, session, state, tokens, book, configuring);
-    templates(ui, session, state, tokens, book, configuring);
+    // Only the owner sets the year up; members see it as it is.
+    let editable = configuring && owner;
+    cycles(ui, session, state, tokens, book, editable);
+    accounts(ui, session, state, tokens, book, editable);
+    sections(ui, session, state, tokens, book, editable);
+    templates(ui, session, state, tokens, book, editable);
 }
 
 fn cycles(
@@ -371,7 +484,7 @@ fn cycles(
     state: &mut SettingsState,
     tokens: Tokens,
     book: &FiscalYearBook,
-    configuring: bool,
+    editable: bool,
 ) {
     let calendar = book.calendar();
     egui::CollapsingHeader::new(format!("Ciclos ({})", calendar.cycles().len()))
@@ -405,7 +518,7 @@ fn cycles(
                     ui.end_row();
                 }
             });
-            if configuring && ui.button("Editar ciclos").clicked() {
+            if editable && ui.button("Editar ciclos").clicked() {
                 state.cycles = Some(YearDraft::from_calendar(calendar));
             }
         });
@@ -417,7 +530,7 @@ fn accounts(
     state: &mut SettingsState,
     tokens: Tokens,
     book: &FiscalYearBook,
-    configuring: bool,
+    editable: bool,
 ) {
     let list = &book.config().accounts;
     egui::CollapsingHeader::new(format!("Contas de dinheiro ({})", list.len()))
@@ -426,7 +539,7 @@ fn accounts(
             egui::Grid::new("accounts").striped(true).show(ui, |ui| {
                 for account in list {
                     ui.label(&account.name);
-                    if configuring {
+                    if editable {
                         ui.horizontal(|ui| {
                             if ui.small_button("Editar").clicked() {
                                 state.account = Some(AccountDraft::from_account(account));
@@ -449,7 +562,8 @@ fn accounts(
                         ),
                     };
                     ui.label(kind);
-                    let is_carried = configuring && session.is_carried(account.id);
+                    let is_carried =
+                        book.state() == YearState::Configuring && session.is_carried(account.id);
                     ui.label(opening_text(
                         account.opening_balance,
                         is_carried,
@@ -459,7 +573,7 @@ fn accounts(
                     ui.end_row();
                 }
             });
-            if !configuring {
+            if !editable {
                 return;
             }
             if state.account.is_none() && ui.button("Nova conta").clicked() {
@@ -541,7 +655,7 @@ fn sections(
     state: &mut SettingsState,
     tokens: Tokens,
     book: &FiscalYearBook,
-    configuring: bool,
+    editable: bool,
 ) {
     let config = book.config();
     let mut list: Vec<_> = config.sections.iter().collect();
@@ -553,7 +667,7 @@ fn sections(
                 for section in &list {
                     ui.label(section.order.to_string());
                     ui.label(&section.name);
-                    if configuring {
+                    if editable {
                         ui.horizontal(|ui| {
                             if ui.small_button("Editar").clicked() {
                                 state.section = Some(SectionDraft::from_section(section));
@@ -586,7 +700,7 @@ fn sections(
                     ui.end_row();
                 }
             });
-            if !configuring {
+            if !editable {
                 return;
             }
             if state.section.is_none() && ui.button("Nova seção").clicked() {
@@ -701,7 +815,7 @@ fn templates(
     state: &mut SettingsState,
     tokens: Tokens,
     book: &FiscalYearBook,
-    configuring: bool,
+    editable: bool,
 ) {
     let config = book.config();
     let section_name = |id: Option<&str>| {
@@ -714,7 +828,7 @@ fn templates(
             egui::Grid::new("templates").striped(true).show(ui, |ui| {
                 for template in &config.templates {
                     ui.label(&template.description);
-                    if configuring {
+                    if editable {
                         ui.horizontal(|ui| {
                             if ui.small_button("Editar").clicked() {
                                 state.template = Some(TemplateDraft::from_template(template));
@@ -731,7 +845,7 @@ fn templates(
                     ui.end_row();
                 }
             });
-            if !configuring {
+            if !editable {
                 return;
             }
             if state.template.is_none() && ui.button("Novo modelo").clicked() {

@@ -328,6 +328,8 @@ fn a_new_user_creates_the_household_then_the_first_year() {
     transport.answer(200, &session_json("tok", "ref"));
     session.poll();
     transport.answer(200, "[]");
+    session.poll();
+    transport.answer(200, "[]");
     assert_eq!(session.poll(), vec![SessionEvent::NoHousehold]);
     assert!(matches!(
         session.dispatch("year.create", &json!({"label": 2027, "cycles": []})),
@@ -342,7 +344,7 @@ fn a_new_user_creates_the_household_then_the_first_year() {
     transport.answer(200, &json!(HOUSEHOLD).to_string());
     assert_eq!(session.poll(), vec![SessionEvent::Saved]);
     // The household list is read again, and this time there is one.
-    transport.answer(200, &json!([{"id": HOUSEHOLD}]).to_string());
+    transport.answer(200, &crate::support::households("owner"));
     session.poll();
     transport.answer(200, "[]");
     assert_eq!(session.poll(), vec![SessionEvent::NoFiscalYear]);

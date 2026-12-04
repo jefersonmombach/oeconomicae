@@ -73,7 +73,7 @@ sum across accounts.
 Migrations in `supabase/migrations/` (households, fiscal-year configuration and records, RLS by
 household, frozen configuration, closed-cycle locks, audit log, `create_household`,
 `start_fiscal_year`, `copy_fiscal_year`, `pay_statement`, `close_cycle`) with pgTAP tests in
-`supabase/tests/database/`, run against a local stack. Not applied to the live project. Left for
+`supabase/tests/database/`, run against a local stack (applied to the live project on 2026-12-04). Left for
 later: installment plans with their parcels in one call (G11), closing a fiscal year, card items
 that cross the year boundary (G21).
 
@@ -261,6 +261,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G24 (placeholder screens, theme kept in the profile) added and done.
 - 2026-12-04: G23 (reports) added and done.
 - 2026-12-04: G15 and G16 done.

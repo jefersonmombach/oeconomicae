@@ -27,7 +27,8 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   with each sign-in and refresh.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
-  They are not applied to the live project. After sign-in the app reads the fiscal year that
+  Migrations 0001–0007 were applied to the live project on 2026-12-04, with the owner's
+  approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
   and the configuration commands (G19) write through it; record commands come with G10.
@@ -179,10 +180,18 @@ supabase db reset     # applies every migration to the local database
 supabase test db      # runs the pgTAP tests
 ```
 
-`supabase db push` applies them to the live project, only with the owner's approval.
+`supabase db push` applies new ones to the live project, only with the owner's approval. The live
+project's migration history uses the file versions (`20261202000001` …), so a push sends only the
+migrations it does not have yet.
+
+On 2026-12-04 the live project's advisors reported, after 0001–0007: security definer functions
+callable by signed-in users (intended: each checks membership or ownership itself), leaked
+password protection off in Auth (an Auth setting, the owner's choice), and, for performance,
+composite foreign keys without a covering index and indexes not used yet (an empty database).
 
 ## Revision history
 
+- 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G13: `household_invites` and the member functions, owner-only configuration,
   `entries.created_by`/`updated_by`, membership audit.
 - 2026-12-04: G21: lineage (`copied_from`) on money accounts and sections, carried installment

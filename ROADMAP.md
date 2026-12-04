@@ -28,7 +28,7 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 ## Current focus
 
 M2 to M5 finished on 2026-12-03 (gaps G7, G8, G9, G22, G19, G10, G11): the database (local
-stack only; not applied to the live project yet), the client, and the Configurações, Ciclo and
+stack first; applied to the live project on 2026-12-04), the client, and the Configurações, Ciclo and
 Cartão screens, where a fiscal year is configured, its cycles planned, executed and closed, and
 its card statements checked and paid. Next, for M6:
 
@@ -46,6 +46,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
+- 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G24 done.
 - 2026-12-04: reports done (G23).
 - 2026-12-04: G15 and G16 done.

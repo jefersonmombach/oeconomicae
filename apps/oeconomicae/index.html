@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="color-scheme" content="light dark">
+    <title>Oeconomicae</title>
+    <link data-trunk rel="rust" data-bin="oeconomicae">
+    <style>
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: #f4f6fa;
+            color: #4a5160;
+            font-family: system-ui, sans-serif;
+        }
+        @media (prefers-color-scheme: dark) {
+            html, body { background: #16191f; color: #b8bfcc; }
+        }
+        #oeconomicae {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+        }
+        #loading {
+            position: absolute;
+            top: 40%;
+            left: 0;
+            right: 0;
+            margin: 0 16px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="oeconomicae"></canvas>
+    <p id="loading">Carregando…</p>
+    <noscript><p>O Oeconomicae precisa de JavaScript e WebAssembly.</p></noscript>
+</body>
+</html>

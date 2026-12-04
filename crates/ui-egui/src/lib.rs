@@ -30,6 +30,9 @@ use theme::Tokens;
 pub struct AppLaunchConfig {
     pub supabase_config: Result<Option<SupabaseConfig>, String>,
     pub config_source_label: String,
+    /// Shown on the login screen when Supabase is not configured: how to configure it on this
+    /// platform.
+    pub config_hint: String,
     /// Today's date in the user's time zone.
     pub clock: Arc<dyn Clock>,
     /// Ids for the rows the app creates.
@@ -51,6 +54,7 @@ impl AppLaunchConfig {
         Self {
             supabase_config: Ok(None),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
+            config_hint: String::new(),
             clock,
             ids,
             transport,
@@ -70,6 +74,7 @@ impl OeconomicaeApp {
     pub fn new(cc: &eframe::CreationContext<'_>, launch: AppLaunchConfig) -> Self {
         let mut ui_state = UiState {
             config_source_label: launch.config_source_label,
+            config_hint: launch.config_hint,
             ..UiState::default()
         };
 
@@ -225,7 +230,11 @@ impl OeconomicaeApp {
 
                             ui.add_space(16.0);
                             ui.horizontal(|ui| {
-                                let btn_label = if is_loading { "Conectando..." } else { "Entrar" };
+                                let btn_label = if is_loading {
+                                    "Conectando..."
+                                } else {
+                                    "Entrar"
+                                };
                                 let submit = ui
                                     .add_enabled(
                                         !is_loading && overview.supabase_configured,
@@ -236,20 +245,21 @@ impl OeconomicaeApp {
                                     self.start_login();
                                 }
 
-                                if ui
-                                    .add_enabled(!is_loading, egui::Button::new("Sair"))
-                                    .clicked()
+                                // A web page cannot close its browser tab.
+                                if !cfg!(target_arch = "wasm32")
+                                    && ui
+                                        .add_enabled(!is_loading, egui::Button::new("Sair"))
+                                        .clicked()
                                 {
                                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                                 }
                             });
 
-                            if !overview.supabase_configured {
+                            if !overview.supabase_configured
+                                && !self.ui_state.config_hint.is_empty()
+                            {
                                 ui.add_space(10.0);
-                                ui.colored_label(
-                                    tokens.text_muted,
-                                    "Dica: execute com `--config supabase.properties` (veja supabase.properties.example).",
-                                );
+                                ui.colored_label(tokens.text_muted, &self.ui_state.config_hint);
                             }
                         });
                     });

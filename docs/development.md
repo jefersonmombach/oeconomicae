@@ -9,9 +9,11 @@ Build, run, configure and test Oeconomicae. Rules are in `AGENTS.md` and `docs/c
   ```sh
   sudo apt install pkg-config libxkbcommon-dev libwayland-dev libx11-dev libegl1-mesa-dev
   ```
-- The web target, for `cargo xtask wasm`:
+- The web target, for `cargo xtask wasm` and the web app, and [Trunk](https://trunkrs.dev) to
+  build and serve the web app:
   ```sh
   rustup target add wasm32-unknown-unknown
+  cargo install --locked trunk
   ```
   Android build instructions arrive with the Android app (gaps G14).
 - For the database: Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
@@ -25,9 +27,9 @@ cargo run -p oeconomicae -- --demo                         # synthetic demo hous
 ```
 
 The app targets the browser and Android; the desktop build is the quickest way to run it while
-developing. The web and Android apps do not exist yet (gaps G14).
+developing. The Android app does not exist yet (gaps G14).
 
-The app looks for its Supabase configuration in this order:
+The desktop build looks for its Supabase configuration in this order:
 
 1. `--config <file>` or `--config=<file>`;
 2. the `OECONOMICAE_CONFIG` environment variable;
@@ -40,6 +42,23 @@ After a sign-in the desktop build remembers it in `$XDG_STATE_HOME/oeconomicae/s
 (else `~/.local/state/oeconomicae/session.json`, or `%LOCALAPPDATA%\oeconomicae\session.json`
 on Windows): the project URL and a refresh token, readable only by you. "Sair" deletes it and
 revokes the token; deleting the file also forgets the sign-in.
+
+### Web app
+
+The same crate builds for the browser with Trunk, from `apps/oeconomicae`:
+
+```sh
+cd apps/oeconomicae
+trunk serve            # http://127.0.0.1:8080, rebuilt on every change
+trunk build --release  # the site in target/web, ready to publish
+```
+
+The web app reads its Supabase settings from `supabase.properties` beside the page. Trunk copies
+the `supabase.url` and `supabase.anon_key` lines of the repository's `supabase.properties` there
+(nothing else from the file); to publish against another project, replace that file in
+`target/web`. Without it, the login screen says to publish the file and sign-in stays off. The
+sign-in is remembered in the browser's `localStorage` until "Sair". The Supabase API accepts
+requests from any origin, so the page may be served from any host.
 
 ### Supabase configuration
 
@@ -60,8 +79,7 @@ stay usable. Use `--release` for timing.
 
 ```sh
 cargo xtask layers    # check crate layering against xtask/src/layers.rs
-cargo xtask wasm      # cargo check --workspace --target wasm32-unknown-unknown (excluding xtask);
-                      # currently fails on apps/oeconomicae, the crates pass (gaps G6)
+cargo xtask wasm      # cargo check --workspace --target wasm32-unknown-unknown (excluding xtask)
 cargo xtask ci        # fmt --check, clippy -D warnings, tests, layers
 cargo xtask version   # print the workspace version
 ```
@@ -133,6 +151,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-04: the web app (Trunk); `cargo xtask wasm` passes.
 - 2026-12-03: `configure_year` example.
 - 2026-12-03: `year_round_trip` example; the desktop build remembers the sign-in.
 - 2026-12-02: `local_stack` example for the HTTP client.

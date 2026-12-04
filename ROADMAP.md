@@ -32,7 +32,8 @@ stack only; not applied to the live project yet), the client, and the Configura√
 Cart√£o screens, where a fiscal year is configured, its cycles planned, executed and closed, and
 its card statements checked and paid. Next, for M6:
 
-1. Web and Android apps (gaps G14), with `cargo xtask wasm` passing (G6).
+1. The Android app and the phone screens (gaps G14). The web app and `cargo xtask wasm`
+   passing (G6) were done on 2026-12-04.
 2. Card items across the year boundary (G21), before the first year ends.
 3. CI (G5), household members (G13), number and date format (G15), visual checks (G16), reports.
 
@@ -43,6 +44,8 @@ Not scheduled: card statement PDF import with suggested matches, always approved
 Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iOS version.
 
 ## Revision history
+
+- 2026-12-04: G6 done and the web app built (G14).
 
 - 2026-12-03: G11 done; M5 done; stage M6.
 - 2026-12-03: G10 done; M4 done; stage M5.

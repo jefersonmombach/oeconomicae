@@ -1,0 +1,17 @@
+# The web app: `trunk serve` (development) or `trunk build --release`, run from this folder.
+# See docs/development.md › Web app.
+
+[build]
+target = "index.html"
+dist = "../../target/web"
+
+# Publish the Supabase URL and anon key beside the page, taken from the repository's
+# `supabase.properties` when it exists. Only those two keys are copied, so nothing else in the
+# file reaches the browser.
+[[hooks]]
+stage = "post_build"
+command = "sh"
+command_arguments = [
+    "-c",
+    "src=\"$TRUNK_SOURCE_DIR/../../supabase.properties\"; if [ -f \"$src\" ]; then grep -E '^[[:space:]]*supabase\\.(url|anon_key)[[:space:]]*[=:]' \"$src\" > \"$TRUNK_STAGING_DIR/supabase.properties\"; fi",
+]

@@ -1,6 +1,6 @@
 # Gaps
 
-Last reviewed: 2026-12-02
+Last reviewed: 2026-12-04
 
 What stands between the code today and the app described in `docs/sheets/gemini.md`, ranked. Pick
 from the top. Each entry says where the gap is and what "done" means. When you close one, mark it
@@ -46,10 +46,10 @@ replaced by `#[allow(clippy::expect_used)]` on the literal or by an error.
 ### G5. No CI
 No `.github/workflows/`. Done: a workflow running `cargo xtask ci` and `cargo xtask wasm`.
 
-### G6. `cargo xtask wasm` fails on the desktop binary
-`xtask wasm` also checks `apps/oeconomicae`, which calls `eframe::run_native` (native only). The
-library crates pass (checked 2026-12-02). Done: native-only apps are excluded and the command
-passes.
+### G6. `cargo xtask wasm` fails on the desktop binary — done 2026-12-04
+`apps/oeconomicae` now builds for both the desktop and the web (G14), so `cargo xtask wasm` checks
+the whole workspace, the app included, and passes. Desktop-only code (`run_native`, the settings
+file, the window) is in `src/desktop.rs`, compiled only off `wasm32`.
 
 ### G20. Balances and the cycle view's numbers — done 2026-12-02
 `crates/analytics` (`balance`, `budget_status`, `entry_cycle`, `budget_cycle_for`,
@@ -87,8 +87,8 @@ storage.
 `ureq` on a worker thread natively, the browser's `fetch` on `wasm32`. `SupabaseClient` does
 password sign-in, PostgREST (`rest`) and RPC (`rpc`) on top of it. `Session` owns the client;
 `auth.signIn` starts a request and `Session::poll` applies the result, so `ui-egui` no longer
-spawns threads. Checked natively against the local stack (`examples/local_stack.rs`); the web
-build compiles but has not run in a browser (no web app yet, G14).
+spawns threads. Checked natively against the local stack (`examples/local_stack.rs`); the
+browser's `fetch` was first run in the web app on 2026-12-04 (G14).
 
 ### G22. Domain model over Supabase — done 2026-12-03
 `oeconomicae-storage` has a row codec (`rows.rs`): `RowWriter` turns each model type into its
@@ -156,11 +156,18 @@ Reports by section are part of G14's scope.
 ### G13. Household members and audit
 Done: inviting a member, membership-based access, and "created/changed by" shown on entries.
 
-### G14. Web and Android apps
-Neither `apps/oeconomicae-web` nor an Android app exists. On Android, `rustls-platform-verifier`
-(used by the native transport) must be initialised with the app's JNI context before the first
-request. Done: both build from the same `ui-egui`,
-with a touch-friendly quick-entry screen for spending, and reports by section.
+### G14. Web and Android apps — web app done 2026-12-04
+The web app is `apps/oeconomicae` built for `wasm32` with Trunk (`src/web.rs`, `index.html`,
+`Trunk.toml`): it fetches `supabase.properties` from beside the page (only the URL and anon key
+are copied there), keeps the sign-in in `localStorage`, and reads the browser's clock and
+`crypto.getRandomValues`. Checked in a browser against the local stack: sign-in, loading a year,
+a write, resuming the sign-in after a reload, sign-out, and the missing-settings hint.
+
+Still to do: the Android app, and the parts meant for the phone. On Android,
+`rustls-platform-verifier` (used by the native transport) must be initialised with the app's JNI
+context before the first request. Done: Android builds from the same `ui-egui`, with a
+touch-friendly quick-entry screen for spending and a layout for narrow screens, and reports by
+section.
 
 ### G15. Text and number format
 UI strings are hardcoded Portuguese (fine); amounts are not formatted as `1.234,56`. Done:
@@ -182,6 +189,8 @@ previous year's closing, in the model, analytics and database.
 - G18. Card statement PDF import with suggested matches, always approved by the user.
 
 ## Revision history
+
+- 2026-12-04: G6 done; G14's web app done, Android and the phone screens remain.
 
 - 2026-12-03: G11 done; M5 complete.
 - 2026-12-03: G11 engine side done; the screen remains.

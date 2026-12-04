@@ -120,7 +120,8 @@ crates/ui-egui   L6  OeconomicaeApp: login screen, sidebar shell, Ciclo (cycle.r
                      Configurações (settings.rs;
                      forms.rs and format.rs turn pt-BR input into command params),
                      theme::Tokens, UiState
-apps/oeconomicae     desktop binary, used for development (`--config <file>` / `OECONOMICAE_CONFIG`,
+apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop binary used for
+                     development (src/desktop.rs: `--config <file>` / `OECONOMICAE_CONFIG`,
                      `--demo`); the only place that reads the clock (`LocalClock`) and
                      randomness (`RandomIds`)
 xtask/               cargo xtask layers | ci | wasm | version
@@ -133,7 +134,7 @@ Checks:
 cargo test -p <crates you touched>
 cargo clippy -p <crates> --all-targets -- -D warnings
 cargo xtask layers
-cargo xtask wasm      # if you touched crates/ (fails on apps/oeconomicae until gaps G6)
+cargo xtask wasm      # if you touched crates/ or apps/
 cargo xtask ci        # full gate: fmt, clippy, tests, layers
 supabase db reset && supabase test db   # if you touched supabase/ (local stack running)
 ```

@@ -58,6 +58,7 @@ pub struct UiState {
     pub login_error: Option<String>,
     pub config_error: Option<String>,
     pub config_source_label: String,
+    pub config_hint: String,
     /// Last command error, shown in the status bar until the next success.
     pub last_error: Option<String>,
     /// The Configurações screen's forms.
@@ -83,6 +84,7 @@ impl Default for UiState {
             cycle: CycleState::default(),
             card: CardState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
+            config_hint: String::new(),
         }
     }
 }

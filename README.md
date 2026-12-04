@@ -22,6 +22,7 @@ git clone https://github.com/jefersonmombach/oeconomicae.git
 cd oeconomicae
 cp supabase.properties.example supabase.properties   # fill in your project's URL and anon key
 cargo run -p oeconomicae      # desktop build, for development
+cd apps/oeconomicae && trunk serve   # the web app (needs Trunk)
 ```
 
 Linux needs a few system packages first; see [docs/development.md](docs/development.md).

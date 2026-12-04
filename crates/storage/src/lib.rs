@@ -130,6 +130,28 @@ impl SupabaseConfig {
             anon_key,
         })
     }
+
+    /// Reads the settings from the answer to a request for the `.properties` file, as the web app
+    /// fetches it from beside its page. `None` when the server has no such file: a 404, or a page
+    /// in its place (servers that answer every path with the app's page).
+    pub fn from_http_response(response: &HttpResponse) -> Result<Option<Self>, StorageError> {
+        if response.status == 404 {
+            return Ok(None);
+        }
+        if !(200..300).contains(&response.status) {
+            return Err(StorageError::InvalidConfig(format!(
+                "o servidor respondeu HTTP {} ao pedir as configurações do Supabase",
+                response.status
+            )));
+        }
+        let text = std::str::from_utf8(&response.body).map_err(|_| {
+            StorageError::InvalidConfig("as configurações do Supabase não são texto UTF-8".into())
+        })?;
+        if text.trim_start().starts_with('<') {
+            return Ok(None);
+        }
+        Self::from_properties_str(text).map(Some)
+    }
 }
 
 #[cfg(test)]

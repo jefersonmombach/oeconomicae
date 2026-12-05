@@ -36,8 +36,8 @@ No Android app.
   (`gemini.md` §2.4).
 - **Configuration before operation.** A fiscal year starts only when its sections, money accounts,
   cycles and recurring templates are configured. During the year the configuration is frozen;
-  it can be adjusted for the next year, or by reopening the year during the calendar year of its
-  label (what the records use keeps its behaviour). Changing it never rewrites past years or
+  it can be adjusted for the next year, or by reopening the year until its last cycle
+  ends (what the records use keeps its behaviour). Changing it never rewrites past years or
   what was recorded.
 - **Online only.** Supabase is the single store. No local database, no sync, no offline queue.
 - **Rules in Rust, atomicity in the database.** The Rust core validates; database functions write

@@ -70,11 +70,8 @@ pub enum ModelError {
         action: &'static str,
     },
     YearsNotContiguous,
-    /// A reopened year can only be reopened during the calendar year of its label.
-    NotCurrentYear {
-        label: i32,
-        year: i32,
-    },
+    /// A year reopens only until its last cycle ends.
+    YearOver(CivilDate),
     /// A reopened year keeps its cycles; new ones go after the last.
     CyclesFrozen,
     /// A reopened year's records use this account: only its name may change.
@@ -193,9 +190,10 @@ impl fmt::Display for ModelError {
                 f,
                 "o próximo exercício precisa começar no dia seguinte ao fim deste e ter um rótulo maior"
             ),
-            Self::NotCurrentYear { label, year } => write!(
+            Self::YearOver(end) => write!(
                 f,
-                "o exercício {label} só pode ser reaberto durante o ano de {label} (hoje é {year})"
+                "o exercício terminou em {}; só é possível reabri-lo até o fim do último ciclo",
+                end.to_br_string()
             ),
             Self::CyclesFrozen => write!(
                 f,

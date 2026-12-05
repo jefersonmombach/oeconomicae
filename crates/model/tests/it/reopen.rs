@@ -7,17 +7,19 @@ use oeconomicae_time::{Cycle, FiscalYear};
 use crate::fixture::*;
 
 #[test]
-fn a_year_reopens_only_during_the_calendar_year_of_its_label() {
+fn a_year_reopens_until_its_last_cycle_ends() {
+    // Its last cycle ends on 26-Mar-2027.
     let mut year = operating_year();
     assert_eq!(
-        year.reopen(d(2026, 12, 30)),
-        Err(ModelError::NotCurrentYear {
-            label: 2027,
-            year: 2026
-        })
+        year.reopen(d(2027, 3, 27)),
+        Err(ModelError::YearOver(d(2027, 3, 26)))
     );
     assert_eq!(year.state(), YearState::Operating);
-    year.reopen(d(2027, 3, 1)).unwrap();
+    // Before it starts too: the year 2027 can be adjusted in 2026.
+    year.reopen(d(2026, 12, 1)).unwrap();
+    assert_eq!(year.state(), YearState::Reopened);
+    let mut year = operating_year();
+    year.reopen(d(2027, 3, 26)).unwrap();
     assert_eq!(year.state(), YearState::Reopened);
     // Nothing is recorded until it resumes.
     let entry = Entry::planned(

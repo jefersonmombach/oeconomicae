@@ -14,7 +14,7 @@ pub enum YearState {
     Configuring,
     /// The configuration is frozen; entries are recorded.
     Operating,
-    /// Reopened by the owner during the calendar year of its label, to adjust the
+    /// Reopened by the owner, until its last cycle ends, to adjust the
     /// configuration: entries wait until it resumes, and what the records already use keeps its
     /// behaviour ([`crate::InUse`]). Cycles can only be added after the last one.
     Reopened,
@@ -102,15 +102,14 @@ impl FiscalYearBook {
         Ok(())
     }
 
-    /// Reopens an operating year to adjust its configuration, only during the calendar year of
-    /// its label (`today` is the user's date).
+    /// Reopens an operating year to adjust its configuration, only until its last cycle ends
+    /// (`today` is the user's date).
     pub fn reopen(&mut self, today: CivilDate) -> Result<(), ModelError> {
         self.require(YearState::Operating, "reopen the year")?;
-        if self.calendar.label() != today.year() {
-            return Err(ModelError::NotCurrentYear {
-                label: self.calendar.label(),
-                year: today.year(),
-            });
+        if let Some(end) = self.calendar.end()
+            && today > end
+        {
+            return Err(ModelError::YearOver(end));
         }
         self.state = YearState::Reopened;
         Ok(())

@@ -56,7 +56,7 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 | Contas | each account's opening balance and balance today (a card: statement days, who pays it); a money account's movements in a cycle or the year, each with the balance after it, to compare with the bank | §2.1, §2.4 |
 | Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo) | §3.2.2 |
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
-| Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members; theme. Year setup is read-only while the year operates; the owner can reopen it for adjustments during the calendar year of its label ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
+| Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members; theme. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
 
 ## Layout
 

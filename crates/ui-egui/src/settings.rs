@@ -448,7 +448,7 @@ fn year(
         ui.colored_label(
             tokens.text_muted,
             "A configuração está congelada enquanto o exercício opera; ajuste-a no próximo \
-             exercício ou, durante o ano dele, reabra este.",
+             exercício ou, até o fim do último ciclo, reabra este.",
         );
         if owner {
             ui.horizontal(|ui| {

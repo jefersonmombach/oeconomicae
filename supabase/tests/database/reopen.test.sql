@@ -1,6 +1,7 @@
--- Reopening an operating year to adjust its configuration: only the owner, only during the
--- year of its label, nothing recorded meanwhile, and nothing already recorded rewritten.
--- Synthetic data only. The year's label is this year, so the test holds on any date.
+-- Reopening an operating year to adjust its configuration: only the owner, only until its last
+-- cycle ends, nothing recorded meanwhile, and nothing already recorded rewritten. Synthetic
+-- data only. The year's cycles are in 2031 and a past year's in 2020, so the test holds on any
+-- date until 2031.
 begin;
 create extension if not exists pgtap with schema extensions;
 select plan(28);
@@ -16,8 +17,7 @@ insert into public.household_members (household_id, user_id, role) values
 set local role authenticated;
 select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-4000-8000-000000000001","role":"authenticated"}', true);
 
-select public.create_fiscal_year('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
-  extract(year from (now() at time zone 'America/Sao_Paulo'))::integer,
+select public.create_fiscal_year('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001', 2031,
   '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-31"},
     {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-02-01", "end_date": "2031-02-28"}]');
 insert into public.money_accounts (id, household_id, fiscal_year_id, name, kind, opening_balance) values
@@ -38,10 +38,17 @@ select throws_ok($$ select public.reopen_fiscal_year('1f000000-0000-4000-8000-00
   'a member does not reopen the year');
 select set_config('request.jwt.claims', '{"sub":"ffffffff-0000-4000-8000-000000000001","role":"authenticated"}', true);
 
-update public.fiscal_years set label = label + 1 where id = '1f000000-0000-4000-8000-000000000001';
-select throws_like($$ select public.reopen_fiscal_year('1f000000-0000-4000-8000-000000000001') $$,
-  '%reopens only during%', 'a year reopens only during the calendar year of its label');
-update public.fiscal_years set label = label - 1 where id = '1f000000-0000-4000-8000-000000000001';
+-- A year whose last cycle ended does not reopen.
+select public.create_fiscal_year('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000002020', 2020,
+  '[{"id": "2f000000-0000-4000-8000-000000002020", "start_date": "2020-01-01", "end_date": "2020-01-31"}]');
+insert into public.money_accounts (id, household_id, fiscal_year_id, name, kind, opening_balance) values
+  ('3f000000-0000-4000-8000-000000002020', 'af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000002020', 'Conta', 'checking', 0);
+insert into public.sections (household_id, fiscal_year_id, name, position, display, direction, means_account_id, settlement) values
+  ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000002020', 'Principal', 0, 'principal_rows', 'both',
+   '3f000000-0000-4000-8000-000000002020', 'on_execute');
+select public.start_fiscal_year('1f000000-0000-4000-8000-000000002020');
+select throws_like($$ select public.reopen_fiscal_year('1f000000-0000-4000-8000-000000002020') $$,
+  '%ended on 2020-01-31%', 'a year reopens only until its last cycle ends');
 select throws_like($$ select public.resume_fiscal_year('1f000000-0000-4000-8000-000000000001') $$,
   '%only a reopened year resumes%', 'an operating year does not resume');
 

@@ -256,7 +256,8 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ### G25. Reopening a fiscal year to adjust it — done 2026-12-05
 Asked by the owner on 2026-12-05 (`docs/sheets/gemini.md` §5). The owner reopens an operating
-year during the calendar year of its label ("Reabrir para ajustes" in Configurações); entries wait
+year until its last cycle ends ("Reabrir para ajustes" in Configurações; migration
+`0009_reopen_until_end` replaced the first rule, the calendar year of its label); entries wait
 until "Retomar operação", which validates the configuration again. Accounts and sections the
 records use keep their behaviour (`InUse` in the model; `private.account_in_use` and
 `private.section_in_use` in the configuration guard), existing cycles stay, new ones go after the
@@ -270,6 +271,7 @@ last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
 
 ## Revision history
 
+- 2026-12-05: G25: a year reopens until its last cycle ends (0009).
 - 2026-12-05: G25 (reopening a fiscal year) added and done.
 - 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G24 (placeholder screens, theme kept in the profile) added and done.

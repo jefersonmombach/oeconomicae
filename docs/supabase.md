@@ -146,8 +146,9 @@ state or touch several rows; each runs in one transaction.
   with money must have been copied, and the carried installment purchases (`plans`, rows with
   `continues`) and their parcels (`parcels`, computed by the engine) are written, with a check
   that every purchase with parcels left continues here. Security definer, checks membership.
-- `reopen_fiscal_year(year)`: moves an operating year to `reopened`, only during the calendar
-  year of its label in Brazil's official time (`America/Sao_Paulo`). Records wait until it
+- `reopen_fiscal_year(year)`: moves an operating year to `reopened`, only until its last cycle
+  ends (today in Brazil's official time, `America/Sao_Paulo`; 0009 replaced 0008's calendar-year
+  rule). Records wait until it
   resumes. Owner only (the `fiscal_years_access` trigger); security definer, checks membership.
 - `resume_fiscal_year(year)`: checks the reopened year's configuration again
   (`private.check_year_configuration`, the same checks as `start_fiscal_year` makes of the year
@@ -202,6 +203,7 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-05: 0009: a year reopens until its last cycle ends.
 - 2026-12-05: 0008: reopening an operating year to adjust it (`reopened` state,
   `reopen_fiscal_year`, `resume_fiscal_year`, the configuration guard's limits), applied to the
   live project the same day.

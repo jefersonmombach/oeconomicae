@@ -100,6 +100,10 @@ pub(crate) fn operating(session: &Session) -> Result<(), String> {
     match session.fiscal_year().map(|year| year.state()) {
         Some(YearState::Operating) => Ok(()),
         Some(YearState::Configuring) => Err("inicie o exercício para lançar".to_string()),
+        Some(YearState::Reopened) => Err(
+            "o exercício está reaberto para ajustes; lance depois de retomar a operação"
+                .to_string(),
+        ),
         _ => Err("o exercício está encerrado".to_string()),
     }
 }

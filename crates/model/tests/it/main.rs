@@ -6,4 +6,6 @@ mod fixture;
 #[cfg(test)]
 mod ops;
 #[cfg(test)]
+mod reopen;
+#[cfg(test)]
 mod year;

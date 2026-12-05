@@ -1,0 +1,178 @@
+//! Reopening an operating year to adjust its configuration (`docs/sheets/gemini.md` §5,
+//! 2026-12-05).
+
+use oeconomicae_model::*;
+use oeconomicae_time::{Cycle, FiscalYear};
+
+use crate::fixture::*;
+
+#[test]
+fn a_year_reopens_only_during_the_calendar_year_of_its_label() {
+    let mut year = operating_year();
+    assert_eq!(
+        year.reopen(d(2026, 12, 30)),
+        Err(ModelError::NotCurrentYear {
+            label: 2027,
+            year: 2026
+        })
+    );
+    assert_eq!(year.state(), YearState::Operating);
+    year.reopen(d(2027, 3, 1)).unwrap();
+    assert_eq!(year.state(), YearState::Reopened);
+    // Nothing is recorded until it resumes.
+    let entry = Entry::planned(
+        EntryId::from_u128(1),
+        PRINCIPAL,
+        d(2027, 1, 5),
+        "Luz",
+        Flow::Out,
+        reais(100),
+    )
+    .unwrap();
+    assert!(matches!(
+        year.check_entry(&entry),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    assert!(matches!(
+        year.reopen(d(2027, 3, 1)),
+        Err(ModelError::WrongYearState { .. })
+    ));
+}
+
+#[test]
+fn a_reopened_year_resumes_only_with_a_complete_configuration() {
+    let mut year = operating_year();
+    year.reopen(d(2027, 1, 10)).unwrap();
+    year.config_mut().unwrap().sections.clear();
+    assert_eq!(year.resume(), Err(ModelError::NoSections));
+    assert_eq!(year.state(), YearState::Reopened);
+
+    let mut year = operating_year();
+    year.reopen(d(2027, 1, 10)).unwrap();
+    year.config_mut().unwrap().sections[0].name = "Contas fixas".to_string();
+    year.resume().unwrap();
+    assert_eq!(year.state(), YearState::Operating);
+    assert!(year.config_mut().is_err());
+}
+
+#[test]
+fn a_reopened_year_keeps_its_cycles_and_only_adds_after_the_last() {
+    let mut year = operating_year();
+    year.reopen(d(2027, 1, 10)).unwrap();
+    let mut cycles = calendar_2027().cycles().to_vec();
+    cycles.push(Cycle::new(d(2027, 3, 27), d(2027, 4, 26)).unwrap());
+    year.set_calendar(FiscalYear::new(2027, cycles.clone()).unwrap())
+        .unwrap();
+    assert_eq!(year.calendar().cycles().len(), 4);
+
+    // Moving the end of an existing cycle is refused.
+    let mut moved = cycles;
+    moved[0] = Cycle::new(d(2026, 12, 24), d(2027, 1, 26)).unwrap();
+    moved[1] = Cycle::new(d(2027, 1, 27), d(2027, 2, 24)).unwrap();
+    assert_eq!(
+        year.set_calendar(FiscalYear::new(2027, moved).unwrap()),
+        Err(ModelError::CyclesFrozen)
+    );
+    // So is dropping one.
+    assert_eq!(
+        year.set_calendar(calendar_2027()),
+        Err(ModelError::CyclesFrozen)
+    );
+}
+
+fn in_use_by_one_debit_entry() -> InUse {
+    let entry = Entry::planned(
+        EntryId::from_u128(1),
+        DEBIT,
+        d(2027, 1, 5),
+        "Mercado",
+        Flow::Out,
+        reais(100),
+    )
+    .unwrap();
+    InUse::collect(&spreadsheet_config(), &[entry], &[], &[], &[], &[], &[])
+}
+
+#[test]
+fn what_records_use_keeps_its_behaviour() {
+    let used = in_use_by_one_debit_entry();
+    assert!(used.section(DEBIT));
+    assert!(used.account(CHECKING));
+    assert!(!used.section(FUEL));
+    assert!(!used.account(RESERVE));
+
+    let before = spreadsheet_config();
+    let change = |edit: fn(&mut Configuration)| {
+        let mut after = before.clone();
+        edit(&mut after);
+        used.check_change(&before, &after)
+    };
+    // Names, order and display are free.
+    assert_eq!(
+        change(|c| {
+            c.sections[1].name = "Mercado".to_string();
+            c.sections[1].order = 9;
+            c.sections[1].display = SectionDisplay::PrincipalRows;
+            c.accounts[0].name = "Banco".to_string();
+        }),
+        Ok(())
+    );
+    // Behaviour of what is in use is not.
+    assert_eq!(
+        change(|c| c.sections[1].budget = Some(reais(1))),
+        Err(ModelError::SectionInUse(DEBIT))
+    );
+    assert_eq!(
+        change(|c| c.sections[1].direction = Direction::Both),
+        Err(ModelError::SectionInUse(DEBIT))
+    );
+    assert_eq!(
+        change(|c| c.sections.retain(|s| s.id != DEBIT)),
+        Err(ModelError::SectionInUse(DEBIT))
+    );
+    assert_eq!(
+        change(|c| c.accounts[0].opening_balance = reais(1)),
+        Err(ModelError::AccountInUse(CHECKING))
+    );
+    // What nothing uses yet can change, and new items can be added.
+    assert_eq!(
+        change(|c| {
+            c.sections[4].budget = None;
+            c.accounts[2].opening_balance = reais(5);
+            c.templates.clear();
+        }),
+        Ok(())
+    );
+}
+
+#[test]
+fn a_card_purchase_uses_the_card_and_the_account_paying_it() {
+    let entry = Entry::planned(
+        EntryId::from_u128(2),
+        CREDIT,
+        d(2027, 1, 5),
+        "Farmácia",
+        Flow::Out,
+        reais(100),
+    )
+    .unwrap();
+    let transfer = Transfer::new(
+        TransferId::from_u128(3),
+        d(2027, 1, 6),
+        CHECKING,
+        RESERVE,
+        reais(100),
+    )
+    .unwrap();
+    let used = InUse::collect(
+        &spreadsheet_config(),
+        &[entry],
+        &[transfer],
+        &[],
+        &[],
+        &[],
+        &[],
+    );
+    assert!(used.account(CARD) && used.account(CHECKING) && used.account(RESERVE));
+    assert!(used.section(CREDIT) && !used.section(INSTALLMENTS));
+}

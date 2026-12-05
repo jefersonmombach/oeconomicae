@@ -20,6 +20,8 @@ mod records;
 #[cfg(test)]
 mod refresh;
 #[cfg(test)]
+mod reopen;
+#[cfg(test)]
 mod support;
 #[cfg(test)]
 mod year;

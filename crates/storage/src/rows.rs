@@ -324,6 +324,7 @@ fn state(text: &str) -> Result<YearState, StorageError> {
     match text {
         "configuring" => Ok(YearState::Configuring),
         "operating" => Ok(YearState::Operating),
+        "reopened" => Ok(YearState::Reopened),
         "closed" => Ok(YearState::Closed),
         other => Err(bad("estado de exercício desconhecido", other)),
     }
@@ -526,15 +527,22 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
         ),
     };
     let household = HouseholdId::new(uuid(&row.household_id)?);
-    let mut book = FiscalYearBook::configuring(household, fiscal_year, config);
-    match state(&row.state)? {
-        YearState::Configuring => {}
-        YearState::Operating => model(book.start())?,
+    let book = match state(&row.state)? {
+        YearState::Configuring => FiscalYearBook::configuring(household, fiscal_year, config),
+        // Being adjusted: its configuration is checked when it resumes.
+        YearState::Reopened => FiscalYearBook::reopened(household, fiscal_year, config),
+        YearState::Operating => {
+            let mut book = FiscalYearBook::configuring(household, fiscal_year, config);
+            model(book.start())?;
+            book
+        }
         YearState::Closed => {
+            let mut book = FiscalYearBook::configuring(household, fiscal_year, config);
             model(book.start())?;
             model(book.close())?;
+            book
         }
-    }
+    };
 
     let budgets = row
         .budgets

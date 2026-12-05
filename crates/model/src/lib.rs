@@ -13,6 +13,7 @@
 
 mod config;
 mod ids;
+mod in_use;
 mod ops;
 mod year;
 
@@ -29,6 +30,7 @@ pub use ids::{
     AccountId, AdjustmentId, CycleId, EntryId, FiscalYearId, HouseholdId, InstallmentPlanId,
     SectionId, StatementId, TemplateId, TransferId, UserId,
 };
+pub use in_use::InUse;
 pub use ops::{
     Adjustment, Budget, Entry, Flow, Installment, InstallmentPlan, Settled, Statement, Transfer,
 };
@@ -68,6 +70,17 @@ pub enum ModelError {
         action: &'static str,
     },
     YearsNotContiguous,
+    /// A reopened year can only be reopened during the calendar year of its label.
+    NotCurrentYear {
+        label: i32,
+        year: i32,
+    },
+    /// A reopened year keeps its cycles; new ones go after the last.
+    CyclesFrozen,
+    /// A reopened year's records use this account: only its name may change.
+    AccountInUse(AccountId),
+    /// A reopened year's records use this section: only its name, order and display may change.
+    SectionInUse(SectionId),
     DateOutsideYear(CivilDate),
     SameAccountTransfer(AccountId),
     ZeroAdjustment,
@@ -107,6 +120,8 @@ fn pt(term: &str) -> &str {
         "record entries" => "lançar",
         "record transfers" => "transferir",
         "start the year" => "iniciar o exercício",
+        "reopen the year" => "reabrir o exercício",
+        "resume the year" => "retomar o exercício",
         other => other,
     }
 }
@@ -115,6 +130,7 @@ fn state_pt(state: YearState) -> &'static str {
     match state {
         YearState::Configuring => "em configuração",
         YearState::Operating => "em operação",
+        YearState::Reopened => "reaberto para ajustes",
         YearState::Closed => "encerrado",
     }
 }
@@ -176,6 +192,25 @@ impl fmt::Display for ModelError {
             Self::YearsNotContiguous => write!(
                 f,
                 "o próximo exercício precisa começar no dia seguinte ao fim deste e ter um rótulo maior"
+            ),
+            Self::NotCurrentYear { label, year } => write!(
+                f,
+                "o exercício {label} só pode ser reaberto durante o ano de {label} (hoje é {year})"
+            ),
+            Self::CyclesFrozen => write!(
+                f,
+                "com o exercício reaberto, os ciclos existentes não mudam; só é possível acrescentar \
+                 ciclos depois do último"
+            ),
+            Self::AccountInUse(id) => write!(
+                f,
+                "a conta {id} já tem movimentos neste exercício: com ele reaberto, só o nome dela \
+                 pode mudar"
+            ),
+            Self::SectionInUse(id) => write!(
+                f,
+                "a seção {id} já tem lançamentos ou orçamentos neste exercício: com ele reaberto, \
+                 só o nome, a ordem e a exibição dela podem mudar"
             ),
             Self::DateOutsideYear(date) => {
                 write!(f, "{} está fora do exercício", date.to_br_string())

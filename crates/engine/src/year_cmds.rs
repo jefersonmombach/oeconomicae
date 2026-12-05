@@ -1,6 +1,6 @@
 //! Household and fiscal-year commands: create the household, create a year with its cycles,
-//! open a year, replace its cycles, start it, copy it to the next year
-//! (`docs/sheets/gemini.md` §2.3, §3.1).
+//! open a year, replace its cycles, start it, reopen it to adjust and resume it, copy it to the
+//! next year (`docs/sheets/gemini.md` §2.3, §3.1, §5).
 
 use oeconomicae_model::{FiscalYearId, YearState};
 use oeconomicae_time::FiscalYear;
@@ -57,8 +57,26 @@ pub fn specs() -> Vec<CommandSpec> {
             menu: &[],
             shortcut: None,
             params: "{}",
-            enabled: configuring,
+            enabled: not_started,
             run: start_year,
+        },
+        CommandSpec {
+            id: "year.reopen",
+            label: "Reabrir para ajustes",
+            menu: &[],
+            shortcut: None,
+            params: "{}",
+            enabled: can_reopen,
+            run: reopen_year,
+        },
+        CommandSpec {
+            id: "year.resume",
+            label: "Retomar operação",
+            menu: &[],
+            shortcut: None,
+            params: "{}",
+            enabled: reopened,
+            run: resume_year,
         },
         CommandSpec {
             id: "year.copyToNext",
@@ -108,12 +126,48 @@ fn owner_with_year(session: &Session) -> Result<(), String> {
         .ok_or_else(|| "nenhum exercício carregado".to_string())
 }
 
-/// A year read from Supabase, still configuring, and the owner signed in.
-pub(crate) fn configuring(session: &Session) -> Result<(), String> {
+fn loaded_state(session: &Session) -> Result<YearState, String> {
     owner_with_year(session)?;
-    match session.fiscal_year().map(|year| year.state()) {
-        Some(YearState::Configuring) => Ok(()),
-        _ => Err("a configuração deste exercício está congelada".to_string()),
+    session
+        .fiscal_year()
+        .map(|year| year.state())
+        .ok_or_else(|| "nenhum exercício carregado".to_string())
+}
+
+/// A year read from Supabase whose configuration can change (configuring, or reopened to
+/// adjust it), and the owner signed in.
+pub(crate) fn configuring(session: &Session) -> Result<(), String> {
+    match loaded_state(session)? {
+        YearState::Configuring | YearState::Reopened => Ok(()),
+        YearState::Operating | YearState::Closed => {
+            Err("a configuração deste exercício está congelada".to_string())
+        }
+    }
+}
+
+/// A year that has never operated.
+fn not_started(session: &Session) -> Result<(), String> {
+    match loaded_state(session)? {
+        YearState::Configuring => Ok(()),
+        YearState::Reopened => Err("o exercício está reaberto: use Retomar operação".to_string()),
+        YearState::Operating | YearState::Closed => Err("o exercício já começou".to_string()),
+    }
+}
+
+/// An operating year whose label is this calendar year.
+fn can_reopen(session: &Session) -> Result<(), String> {
+    loaded_state(session)?;
+    let mut book = session
+        .fiscal_year()
+        .cloned()
+        .ok_or_else(|| "nenhum exercício carregado".to_string())?;
+    book.reopen(session.today()).map_err(|err| err.to_string())
+}
+
+fn reopened(session: &Session) -> Result<(), String> {
+    match loaded_state(session)? {
+        YearState::Reopened => Ok(()),
+        _ => Err("o exercício não está reaberto".to_string()),
     }
 }
 
@@ -271,6 +325,43 @@ fn start_year(session: &mut Session, params: &Value) -> Result<Value, EngineErro
         Write::Rpc {
             function: "start_fiscal_year",
             args: json!({"p_year": id.to_string(), "p_plans": plans, "p_parcels": parcels}),
+        },
+        AfterWrite::Year(id),
+    )?;
+    Ok(Value::Null)
+}
+
+fn reopen_year(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    no_params(params)?;
+    let (_, id) = session.row_writer()?;
+    let mut book = session
+        .fiscal_year()
+        .cloned()
+        .ok_or(EngineError::NoFiscalYear)?;
+    book.reopen(session.today())?;
+    session.begin_write(
+        Write::Rpc {
+            function: "reopen_fiscal_year",
+            args: json!({"p_year": id.to_string()}),
+        },
+        AfterWrite::Year(id),
+    )?;
+    Ok(Value::Null)
+}
+
+fn resume_year(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    no_params(params)?;
+    let (_, id) = session.row_writer()?;
+    let mut book = session
+        .fiscal_year()
+        .cloned()
+        .ok_or(EngineError::NoFiscalYear)?;
+    // The same checks the database makes, so the user learns what is missing at once.
+    book.resume()?;
+    session.begin_write(
+        Write::Rpc {
+            function: "resume_fiscal_year",
+            args: json!({"p_year": id.to_string()}),
         },
         AfterWrite::Year(id),
     )?;

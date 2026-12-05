@@ -1,11 +1,12 @@
-//! Configuration commands for a fiscal year that is still configuring: money accounts,
-//! sections and recurring templates (`docs/sheets/gemini.md` §2.1–2.3). Each change is applied
-//! to a copy of the configuration and checked by the model before it is written; the year is
-//! reloaded after the write.
+//! Configuration commands for a fiscal year that is configuring or reopened to adjust it: money
+//! accounts, sections and recurring templates (`docs/sheets/gemini.md` §2.1–2.3, §5). Each
+//! change is applied to a copy of the configuration and checked by the model before it is
+//! written (in a reopened year, also against what the records use); the year is reloaded after
+//! the write.
 
 use oeconomicae_model::{
-    AccountId, AccountKind, Configuration, Direction, Flow, MoneyAccount, RecurringTemplate,
-    Section, SectionDisplay, SectionId, Settlement, TemplateId,
+    AccountId, AccountKind, Configuration, Direction, Flow, InUse, MoneyAccount, RecurringTemplate,
+    Section, SectionDisplay, SectionId, Settlement, TemplateId, YearState,
 };
 use oeconomicae_storage::{Method, RowWriter};
 use serde_json::{Map, Value, json};
@@ -86,6 +87,32 @@ fn editable(session: &Session) -> Result<(Configuration, RowWriter), EngineError
         .map(|year| year.config().clone())
         .ok_or(EngineError::NoFiscalYear)?;
     Ok((config, rows))
+}
+
+/// Checks a changed configuration: consistent, and in a reopened year keeping what the records
+/// use as it was.
+fn check(session: &Session, after: &Configuration) -> Result<(), EngineError> {
+    after.check_consistent()?;
+    let Some(book) = session.fiscal_year() else {
+        return Err(EngineError::NoFiscalYear);
+    };
+    if book.state() != YearState::Reopened {
+        return Ok(());
+    }
+    let before = book.config();
+    let used = session.year_data().map_or_else(InUse::default, |data| {
+        InUse::collect(
+            before,
+            &data.entries,
+            &data.transfers,
+            &data.adjustments,
+            &data.budgets,
+            &data.statements,
+            &data.installment_plans,
+        )
+    });
+    used.check_change(before, after)?;
+    Ok(())
 }
 
 /// A row's own columns, without the keys that place it (used to update it in place).
@@ -216,7 +243,7 @@ fn save_account(session: &mut Session, params: &Value) -> Result<Value, EngineEr
         Some(existing) => *existing = account.clone(),
         None => config.accounts.push(account.clone()),
     }
-    config.check_consistent()?;
+    check(session, &config)?;
     save_row(
         session,
         "money_accounts",
@@ -238,7 +265,7 @@ fn remove_account(session: &mut Session, params: &Value) -> Result<Value, Engine
         ));
     }
     // A section or card still using it makes the configuration inconsistent.
-    config.check_consistent()?;
+    check(session, &config)?;
     delete_row(session, "money_accounts", id.to_string())
 }
 
@@ -302,7 +329,7 @@ fn save_section(session: &mut Session, params: &Value) -> Result<Value, EngineEr
         Some(existing) => *existing = section.clone(),
         None => config.sections.push(section.clone()),
     }
-    config.check_consistent()?;
+    check(session, &config)?;
     save_row(
         session,
         "sections",
@@ -324,7 +351,7 @@ fn remove_section(session: &mut Session, params: &Value) -> Result<Value, Engine
         ));
     }
     // Templates still in the section make the configuration inconsistent.
-    config.check_consistent()?;
+    check(session, &config)?;
     delete_row(session, "sections", id.to_string())
 }
 
@@ -351,7 +378,7 @@ fn save_template(session: &mut Session, params: &Value) -> Result<Value, EngineE
         Some(existing) => *existing = template.clone(),
         None => config.templates.push(template.clone()),
     }
-    config.check_consistent()?;
+    check(session, &config)?;
     save_row(
         session,
         "recurring_templates",

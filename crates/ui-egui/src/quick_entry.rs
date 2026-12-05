@@ -102,10 +102,13 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryStat
         return;
     };
     if book.state() != YearState::Operating {
-        ui.colored_label(
-            tokens.text_muted,
-            "Só é possível lançar num exercício em operação.",
-        );
+        let reason = if book.state() == YearState::Reopened {
+            "O exercício está reaberto para ajustes; lance depois de retomar a operação em \
+             Configurações."
+        } else {
+            "Só é possível lançar num exercício em operação."
+        };
+        ui.colored_label(tokens.text_muted, reason);
         return;
     }
     let today = session.today();

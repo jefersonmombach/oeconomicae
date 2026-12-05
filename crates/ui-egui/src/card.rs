@@ -244,6 +244,13 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
         );
         return;
     }
+    if book.state() == YearState::Reopened {
+        ui.colored_label(
+            tokens.over_budget,
+            "Exercício reaberto para ajustes: os lançamentos voltam quando a operação for \
+             retomada em Configurações.",
+        );
+    }
     let Some(card) = state.card.or_else(|| default_card(session)) else {
         ui.colored_label(tokens.text_muted, "O exercício não tem cartão.");
         return;

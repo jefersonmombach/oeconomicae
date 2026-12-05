@@ -88,8 +88,11 @@ which the Data API does not expose.
 - **Cycles** never overlap, within a year or across the household's years (exclusion constraint).
   Contiguity is checked when the year starts.
 - **Frozen configuration.** `cycles`, `money_accounts`, `sections` and `recurring_templates`
-  change only while their year is `configuring` (trigger). A year is deleted only while
-  configuring.
+  change only while their year is `configuring` (trigger), or within limits while it is
+  `reopened`: an account the records use (`private.account_in_use`) keeps everything but its
+  name, a section they use (`private.section_in_use`) everything but its name, position and
+  display, and neither is deleted; existing cycles stay and new ones go after the last. A year is
+  deleted only while configuring.
 - **Records** (`entries`, `transfers`, `adjustments`, `budgets`, `statements`,
   `installment_plans`) change only while their year is `operating`, and never in a closed cycle,
   old or new dates (trigger). Their date must fall inside their year. Two exceptions: settling
@@ -143,10 +146,18 @@ state or touch several rows; each runs in one transaction.
   with money must have been copied, and the carried installment purchases (`plans`, rows with
   `continues`) and their parcels (`parcels`, computed by the engine) are written, with a check
   that every purchase with parcels left continues here. Security definer, checks membership.
+- `reopen_fiscal_year(year)`: moves an operating year to `reopened`, only during the calendar
+  year of its label in Brazil's official time (`America/Sao_Paulo`). Records wait until it
+  resumes. Owner only (the `fiscal_years_access` trigger); security definer, checks membership.
+- `resume_fiscal_year(year)`: checks the reopened year's configuration again
+  (`private.check_year_configuration`, the same checks as `start_fiscal_year` makes of the year
+  itself) and moves it back to `operating`. Nothing is carried from the previous year again.
 - `create_fiscal_year(household, year, label, cycles)`: a new year in `configuring` with its
   cycles (`[{id, start_date, end_date}]`, at least one), in one transaction. Ids come from the
   client.
-- `set_fiscal_year_cycles(year, cycles)`: replaces the cycles of a configuring year.
+- `set_fiscal_year_cycles(year, cycles)`: replaces the cycles of a configuring year. For a
+  reopened year every existing cycle must be in `cycles` with the same dates (it keeps its id);
+  only the others, after the last, are inserted.
 - `copy_fiscal_year(from, year, label, cycles)`: the next year in `configuring`, with its cycles
   and a copy of the money accounts, sections and templates (new ids, same references; each copied
   account and section records its origin in `copied_from`, checked to be in the year copied
@@ -191,6 +202,9 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-05: 0008: reopening an operating year to adjust it (`reopened` state,
+  `reopen_fiscal_year`, `resume_fiscal_year`, the configuration guard's limits). Not yet on the
+  live project.
 - 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G13: `household_invites` and the member functions, owner-only configuration,
   `entries.created_by`/`updated_by`, membership audit.

@@ -101,6 +101,7 @@ pub fn state_label(state: YearState) -> &'static str {
     match state {
         YearState::Configuring => "em configuração",
         YearState::Operating => "em operação",
+        YearState::Reopened => "reaberto para ajustes",
         YearState::Closed => "encerrado",
     }
 }
@@ -441,14 +442,37 @@ fn year(
                 ui.colored_label(tokens.text_muted, format!("Para iniciar: {message}."));
             }
         }
+    } else if book.state() == YearState::Reopened {
+        reopened(ui, session, state, tokens, book, owner);
     } else {
         ui.colored_label(
             tokens.text_muted,
-            "A configuração está congelada enquanto o exercício existe; ajuste-a no próximo.",
+            "A configuração está congelada enquanto o exercício opera; ajuste-a no próximo \
+             exercício ou, durante o ano dele, reabra este.",
         );
-        if owner && state.copy.is_none() && ui.button("Copiar para o próximo exercício").clicked()
-        {
-            state.copy = Some(YearDraft::next_after(book));
+        if owner {
+            ui.horizontal(|ui| {
+                match session.check_enabled("year.reopen") {
+                    Ok(_) => {
+                        if ui.button("Reabrir para ajustes").clicked() {
+                            send(session, state, "year.reopen", Ok(json!({})));
+                        }
+                    }
+                    Err(err) => {
+                        ui.add_enabled(false, egui::Button::new("Reabrir para ajustes"))
+                            .on_disabled_hover_text(session.explain(&err));
+                    }
+                }
+                if state.copy.is_none() && ui.button("Copiar para o próximo exercício").clicked()
+                {
+                    state.copy = Some(YearDraft::next_after(book));
+                }
+            });
+            ui.colored_label(
+                tokens.text_muted,
+                "Reabrir pausa os lançamentos até a operação ser retomada; o que já tem lançamentos \
+                 não muda de comportamento.",
+            );
         }
     }
     if let Some(mut draft) = state.copy.take() {
@@ -478,11 +502,46 @@ fn year(
 
     ui.add_space(8.0);
     // Only the owner sets the year up; members see it as it is.
-    let editable = configuring && owner;
+    let editable = (configuring || book.state() == YearState::Reopened) && owner;
     cycles(ui, session, state, tokens, book, editable);
     accounts(ui, session, state, tokens, book, editable);
     sections(ui, session, state, tokens, book, editable);
     templates(ui, session, state, tokens, book, editable);
+}
+
+/// A year reopened to adjust its configuration: what may change, and the way back to operation.
+fn reopened(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut SettingsState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    owner: bool,
+) {
+    ui.colored_label(
+        tokens.over_budget,
+        "Exercício reaberto para ajustes: ninguém lança até a operação ser retomada.",
+    );
+    if !owner {
+        return;
+    }
+    ui.colored_label(
+        tokens.text_muted,
+        "Contas e seções que já têm lançamentos só mudam de nome (seções também de ordem e \
+         exibição). Os ciclos existentes ficam; novos só depois do último. Modelos recorrentes e o \
+         que ainda não foi usado mudam à vontade.",
+    );
+    match book.config().validate() {
+        Ok(()) => {
+            if ui.button("Retomar operação").clicked() {
+                send(session, state, "year.resume", Ok(json!({})));
+            }
+        }
+        Err(missing) => {
+            let message = session.explain(&missing.into());
+            ui.colored_label(tokens.text_muted, format!("Para retomar: {message}."));
+        }
+    }
 }
 
 fn cycles(

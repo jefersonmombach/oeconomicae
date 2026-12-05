@@ -1,7 +1,7 @@
 //! A household's fiscal year: its calendar, its configuration and its state
 //! (`docs/sheets/gemini.md` §2.3).
 
-use oeconomicae_time::FiscalYear;
+use oeconomicae_time::{CivilDate, FiscalYear};
 
 use crate::ModelError;
 use crate::config::{Configuration, Settlement};
@@ -14,6 +14,10 @@ pub enum YearState {
     Configuring,
     /// The configuration is frozen; entries are recorded.
     Operating,
+    /// Reopened by the owner during the calendar year of its label, to adjust the
+    /// configuration: entries wait until it resumes, and what the records already use keeps its
+    /// behaviour ([`crate::InUse`]). Cycles can only be added after the last one.
+    Reopened,
     Closed,
 }
 
@@ -40,6 +44,17 @@ impl FiscalYearBook {
         }
     }
 
+    /// A fiscal year read back in `Reopened` state. Its configuration may be incomplete while
+    /// it is being adjusted; [`Self::resume`] checks it.
+    pub fn reopened(household: HouseholdId, calendar: FiscalYear, config: Configuration) -> Self {
+        Self {
+            household,
+            calendar,
+            config,
+            state: YearState::Reopened,
+        }
+    }
+
     pub const fn household(&self) -> HouseholdId {
         self.household
     }
@@ -56,15 +71,25 @@ impl FiscalYearBook {
         self.state
     }
 
-    /// Mutable configuration, only while configuring.
+    /// Mutable configuration, only while configuring or reopened (where the caller checks the
+    /// change against [`crate::InUse`]).
     pub fn config_mut(&mut self) -> Result<&mut Configuration, ModelError> {
-        self.require(YearState::Configuring, "change the configuration")?;
+        self.require_editable("change the configuration")?;
         Ok(&mut self.config)
     }
 
-    /// Replaces the cycles, only while configuring.
+    /// Replaces the cycles while configuring. A reopened year keeps its cycles and may only add
+    /// new ones after the last.
     pub fn set_calendar(&mut self, calendar: FiscalYear) -> Result<(), ModelError> {
-        self.require(YearState::Configuring, "change the cycles")?;
+        self.require_editable("change the cycles")?;
+        if self.state == YearState::Reopened {
+            let kept = self.calendar.cycles();
+            if calendar.label() != self.calendar.label()
+                || calendar.cycles().get(..kept.len()) != Some(kept)
+            {
+                return Err(ModelError::CyclesFrozen);
+            }
+        }
         self.calendar = calendar;
         Ok(())
     }
@@ -72,6 +97,28 @@ impl FiscalYearBook {
     /// Validates the configuration and freezes it for the rest of the year.
     pub fn start(&mut self) -> Result<(), ModelError> {
         self.require(YearState::Configuring, "start the year")?;
+        self.config.validate()?;
+        self.state = YearState::Operating;
+        Ok(())
+    }
+
+    /// Reopens an operating year to adjust its configuration, only during the calendar year of
+    /// its label (`today` is the user's date).
+    pub fn reopen(&mut self, today: CivilDate) -> Result<(), ModelError> {
+        self.require(YearState::Operating, "reopen the year")?;
+        if self.calendar.label() != today.year() {
+            return Err(ModelError::NotCurrentYear {
+                label: self.calendar.label(),
+                year: today.year(),
+            });
+        }
+        self.state = YearState::Reopened;
+        Ok(())
+    }
+
+    /// Validates the adjusted configuration and puts a reopened year back in operation.
+    pub fn resume(&mut self) -> Result<(), ModelError> {
+        self.require(YearState::Reopened, "resume the year")?;
         self.config.validate()?;
         self.state = YearState::Operating;
         Ok(())
@@ -140,6 +187,13 @@ impl FiscalYearBook {
                 .ok_or(ModelError::UnknownAccount(account))?;
         }
         self.config.same_currency(transfer.amount())
+    }
+
+    fn require_editable(&self, action: &'static str) -> Result<(), ModelError> {
+        match self.state {
+            YearState::Configuring | YearState::Reopened => Ok(()),
+            state => Err(ModelError::WrongYearState { state, action }),
+        }
     }
 
     fn require(&self, state: YearState, action: &'static str) -> Result<(), ModelError> {

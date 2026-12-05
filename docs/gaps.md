@@ -1,6 +1,6 @@
 # Gaps
 
-Last reviewed: 2026-12-04
+Last reviewed: 2026-12-05
 
 What stands between the code today and the app described in `docs/sheets/gemini.md`, ranked. Pick
 from the top. Each entry says where the gap is and what "done" means. When you close one, mark it
@@ -254,6 +254,15 @@ that nothing is left behind. Checked with pgTAP (`year_boundary`), engine tests,
 `configure_year` example on the local stack (2028 opened at 2027's closing, a parcel carried)
 and in the web app (Configurações shows the carried balances and why 2028 cannot start yet).
 
+### G25. Reopening a fiscal year to adjust it — done 2026-12-05
+Asked by the owner on 2026-12-05 (`docs/sheets/gemini.md` §5). The owner reopens an operating
+year during the calendar year of its label ("Reabrir para ajustes" in Configurações); entries wait
+until "Retomar operação", which validates the configuration again. Accounts and sections the
+records use keep their behaviour (`InUse` in the model; `private.account_in_use` and
+`private.section_in_use` in the configuration guard), existing cycles stay, new ones go after the
+last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
+`crates/engine/tests/it/reopen.rs`. Not yet on the live project.
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -261,6 +270,7 @@ and in the web app (Configurações shows the carried balances and why 2028 cann
 
 ## Revision history
 
+- 2026-12-05: G25 (reopening a fiscal year) added and done.
 - 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G24 (placeholder screens, theme kept in the profile) added and done.
 - 2026-12-04: G23 (reports) added and done.

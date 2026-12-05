@@ -39,7 +39,8 @@ SHOULD, say so and why in the PR.
    values, budgets, future installments and card purchases until their statement is paid never
    change a balance. Closed cycles are locked, and every change is audited.
    **Sections are configuration:** their behaviour comes from the closed attribute list in
-   `gemini.md` §2.2, set per fiscal year before operation starts and frozen while it operates;
+   `gemini.md` §2.2, set per fiscal year before operation starts and frozen while it operates
+   (a reopened year changes only what its records do not use, `gemini.md` §5);
    never hardcode a section's behaviour by its name.
 7. **Cycles, not months.** The period is a cycle with free start and end dates, contiguous and
    non-overlapping within a fiscal year (the year's set of cycles). Every entry has a date;
@@ -104,7 +105,7 @@ crates/money     L0  Money (i128 minor units), CurrencyCode (BRL), checked arith
 crates/time      L0  CivilDate (on chrono, ISO text), YearMonth, Cycle, FiscalYear (contiguous cycles),
                      Timestamp / LocalDateTime, Brazilian text (24/12/2026, 24/Dez a 23/Jan)
 crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), FiscalYearBook
-                     (configuring/operating/closed), Entry, Transfer, Budget, InstallmentPlan,
+                     (configuring/operating/reopened/closed), InUse, Entry, Transfer, Budget, InstallmentPlan,
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers),
                      report (sections and items as inflows/outflows), balance_history,

@@ -421,6 +421,13 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
         );
         return;
     }
+    if book.state() == YearState::Reopened {
+        ui.colored_label(
+            tokens.over_budget,
+            "Exercício reaberto para ajustes: os lançamentos voltam quando a operação for \
+             retomada em Configurações.",
+        );
+    }
     let today = session.today();
     let cycle = *state
         .cycle

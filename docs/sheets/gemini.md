@@ -52,6 +52,7 @@ Configuração da planilha atual, como exemplo:
 - O **exercício é o conjunto dos ciclos do ano**, não o ano civil: o exercício 2027 começa no primeiro ciclo (24-Dez-2026) e termina no último. Um lançamento de 26-Dez-2026 pertence ao exercício 2027.
 - **Todas as seções, contas de dinheiro, ciclos e modelos recorrentes são configurados antes do início da operação** do exercício. Sem configuração completa, o exercício não começa.
 - Durante o exercício a configuração fica **congelada**: o comportamento das seções não muda no meio do ano. Os valores do dia a dia continuam editáveis (previsto de um item, orçamento de uma seção num ciclo, itens que entram e saem de um ciclo).
+- O dono pode **reabrir** o exercício para ajustes, só durante o ano civil do seu rótulo (decisão de 2026-12-05, seção 5). Ajustar nunca reescreve o que já foi lançado.
 - A configuração **pode ser ajustada anualmente**: o exercício seguinte nasce de uma cópia da configuração anterior, que pode ser alterada antes de começar. Mudar a configuração nunca reescreve exercícios passados.
 
 ### 2.4 Regras de segurança dos saldos
@@ -149,3 +150,7 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - O dono convida por e-mail. Quem entra com esse e-mail, confirmado, vê o convite e aceita. O app tem "Criar conta" na tela de entrada.
   - Membros fazem o dia a dia: lançamentos, transferências, orçamentos, faturas, parcelamentos e itens recorrentes. Só o dono configura os exercícios (criar, copiar, ciclos, iniciar; contas, seções e modelos), fecha ciclos e cuida dos membros (convidar, cancelar convite, remover).
   - Quem criou e quem alterou por último cada lançamento aparece ao passar o mouse sobre a linha.
+- 2026-12-05 (reabrir o exercício):
+  - O dono pode reabrir um exercício em operação para ajustar a configuração, só enquanto o ano civil de hoje for o do rótulo do exercício (por exemplo, o exercício 2027 durante 2027).
+  - Enquanto está reaberto, ninguém lança (lançamentos, transferências, orçamentos, faturas). O dono retoma a operação, e a configuração é validada de novo, como no início.
+  - Só muda o que não reescreve o passado: contas e seções que já têm lançamentos (ou orçamentos, parcelamentos, faturas, transferências, ajustes, ciclos fechados) só mudam de nome, e as seções também de ordem e exibição; elas não são removidas. Os ciclos existentes ficam como estão; novos ciclos só depois do último. Modelos recorrentes, contas e seções novas, e o que ainda não foi usado mudam à vontade.

@@ -46,7 +46,7 @@ Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iO
 
 ## Revision history
 
-- 2026-12-05: G25 (reopening a fiscal year) done; migration 0008 applied to the live project.
+- 2026-12-05: G25 (reopening a fiscal year) done; migrations 0008–0009 applied to the live project.
 - 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G24 done.
 - 2026-12-04: reports done (G23).

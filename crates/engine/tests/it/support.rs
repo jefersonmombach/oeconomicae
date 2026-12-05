@@ -50,6 +50,17 @@ impl FakeTransport {
             }));
         }
     }
+
+    /// Answers the oldest held request alone with `status` and `body`.
+    pub fn answer_first(&self, status: u16, body: &str) {
+        let mut held = self.held.lock().unwrap();
+        let on_done = held.remove(0);
+        drop(held);
+        on_done(Ok(HttpResponse {
+            status,
+            body: body.as_bytes().to_vec(),
+        }));
+    }
 }
 
 impl HttpTransport for FakeTransport {
@@ -187,6 +198,7 @@ pub fn signed_in() -> Session {
             email: "user@example.com".to_string(),
             display_name: None,
             dark_theme: None,
+            font_size: None,
             expires_in: 3600,
         })
         .unwrap();

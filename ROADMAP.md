@@ -36,7 +36,8 @@ its card statements checked and paid. Next, for M6:
    passing (G6) were done on 2026-12-04, and so was the year boundary (G21).
 2. Done on 2026-12-04: CI (G5), household members (G13), the pt-BR number and date format
    (G15), the visual check example (G16), reports (G23), and the Lançar, Contas and Orçamentos
-   screens with the theme kept in the user's profile (G24).
+   screens with the theme kept in the user's profile (G24). On 2026-12-05: reopening a fiscal
+   year (G25) and the Preferências screen, theme and font size (G26).
 
 ## Later
 

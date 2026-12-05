@@ -7,6 +7,7 @@ pub enum Screen {
     Budgets,
     Reports,
     Settings,
+    Preferences,
 }
 
 impl Screen {
@@ -18,6 +19,7 @@ impl Screen {
         Self::Budgets,
         Self::Reports,
         Self::Settings,
+        Self::Preferences,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -29,6 +31,7 @@ impl Screen {
             Self::Budgets => "Orçamentos",
             Self::Reports => "Relatórios",
             Self::Settings => "Configurações",
+            Self::Preferences => "Preferências",
         }
     }
 }
@@ -54,6 +57,9 @@ pub struct UiState {
     /// The theme chosen (`true` for dark); `None` follows the system's until the user picks one
     /// or signs in with one kept in their profile.
     pub dark_mode: Option<bool>,
+    /// The font size chosen; `None` is the normal size until the user picks one or signs in
+    /// with one kept in their profile.
+    pub font_size: Option<oeconomicae_engine::FontSize>,
     pub auth_state: AuthScreenState,
     pub login_email: String,
     pub login_password: String,
@@ -84,6 +90,7 @@ impl Default for UiState {
         Self {
             active_screen: Screen::Cycle,
             dark_mode: None,
+            font_size: None,
             auth_state: AuthScreenState::Login,
             login_email: String::new(),
             login_password: String::new(),

@@ -39,9 +39,11 @@ Add these as the screens that need them land:
 ## Screens
 
 The screens today are login and the `Screen` enum in `crates/ui-egui/src/state.rs`, in sidebar
-order: Ciclo (the main screen), Lançar, Cartão, Contas, Orçamentos, Relatórios, Configurações.
-The login screen and the top bar have the theme button; the chosen theme is kept in the user's
-profile, and until one is chosen the app follows the system's. After sign-in, a user with no household or no
+order: Ciclo (the main screen), Lançar, Cartão, Contas, Orçamentos, Relatórios, Configurações,
+Preferências. The login screen has the theme button; signed in, the theme and the font size are
+chosen in Preferências and kept in the user's profile. Until a theme is chosen the app follows
+the system's; the font size scales the whole UI (egui's zoom: text, fields, buttons and gaps
+alike), so screens keep their proportions at every size. After sign-in, a user with no household or no
 fiscal year lands on Configurações. Forms take amounts as `1.234,56` (also `1234,56` or `12.50`)
 and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The target set, from
 `docs/sheets/gemini.md`:
@@ -56,7 +58,8 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 | Contas | each account's opening balance and balance today (a card: statement days, who pays it); a money account's movements in a cycle or the year, each with the balance after it, to compare with the bank | §2.1, §2.4 |
 | Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo) | §3.2.2 |
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
-| Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members; theme. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
+| Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
+| Preferências | the user's own settings, kept in their profile: Tela (theme Claro/Escuro; font size Pequena, Normal, Grande, Muito grande) | asked by the owner on 2026-12-05 |
 
 ## Layout
 
@@ -86,12 +89,15 @@ and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The t
 ## Visual checks
 
 Check both themes and both layouts with synthetic data. `cargo run -p oeconomicae-ui-egui
---example snapshots` saves the login screen and every sidebar screen with the demo household in both themes as PNG
+--example snapshots` saves the login screen and every sidebar screen with the demo household in both themes, and
+Preferências at the largest font size, as PNG
 (`target/snapshots`); for a signed-in Configurações, run the app and screenshot it. Pictures go in the PR
 description.
 
 ## Revision history
 
+- 2026-12-05: Preferências: theme and font size (the whole UI scales), kept in the user's
+  profile; the theme left the top bar.
 - 2026-12-04: Lançar, Contas and Orçamentos; Conciliação left the sidebar; the theme on the login
   screen, kept in the user's profile (G24).
 - 2026-12-04: the Relatórios screen.

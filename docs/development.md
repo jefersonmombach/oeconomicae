@@ -199,7 +199,7 @@ cargo run -p oeconomicae-ui-egui --example snapshots -- <dir>
 ```
 
 Draws the login screen and every sidebar screen with the demo household on a fixed day, in both
-themes (Configurações shows the demo year read-only). It renders with
+themes, and Preferências at the largest font size (Configurações shows the demo year read-only). It renders with
 wgpu, so it needs a GPU adapter; Mesa's software one (llvmpipe) works.
 
 ## Cross-platform checks

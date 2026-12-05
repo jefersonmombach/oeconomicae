@@ -44,7 +44,7 @@ use oeconomicae_storage::{
     EntryAuthorship, LoadedYear, Method, RowWriter, StorageError, YearSummary,
 };
 pub use oeconomicae_storage::{
-    Household, HttpTransport, Invite, Member, MemberRole, PendingInvite, SupabaseClient,
+    FontSize, Household, HttpTransport, Invite, Member, MemberRole, PendingInvite, SupabaseClient,
     SupabaseConfig, SupabaseSession, TokenStore,
 };
 use oeconomicae_time::{CivilDate, Cycle, LocalDateTime, Timestamp};
@@ -131,6 +131,8 @@ pub struct OverviewSummary {
     pub user_display_name: Option<String>,
     /// The theme the signed-in user chose (`true` for dark); `None` until they choose one.
     pub dark_theme: Option<bool>,
+    /// The font size the signed-in user chose; `None` until they choose one.
+    pub font_size: Option<FontSize>,
 }
 
 /// Who created an entry and who changed it last, as the household reads it: e-mails and the
@@ -198,8 +200,9 @@ pub enum SessionEvent {
     /// A change was written; the year is reloaded next.
     Saved,
     SaveFailed(String),
-    /// The chosen theme could not be kept in the user's profile; it applies until sign-out.
-    ThemeNotSaved(String),
+    /// A display preference (theme, font size) could not be kept in the user's profile; it
+    /// applies until sign-out.
+    PreferenceNotSaved(String),
 }
 
 /// Why an Auth request was made.
@@ -258,8 +261,8 @@ enum Completion {
         /// Boxed: a year is much larger than the other completions.
         result: Result<Box<LoadedYear>, StorageError>,
     },
-    /// The theme kept in the user's profile.
-    Theme {
+    /// A display preference kept in the user's profile.
+    Profile {
         epoch: u64,
         result: Result<(), StorageError>,
     },
@@ -354,7 +357,8 @@ pub struct Session {
     /// The household's members are being read again.
     refreshing_members: bool,
     /// The user's theme is being written to their profile.
-    saving_theme: bool,
+    /// Display preferences on their way to the user's profile.
+    saving_profile: u32,
     /// The year list or a fiscal year is on its way.
     loading_year: bool,
     /// When the current session should be refreshed (Unix seconds).
@@ -395,7 +399,7 @@ impl Session {
             signing_in: false,
             refreshing: false,
             refreshing_members: false,
-            saving_theme: false,
+            saving_profile: 0,
             loading_year: false,
             refresh_at: None,
             auth_epoch: 0,
@@ -502,11 +506,11 @@ impl Session {
                         }
                     }
                 }
-                Completion::Theme { epoch, result } => {
+                Completion::Profile { epoch, result } => {
                     if epoch == self.auth_epoch {
-                        self.saving_theme = false;
+                        self.saving_profile = self.saving_profile.saturating_sub(1);
                         if let Err(err) = result {
-                            events.push(SessionEvent::ThemeNotSaved(err.to_string()));
+                            events.push(SessionEvent::PreferenceNotSaved(err.to_string()));
                         }
                     }
                 }
@@ -538,7 +542,7 @@ impl Session {
             || self.loading_year
             || self.saving
             || self.refreshing_members
-            || self.saving_theme
+            || self.saving_profile > 0
     }
 
     /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI
@@ -1145,7 +1149,7 @@ impl Session {
         self.refresh_at = None;
         self.refreshing = false;
         self.refreshing_members = false;
-        self.saving_theme = false;
+        self.saving_profile = 0;
         self.signing_in = false;
         self.loading_year = false;
         self.auth_epoch = self.auth_epoch.wrapping_add(1);
@@ -1358,20 +1362,39 @@ impl Session {
 
     /// Signs out here and on the server, and forgets the saved sign-in.
     /// Keeps `dark` as the signed-in user's theme, in their profile; it applies at once, and a
-    /// failure arrives as [`SessionEvent::ThemeNotSaved`].
+    /// failure arrives as [`SessionEvent::PreferenceNotSaved`].
     pub(crate) fn save_theme(&mut self, dark: bool) -> Result<(), EngineError> {
+        self.save_preference(|session, client, on_done| {
+            session.dark_theme = Some(dark);
+            client.save_theme(&session.access_token, dark, on_done);
+        })
+    }
+
+    /// Keeps `size` as the signed-in user's font size, in their profile, as
+    /// [`Session::save_theme`] keeps the theme.
+    pub(crate) fn save_font_size(&mut self, size: FontSize) -> Result<(), EngineError> {
+        self.save_preference(|session, client, on_done| {
+            session.font_size = Some(size);
+            client.save_font_size(&session.access_token, size, on_done);
+        })
+    }
+
+    /// Applies a display preference to the signed-in session and sends it with `send`.
+    fn save_preference(
+        &mut self,
+        send: impl FnOnce(&mut SupabaseSession, &SupabaseClient, oeconomicae_storage::OnDone<()>),
+    ) -> Result<(), EngineError> {
         let (Some(client), Some(session)) = (&self.supabase, &mut self.supabase_session) else {
             return Err(EngineError::Auth("nenhuma sessão ativa".to_string()));
         };
-        session.dark_theme = Some(dark);
         let inbox = self.inbox_tx.clone();
         let epoch = self.auth_epoch;
-        self.saving_theme = true;
-        client.save_theme(
-            &session.access_token,
-            dark,
+        self.saving_profile = self.saving_profile.saturating_add(1);
+        send(
+            session,
+            client,
             Box::new(move |result| {
-                let _ = inbox.send(Completion::Theme { epoch, result });
+                let _ = inbox.send(Completion::Profile { epoch, result });
             }),
         );
         Ok(())
@@ -1411,6 +1434,7 @@ impl Session {
                 .as_ref()
                 .and_then(|s| s.display_name.clone()),
             dark_theme: self.supabase_session.as_ref().and_then(|s| s.dark_theme),
+            font_size: self.supabase_session.as_ref().and_then(|s| s.font_size),
         }
     }
 
@@ -1561,6 +1585,7 @@ mod tests {
                 email: "user@example.com".to_string(),
                 display_name: Some("Maria".to_string()),
                 dark_theme: None,
+                font_size: None,
                 expires_in: 3600,
             })
             .unwrap();

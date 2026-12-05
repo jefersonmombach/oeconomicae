@@ -13,6 +13,7 @@ pub mod card;
 pub mod cycle;
 pub mod format;
 pub mod forms;
+pub mod preferences;
 pub mod quick_entry;
 pub mod reports;
 pub mod settings;
@@ -23,8 +24,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use oeconomicae_engine::{
-    Clock, HttpTransport, IdSource, Session, SessionEvent, SupabaseClient, SupabaseConfig,
-    TokenStore, Value, json,
+    Clock, FontSize, HttpTransport, IdSource, Session, SessionEvent, SupabaseClient,
+    SupabaseConfig, TokenStore, Value, json,
 };
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
@@ -74,6 +75,8 @@ pub struct OeconomicaeApp {
     ui_state: UiState,
     /// The theme whose colours the egui context has (`None` before the first frame).
     visuals_dark: Option<bool>,
+    /// The zoom the egui context has for the chosen font size (`None` before the first frame).
+    zoom: Option<f32>,
 }
 
 impl OeconomicaeApp {
@@ -107,12 +110,20 @@ impl OeconomicaeApp {
             session,
             ui_state,
             visuals_dark: None,
+            zoom: None,
         }
     }
 
     /// Gives `ctx` the colours of the chosen theme, or of the system's while none is chosen,
-    /// when they are not applied yet.
+    /// and the zoom of the chosen font size, when they are not applied yet.
     fn sync_visuals(&mut self, ctx: &egui::Context) {
+        let zoom = preferences::scale(self.ui_state.font_size.unwrap_or(FontSize::Normal));
+        if self.zoom != Some(zoom) {
+            // The size is the user's preference; egui's own zoom keys would change it unsaved.
+            ctx.options_mut(|options| options.zoom_with_keyboard = false);
+            ctx.set_zoom_factor(zoom);
+            self.zoom = Some(zoom);
+        }
         let dark = self
             .ui_state
             .dark_mode
@@ -127,8 +138,8 @@ impl OeconomicaeApp {
         Tokens::for_theme(self.visuals_dark.unwrap_or(false))
     }
 
-    /// The button that switches between the light and the dark theme. A signed-in user's choice
-    /// is kept in their profile.
+    /// The login screen's button that switches between the light and the dark theme (signed in,
+    /// the theme is chosen in Preferências).
     fn theme_button(&mut self, ui: &mut egui::Ui) {
         let dark = self.visuals_dark.unwrap_or(false);
         let label = if dark { "Tema: Escuro" } else { "Tema: Claro" };
@@ -174,8 +185,12 @@ impl OeconomicaeApp {
                     self.ui_state.login_error = None;
                     self.ui_state.auth_state = AuthScreenState::Authenticated;
                     // The theme kept in the profile wins over this device's.
-                    if let Some(dark) = self.session.overview().dark_theme {
+                    let overview = self.session.overview();
+                    if let Some(dark) = overview.dark_theme {
                         self.ui_state.dark_mode = Some(dark);
+                    }
+                    if let Some(size) = overview.font_size {
+                        self.ui_state.font_size = Some(size);
                     }
                 }
                 SessionEvent::SignInFailed(err) => self.ui_state.login_error = Some(err),
@@ -221,8 +236,9 @@ impl OeconomicaeApp {
                     self.ui_state.quick_entry.on_failed(message.clone());
                     self.ui_state.last_error = Some(message);
                 }
-                SessionEvent::ThemeNotSaved(err) => {
-                    self.ui_state.last_error = Some(format!("O tema não ficou salvo: {err}"));
+                SessionEvent::PreferenceNotSaved(err) => {
+                    self.ui_state.last_error =
+                        Some(format!("A preferência não ficou salva: {err}"));
                 }
                 SessionEvent::YearLoadFailed(err) => {
                     self.ui_state.last_error =
@@ -378,8 +394,6 @@ impl OeconomicaeApp {
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    self.theme_button(ui);
-
                     if overview.supabase_connected {
                         if ui.button("Sair").clicked() {
                             match self.session.dispatch("auth.signOut", &Value::Null) {
@@ -464,6 +478,9 @@ impl OeconomicaeApp {
                     accounts::show(ui, &self.session, &mut self.ui_state.accounts, tokens);
                 }
                 Screen::Budgets => budgets::show(ui, &self.session, tokens),
+                Screen::Preferences => {
+                    preferences::show(ui, &mut self.session, &mut self.ui_state, tokens);
+                }
             }
         });
     }

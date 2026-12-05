@@ -19,6 +19,34 @@ const MAX_EMAIL_CHARS: usize = 320;
 const MAX_PASSWORD_CHARS: usize = 1024;
 pub const MAX_REFRESH_TOKEN_CHARS: usize = 4096;
 
+/// How large the user wants the app's text, and with it every field, button and gap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FontSize {
+    Small,
+    Normal,
+    Large,
+    ExtraLarge,
+}
+
+impl FontSize {
+    pub const ALL: [Self; 4] = [Self::Small, Self::Normal, Self::Large, Self::ExtraLarge];
+
+    /// How it is kept in the Auth profile (`user_metadata.font_size`).
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Small => "small",
+            Self::Normal => "normal",
+            Self::Large => "large",
+            Self::ExtraLarge => "extra_large",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|size| size.key() == key)
+    }
+}
+
 /// Access-token lifetime assumed when Auth does not say (Supabase's default).
 const DEFAULT_EXPIRES_IN_SECONDS: u64 = 3600;
 
@@ -34,6 +62,9 @@ pub struct SupabaseSession {
     /// they choose one.
     #[serde(default)]
     pub dark_theme: Option<bool>,
+    /// The font size the user chose, kept in their Auth profile; `None` until they choose one.
+    #[serde(default)]
+    pub font_size: Option<FontSize>,
     /// Seconds the access token stays valid from when it was issued.
     pub expires_in: u64,
 }
@@ -70,6 +101,7 @@ struct AuthUserMetadata {
     full_name: Option<String>,
     name: Option<String>,
     theme: Option<String>,
+    font_size: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -201,14 +233,28 @@ impl SupabaseClient {
     /// Keeps the user's theme in their Auth profile (`user_metadata.theme`, `dark` or `light`),
     /// so it follows them to every device.
     pub fn save_theme(&self, access_token: &str, dark: bool, on_done: OnDone<()>) {
+        let theme = if dark { "dark" } else { "light" };
+        self.save_profile(access_token, serde_json::json!({ "theme": theme }), on_done);
+    }
+
+    /// Keeps the user's font size in their Auth profile (`user_metadata.font_size`).
+    pub fn save_font_size(&self, access_token: &str, size: FontSize, on_done: OnDone<()>) {
+        self.save_profile(
+            access_token,
+            serde_json::json!({ "font_size": size.key() }),
+            on_done,
+        );
+    }
+
+    /// Merges `data` into the user's Auth profile (`user_metadata`); keys it leaves out stay.
+    fn save_profile(&self, access_token: &str, data: Value, on_done: OnDone<()>) {
         let mut headers = self.auth_headers();
         headers.push((
             "Authorization".to_string(),
             format!("Bearer {access_token}"),
         ));
         headers.push(("Content-Type".to_string(), "application/json".to_string()));
-        let theme = if dark { "dark" } else { "light" };
-        let body = serde_json::json!({ "data": { "theme": theme } });
+        let body = serde_json::json!({ "data": data });
         let request = HttpRequest {
             method: Method::Put,
             url: format!("{}/auth/v1/user", self.config.url),
@@ -427,6 +473,10 @@ pub fn parse_auth_response(
                 Some("light") => Some(false),
                 _ => None,
             });
+        let font_size = metadata
+            .as_ref()
+            .and_then(|meta| meta.font_size.as_deref())
+            .and_then(FontSize::from_key);
         let display_name = metadata
             .and_then(|meta| meta.display_name.or(meta.full_name).or(meta.name))
             .map(|s| s.trim().to_string())
@@ -441,6 +491,7 @@ pub fn parse_auth_response(
                 .unwrap_or_else(|| fallback_email.to_string()),
             display_name,
             dark_theme,
+            font_size,
             expires_in: parsed.expires_in.unwrap_or(DEFAULT_EXPIRES_IN_SECONDS),
         });
     }

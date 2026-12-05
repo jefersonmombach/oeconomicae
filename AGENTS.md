@@ -111,8 +111,8 @@ crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (t
                      report (sections and items as inflows/outflows), balance_history,
                      movements (an account's statement with running balance)
 crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
-                     SupabaseClient (password sign-in, sign-up, refresh, sign-out, the theme in
-                     the Auth profile, PostgREST,
+                     SupabaseClient (password sign-in, sign-up, refresh, sign-out, the theme
+                     and font size in the Auth profile, PostgREST,
                      RPC, households / invites / list_years / load_year), row codec (RowWriter,
                      LoadedYear, entry authorship),
                      TokenStore (file / localStorage)
@@ -120,7 +120,7 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
                      cycle_totals, background requests applied by `poll`, token refresh and
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
                      household members and the owner's role; command registry (`commands.rs`:
-                     auth (sign-in, sign-up), the profile's theme, household/year, members and invitations, account/section/
+                     auth (sign-in, sign-up), the profile's theme and font size, household/year, members and invitations, account/section/
                      template configuration, entries/transfers/budgets/cycle close, card
                      statements and installments); the year boundary (carry.rs: what a year
                      hands over to the copy that starts after it)
@@ -128,7 +128,8 @@ crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta, theme), 
                      (cycle.rs), Lançar (quick_entry.rs), Cartão (card.rs), Contas (accounts.rs),
                      Orçamentos (budgets.rs), Relatórios (reports.rs), Configurações
                      (settings.rs, with Família; forms.rs and format.rs turn pt-BR input into
-                     command params),
+                     command params), Preferências (preferences.rs: theme, font size as the
+                     UI's zoom),
                      theme::Tokens, UiState; examples/snapshots.rs saves screens as PNG
 apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop binary used for
                      development (src/desktop.rs: `--config <file>` / `OECONOMICAE_CONFIG`,

@@ -22,7 +22,7 @@ use std::fs;
 use std::path::Path;
 
 pub use client::{
-    MAX_REFRESH_TOKEN_CHARS, SupabaseClient, SupabaseSession, parse_auth_response,
+    FontSize, MAX_REFRESH_TOKEN_CHARS, SupabaseClient, SupabaseSession, parse_auth_response,
     parse_sign_up_response,
 };
 pub use http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone, platform_transport};
@@ -210,6 +210,21 @@ supabase.anon_key = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test
         );
         let odd = ok_json.replace(r#""display_name""#, r#""theme": "sepia", "display_name""#);
         assert_eq!(parse_auth_response(200, &odd, "").unwrap().dark_theme, None);
+        // The font size likewise: none until chosen, an unknown one ignored.
+        assert_eq!(session.font_size, None);
+        let large = ok_json.replace(
+            r#""display_name""#,
+            r#""font_size": "extra_large", "display_name""#,
+        );
+        assert_eq!(
+            parse_auth_response(200, &large, "").unwrap().font_size,
+            Some(FontSize::ExtraLarge)
+        );
+        let huge = ok_json.replace(
+            r#""display_name""#,
+            r#""font_size": "huge", "display_name""#,
+        );
+        assert_eq!(parse_auth_response(200, &huge, "").unwrap().font_size, None);
         // Without `expires_in`, Supabase's default lifetime.
         assert_eq!(session.expires_in, 3600);
         let short = ok_json.replace(r#""refresh_token""#, r#""expires_in": 90, "refresh_token""#);

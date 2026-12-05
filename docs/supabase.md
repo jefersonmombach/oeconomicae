@@ -22,9 +22,10 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   file natively, `localStorage` on the web). At startup it resumes a token saved for the same
   URL; a refused refresh signs out and clears it. Auth rotates refresh tokens, so each refresh
   saves the new one. Sign-out revokes the token on the server. This token is the only thing the
-  app keeps on the device. The user's theme is kept in their Auth profile instead
-  (`user_metadata.theme`, `dark` or `light`, written with `PUT /auth/v1/user`), and comes back
-  with each sign-in and refresh.
+  app keeps on the device. The user's display preferences are kept in their Auth
+  profile instead (`user_metadata.theme`, `dark` or `light`; `user_metadata.font_size`, `small`,
+  `normal`, `large` or `extra_large`; each written alone with `PUT /auth/v1/user`, which merges
+  it into the profile), and come back with each sign-in and refresh.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   Migrations 0001–0007 were applied to the live project on 2026-12-04 and 0008–0009 on 2026-12-05,
@@ -203,6 +204,7 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-05: the font size in the Auth profile (`user_metadata.font_size`); no migration.
 - 2026-12-05: 0009: a year reopens until its last cycle ends; applied to the live project.
 - 2026-12-05: 0008: reopening an operating year to adjust it (`reopened` state,
   `reopen_fiscal_year`, `resume_fiscal_year`, the configuration guard's limits), applied to the

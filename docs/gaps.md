@@ -264,6 +264,17 @@ records use keep their behaviour (`InUse` in the model; `private.account_in_use`
 last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
 `crates/engine/tests/it/reopen.rs`. Applied to the live project on 2026-12-05.
 
+### G26. User preferences: theme and font size — done 2026-12-05
+Asked by the owner on 2026-12-05. A Preferências screen in the sidebar holds the user's own
+settings; the first group, Tela, has the theme (Claro, Escuro; it left the top bar, the login
+screen keeps its button) and the font size (Pequena, Normal, Grande, Muito grande). The font size
+is egui's zoom factor (0,9 to 1,3), so text, fields, buttons and gaps scale together and the
+layout keeps its proportions; egui's own zoom keys are off, so the size is always the saved one.
+Both are kept per user in the Auth profile (`user_metadata.theme` and `.font_size`, commands
+`profile.setTheme` and `profile.setFontSize`) and applied when the app starts with the saved
+sign-in. Checked with storage and engine tests, the `snapshots` example, and the web app on the
+local stack (dark and the largest size saved in `auth.users` and restored after a reload).
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -271,6 +282,7 @@ last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
 
 ## Revision history
 
+- 2026-12-05: G26 (user preferences: theme and font size) added and done.
 - 2026-12-05: G25: a year reopens until its last cycle ends (0009).
 - 2026-12-05: G25 (reopening a fiscal year) added and done.
 - 2026-12-04: migrations 0001–0007 applied to the live project.

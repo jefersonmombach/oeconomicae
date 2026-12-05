@@ -3,7 +3,7 @@
 use serde_json::Value;
 
 use crate::commands::{CommandSpec, no_params};
-use crate::{EngineError, Session};
+use crate::{EngineError, FontSize, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -42,6 +42,15 @@ pub fn specs() -> Vec<CommandSpec> {
             params: r#"{"dark":bool}"#,
             enabled: signed_in,
             run: set_theme,
+        },
+        CommandSpec {
+            id: "profile.setFontSize",
+            label: "Tamanho da fonte",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"size":"small"|"normal"|"large"|"extra_large"}"#,
+            enabled: signed_in,
+            run: set_font_size,
         },
     ]
 }
@@ -119,5 +128,22 @@ fn set_theme(session: &mut Session, params: &Value) -> Result<Value, EngineError
             EngineError::InvalidParams(r#"esperado {"dark": true ou false}"#.to_string())
         })?;
     session.save_theme(dark)?;
+    Ok(Value::Null)
+}
+
+/// Keeps the font size in the user's profile, so it follows them to every device.
+fn set_font_size(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    let size = params
+        .as_object()
+        .filter(|map| map.len() == 1)
+        .and_then(|map| map.get("size"))
+        .and_then(Value::as_str)
+        .and_then(FontSize::from_key)
+        .ok_or_else(|| {
+            EngineError::InvalidParams(
+                r#"esperado {"size": "small", "normal", "large" ou "extra_large"}"#.to_string(),
+            )
+        })?;
+    session.save_font_size(size)?;
     Ok(Value::Null)
 }

@@ -66,6 +66,44 @@ To publish against another project, replace `supabase.properties` in `target/web
 sign-in is remembered in the browser's `localStorage` until "Sair". The Supabase API accepts
 requests from any origin, so the page may be served from any host.
 
+### Publishing the web app
+
+`.github/workflows/deploy-web.yml` publishes the site to GitHub Pages in the public repository
+`jefersonmombach/oeconomicae-web` (this one is private, and Pages on a free account needs a
+public repository). It runs after CI passes on a push to `main`, or by hand (`gh workflow run
+deploy-web.yml`). It builds with `trunk build --release --public-url /oeconomicae-web/` and
+replaces the Pages repository's `main` with a single commit holding the site.
+
+Everything published can be read by anyone, `supabase.properties` included. That is expected: the
+URL and the anon key reach every browser that opens the app, and the data is protected by sign-in
+and RLS. The `service_role` key never goes there.
+
+One-time setup:
+
+```sh
+# A deploy key that can write only to the Pages repository.
+ssh-keygen -t ed25519 -N "" -C oeconomicae-web-deploy -f deploy_key
+gh repo deploy-key add deploy_key.pub --repo jefersonmombach/oeconomicae-web --allow-write \
+  --title "deploy from oeconomicae"
+gh secret set WEB_DEPLOY_KEY --repo jefersonmombach/oeconomicae < deploy_key
+rm deploy_key deploy_key.pub
+
+# The project the site signs in to (the values in supabase.properties).
+gh variable set SUPABASE_URL --repo jefersonmombach/oeconomicae --body "https://<ref>.supabase.co"
+gh variable set SUPABASE_ANON_KEY --repo jefersonmombach/oeconomicae --body "<anon key>"
+```
+
+After the first deploy has created the branch, turn Pages on, serving `main` from the root:
+
+```sh
+gh api -X POST repos/jefersonmombach/oeconomicae-web/pages \
+  -f 'source[branch]=main' -f 'source[path]=/'
+```
+
+The site is then at `https://jefersonmombach.github.io/oeconomicae-web/`. Put that address in
+the Supabase project's Authentication › URL Configuration › Site URL, so the confirmation link of
+"Criar conta" leads back to it.
+
 ### Supabase configuration
 
 ```sh

@@ -1,0 +1,104 @@
+# Publishes the web app to GitHub Pages in a separate public repository after CI passes on main
+# (or when run by hand). The site is built with Trunk against the project named by the
+# repository variables SUPABASE_URL and SUPABASE_ANON_KEY (the anon key is public by design:
+# the browser needs it), and pushed as one commit to the Pages repository with a deploy key
+# (secret WEB_DEPLOY_KEY) that can write only there. Setup: docs/development.md › Publishing
+# the web app.
+name: Deploy web
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+env:
+  PAGES_REPO: jefersonmombach/oeconomicae-web
+  PAGES_BRANCH: main
+  TRUNK_VERSION: 0.22.2
+
+jobs:
+  deploy:
+    name: Build and publish
+    # From the CI of a push to main that passed, or by hand on main.
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' ||
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The commit CI checked, not whatever main is now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: web
+      - name: Trunk
+        run: |
+          if ! trunk --version 2>/dev/null | grep -qx "trunk $TRUNK_VERSION"; then
+            cargo install trunk --locked --version "$TRUNK_VERSION"
+          fi
+      - name: Supabase settings for the page
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Set the repository variables SUPABASE_URL and SUPABASE_ANON_KEY."
+            exit 1
+          fi
+          config="$RUNNER_TEMP/web.properties"
+          printf 'supabase.url=%s\nsupabase.anon_key=%s\n' "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > "$config"
+          echo "OECONOMICAE_CONFIG=$config" >> "$GITHUB_ENV"
+      - name: Build the site
+        working-directory: apps/oeconomicae
+        # A project site is served under /<repository>/.
+        run: trunk build --release --public-url "/${PAGES_REPO#*/}/"
+      - name: Publish to the Pages repository
+        env:
+          DEPLOY_KEY: ${{ secrets.WEB_DEPLOY_KEY }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "::error::Set the secret WEB_DEPLOY_KEY (a deploy key with write access to $PAGES_REPO)."
+            exit 1
+          fi
+          ssh_dir="$RUNNER_TEMP/ssh"
+          mkdir -m 700 "$ssh_dir"
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          chmod 600 "$ssh_dir/key"
+          # github.com's published host key.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $ssh_dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o StrictHostKeyChecking=yes"
+
+          site="$RUNNER_TEMP/site"
+          mkdir "$site"
+          cp -R target/web/. "$site/"
+          rm -f "$site/.trunk-lock"
+          # Serve the files as they are, without Jekyll.
+          touch "$site/.nojekyll"
+
+          # One commit, replacing the previous one, so the repository does not grow with every
+          # build of the WebAssembly.
+          cd "$site"
+          git init -q -b "$PAGES_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Site from ${GITHUB_REPOSITORY}@${SOURCE_SHA}"
+          git push --force "git@github.com:${PAGES_REPO}.git" "HEAD:${PAGES_BRANCH}"
+          rm -rf "$ssh_dir"

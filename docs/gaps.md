@@ -261,7 +261,7 @@ until "Retomar operação", which validates the configuration again. Accounts an
 records use keep their behaviour (`InUse` in the model; `private.account_in_use` and
 `private.section_in_use` in the configuration guard), existing cycles stay, new ones go after the
 last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
-`crates/engine/tests/it/reopen.rs`. Not yet on the live project.
+`crates/engine/tests/it/reopen.rs`. Applied to the live project on 2026-12-05.
 
 ## Later
 

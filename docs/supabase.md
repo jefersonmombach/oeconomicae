@@ -27,8 +27,8 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   with each sign-in and refresh.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
-  Migrations 0001–0007 were applied to the live project on 2026-12-04, with the owner's
-  approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
+  Migrations 0001–0007 were applied to the live project on 2026-12-04 and 0008 on 2026-12-05,
+  with the owner's approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
   and the configuration commands (G19) write through it; record commands come with G10.
@@ -203,8 +203,8 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 ## Revision history
 
 - 2026-12-05: 0008: reopening an operating year to adjust it (`reopened` state,
-  `reopen_fiscal_year`, `resume_fiscal_year`, the configuration guard's limits). Not yet on the
-  live project.
+  `reopen_fiscal_year`, `resume_fiscal_year`, the configuration guard's limits), applied to the
+  live project the same day.
 - 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G13: `household_invites` and the member functions, owner-only configuration,
   `entries.created_by`/`updated_by`, membership audit.

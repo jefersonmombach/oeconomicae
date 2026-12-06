@@ -35,13 +35,13 @@ pub(crate) const YEAR_SELECT: &str = concat!(
     "installments_allowed,copied_from),",
     "recurring_templates(id,section_id,description,flow,estimated::text),",
     "budgets(cycle_id,section_id,amount::text),",
-    "statements(id,card_account_id,closing_date,due_date,paid_amount::text,paid_at),",
+    "statements(id,cycle_id,card_account_id,closing_date,due_date,paid_amount::text,paid_at),",
     "installment_plans(id,section_id,purchase_date,description,total::text,installment_count),",
-    "entries(id,section_id,date,description,flow,planned::text,settled_amount::text,settled_at,",
+    "entries(id,cycle_id,section_id,date,description,flow,planned::text,settled_amount::text,settled_at,",
     "statement_id,installment_plan_id,installment_number,installment_count,checked,",
     "created_by,created_at,updated_by,updated_at),",
-    "transfers(id,date,from_account_id,to_account_id,amount::text),",
-    "adjustments(id,account_id,date,amount::text,reason)",
+    "transfers(id,cycle_id,date,from_account_id,to_account_id,amount::text),",
+    "adjustments(id,cycle_id,account_id,date,amount::text,reason)",
 );
 
 /// The signed-in user's household, with its members and pending invitations.
@@ -231,6 +231,7 @@ struct BudgetRow {
 #[derive(Deserialize)]
 struct StatementRow {
     id: String,
+    cycle_id: String,
     card_account_id: String,
     closing_date: String,
     due_date: String,
@@ -251,6 +252,7 @@ struct PlanRow {
 #[derive(Deserialize)]
 struct EntryRow {
     id: String,
+    cycle_id: String,
     section_id: String,
     date: String,
     description: String,
@@ -277,6 +279,7 @@ struct EntryRow {
 #[derive(Deserialize)]
 struct TransferRow {
     id: String,
+    cycle_id: String,
     date: String,
     from_account_id: String,
     to_account_id: String,
@@ -286,6 +289,7 @@ struct TransferRow {
 #[derive(Deserialize)]
 struct AdjustmentRow {
     id: String,
+    cycle_id: String,
     account_id: String,
     date: String,
     amount: String,
@@ -504,6 +508,9 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
             .map(|(_, start)| *start)
             .ok_or_else(|| bad("orçamento", "ciclo desconhecido"))
     };
+    // The index in the year's cycles of the cycle a record belongs to.
+    let ids = cycle_ids.clone();
+    let cycles = Cycles(&ids);
 
     let config = Configuration {
         currency: CurrencyCode::BRL,
@@ -583,30 +590,33 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
         cycle_ids,
         closed_cycles,
         entries: sorted(
-            row.entries.iter().map(entry).collect::<Result<_, _>>()?,
-            |e: &Entry| (e.date, e.id),
+            row.entries
+                .iter()
+                .map(|e| entry(e, &cycles))
+                .collect::<Result<_, _>>()?,
+            |e: &Entry| (e.cycle, e.date, e.id),
         ),
         transfers: sorted(
             row.transfers
                 .iter()
-                .map(transfer)
+                .map(|t| transfer(t, &cycles))
                 .collect::<Result<_, _>>()?,
-            |t: &Transfer| (t.date(), t.id()),
+            |t: &Transfer| (t.cycle(), t.date(), t.id()),
         ),
         adjustments: sorted(
             row.adjustments
                 .iter()
-                .map(adjustment)
+                .map(|a| adjustment(a, &cycles))
                 .collect::<Result<_, _>>()?,
-            |a: &Adjustment| (a.date(), a.id()),
+            |a: &Adjustment| (a.cycle(), a.date(), a.id()),
         ),
         budgets: sorted(budgets, |b: &Budget| (b.cycle_start(), b.section())),
         statements: sorted(
             row.statements
                 .iter()
-                .map(statement)
+                .map(|s| statement(s, &cycles))
                 .collect::<Result<_, _>>()?,
-            |s: &Statement| (s.closing(), s.id()),
+            |s: &Statement| (s.cycle(), s.closing(), s.id()),
         ),
         installment_plans: sorted(
             row.installment_plans
@@ -702,10 +712,25 @@ fn template(row: &TemplateRow) -> Result<RecurringTemplate, StorageError> {
     })
 }
 
-fn statement(row: &StatementRow) -> Result<Statement, StorageError> {
+/// A year's cycle ids, in cycle order.
+struct Cycles<'a>(&'a [CycleId]);
+
+impl Cycles<'_> {
+    /// The index of the cycle with row id `id`.
+    fn index(&self, id: &str) -> Result<usize, StorageError> {
+        let id = CycleId::new(uuid(id)?);
+        self.0
+            .iter()
+            .position(|cycle| *cycle == id)
+            .ok_or_else(|| bad("registro", "ciclo desconhecido"))
+    }
+}
+
+fn statement(row: &StatementRow, cycles: &Cycles<'_>) -> Result<Statement, StorageError> {
     let mut statement = model(Statement::new(
         StatementId::new(uuid(&row.id)?),
         AccountId::new(uuid(&row.card_account_id)?),
+        cycles.index(&row.cycle_id)?,
         date(&row.closing_date)?,
         date(&row.due_date)?,
     ))?;
@@ -745,10 +770,11 @@ fn authorship(row: &EntryRow) -> Result<Option<(EntryId, EntryAuthorship)>, Stor
     )))
 }
 
-fn entry(row: &EntryRow) -> Result<Entry, StorageError> {
+fn entry(row: &EntryRow, cycles: &Cycles<'_>) -> Result<Entry, StorageError> {
     let mut entry = model(Entry::planned(
         EntryId::new(uuid(&row.id)?),
         SectionId::new(uuid(&row.section_id)?),
+        cycles.index(&row.cycle_id)?,
         date(&row.date)?,
         row.description.clone(),
         flow(&row.flow)?,
@@ -783,9 +809,10 @@ fn entry(row: &EntryRow) -> Result<Entry, StorageError> {
     Ok(entry)
 }
 
-fn transfer(row: &TransferRow) -> Result<Transfer, StorageError> {
+fn transfer(row: &TransferRow, cycles: &Cycles<'_>) -> Result<Transfer, StorageError> {
     model(Transfer::new(
         TransferId::new(uuid(&row.id)?),
+        cycles.index(&row.cycle_id)?,
         date(&row.date)?,
         AccountId::new(uuid(&row.from_account_id)?),
         AccountId::new(uuid(&row.to_account_id)?),
@@ -793,9 +820,10 @@ fn transfer(row: &TransferRow) -> Result<Transfer, StorageError> {
     ))
 }
 
-fn adjustment(row: &AdjustmentRow) -> Result<Adjustment, StorageError> {
+fn adjustment(row: &AdjustmentRow, cycles: &Cycles<'_>) -> Result<Adjustment, StorageError> {
     model(Adjustment::new(
         AdjustmentId::new(uuid(&row.id)?),
+        cycles.index(&row.cycle_id)?,
         date(&row.date)?,
         AccountId::new(uuid(&row.account_id)?),
         money(&row.amount)?,
@@ -930,11 +958,14 @@ impl RowWriter {
         )
     }
 
-    pub fn statement(&self, statement: &Statement) -> Value {
+    /// The rows of records: `cycle` is the row id of the record's cycle (the model keeps its
+    /// index).
+    pub fn statement(&self, statement: &Statement, cycle: CycleId) -> Value {
         let paid = statement.paid();
         self.row(
             statement.id(),
             json!({
+                "cycle_id": cycle.to_string(),
                 "card_account_id": statement.card().to_string(),
                 "closing_date": statement.closing().to_string(),
                 "due_date": statement.due().to_string(),
@@ -974,12 +1005,13 @@ impl RowWriter {
         row
     }
 
-    pub fn entry(&self, entry: &Entry) -> Value {
+    pub fn entry(&self, entry: &Entry, cycle: CycleId) -> Value {
         let settled = entry.settled();
         let installment = entry.installment;
         self.row(
             entry.id,
             json!({
+                "cycle_id": cycle.to_string(),
                 "section_id": entry.section.to_string(),
                 "date": entry.date.to_string(),
                 "description": entry.description,
@@ -996,10 +1028,11 @@ impl RowWriter {
         )
     }
 
-    pub fn transfer(&self, transfer: &Transfer) -> Value {
+    pub fn transfer(&self, transfer: &Transfer, cycle: CycleId) -> Value {
         self.row(
             transfer.id(),
             json!({
+                "cycle_id": cycle.to_string(),
                 "date": transfer.date().to_string(),
                 "from_account_id": transfer.from().to_string(),
                 "to_account_id": transfer.to().to_string(),
@@ -1008,10 +1041,11 @@ impl RowWriter {
         )
     }
 
-    pub fn adjustment(&self, adjustment: &Adjustment) -> Value {
+    pub fn adjustment(&self, adjustment: &Adjustment, cycle: CycleId) -> Value {
         self.row(
             adjustment.id(),
             json!({
+                "cycle_id": cycle.to_string(),
                 "account_id": adjustment.account().to_string(),
                 "date": adjustment.date().to_string(),
                 "amount": amount(adjustment.amount()),

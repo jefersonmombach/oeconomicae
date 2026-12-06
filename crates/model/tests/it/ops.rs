@@ -6,6 +6,7 @@ fn entry(section: SectionId, flow: Flow, minor: i128) -> Entry {
     Entry::planned(
         EntryId::from_u128(1),
         section,
+        0,
         d(2027, 1, 10),
         "Item",
         flow,
@@ -35,28 +36,18 @@ fn entries_are_checked_against_the_configuration() {
         Err(ModelError::UnknownSection(SectionId::from_u128(99)))
     );
 
-    let mut outside = entry(DEBIT, Flow::Out, 100);
-    outside.date = d(2027, 3, 27);
-    assert_eq!(
-        year.check_entry(&outside),
-        Err(ModelError::DateOutsideYear(d(2027, 3, 27)))
-    );
-
-    // A card purchase from the two months before the year is paid in it; other entries are not.
-    let mut lead_in_card = entry(CREDIT, Flow::Out, 100);
-    lead_in_card.date = d(2026, 10, 24);
-    assert_eq!(year.check_entry(&lead_in_card), Ok(()));
-    lead_in_card.date = d(2026, 10, 23);
-    assert_eq!(
-        year.check_entry(&lead_in_card),
-        Err(ModelError::DateOutsideYear(d(2026, 10, 23)))
-    );
-    let mut lead_in_debit = entry(DEBIT, Flow::Out, 100);
-    lead_in_debit.date = d(2026, 12, 20);
-    assert_eq!(
-        year.check_entry(&lead_in_debit),
-        Err(ModelError::DateOutsideYear(d(2026, 12, 20)))
-    );
+    // An entry belongs to the cycle it is recorded in: its date may be any day, even outside
+    // the year, but its cycle is one of the year's.
+    for date in [d(2027, 3, 27), d(2026, 10, 1), d(2030, 1, 1)] {
+        let mut any_date = entry(DEBIT, Flow::Out, 100);
+        any_date.date = date;
+        assert_eq!(year.check_entry(&any_date), Ok(()));
+    }
+    let mut last = entry(DEBIT, Flow::Out, 100);
+    last.cycle = 2;
+    assert_eq!(year.check_entry(&last), Ok(()));
+    last.cycle = 3;
+    assert_eq!(year.check_entry(&last), Err(ModelError::UnknownCycle(3)));
 
     let mut with_statement = entry(DEBIT, Flow::Out, 100);
     with_statement.statement = Some(StatementId::from_u128(1));
@@ -124,6 +115,7 @@ fn an_entry_settles_once_and_its_sign_follows_the_flow() {
         Entry::planned(
             EntryId::from_u128(2),
             DEBIT,
+            0,
             d(2027, 1, 1),
             "x",
             Flow::Out,
@@ -135,6 +127,7 @@ fn an_entry_settles_once_and_its_sign_follows_the_flow() {
         Entry::planned(
             EntryId::from_u128(2),
             DEBIT,
+            0,
             d(2027, 1, 1),
             " ",
             Flow::Out,
@@ -149,6 +142,7 @@ fn a_transfer_needs_two_accounts_and_a_positive_amount() {
     let year = operating_year();
     let withdrawal = Transfer::new(
         TransferId::from_u128(1),
+        0,
         d(2027, 1, 5),
         RESERVE,
         CHECKING,
@@ -160,6 +154,7 @@ fn a_transfer_needs_two_accounts_and_a_positive_amount() {
     let new = |from, to, minor| {
         Transfer::new(
             TransferId::from_u128(1),
+            0,
             d(2027, 1, 5),
             from,
             to,
@@ -182,6 +177,19 @@ fn a_transfer_needs_two_accounts_and_a_positive_amount() {
     assert_eq!(
         year.check_transfer(&unknown),
         Err(ModelError::UnknownAccount(AccountId::from_u128(99)))
+    );
+    let in_no_cycle = Transfer::new(
+        TransferId::from_u128(2),
+        3,
+        d(2027, 1, 5),
+        CHECKING,
+        RESERVE,
+        reais(100),
+    )
+    .unwrap();
+    assert_eq!(
+        year.check_transfer(&in_no_cycle),
+        Err(ModelError::UnknownCycle(3))
     );
 }
 
@@ -226,6 +234,7 @@ fn statements_and_adjustments_keep_their_rules() {
     let mut statement = Statement::new(
         StatementId::from_u128(1),
         CARD,
+        0,
         d(2027, 1, 20),
         d(2027, 1, 28),
     )
@@ -239,6 +248,7 @@ fn statements_and_adjustments_keep_their_rules() {
         Statement::new(
             StatementId::from_u128(2),
             CARD,
+            0,
             d(2027, 1, 28),
             d(2027, 1, 20)
         ),
@@ -248,6 +258,7 @@ fn statements_and_adjustments_keep_their_rules() {
     let adjustment = |minor, reason: &str| {
         Adjustment::new(
             AdjustmentId::from_u128(1),
+            0,
             d(2027, 1, 27),
             CHECKING,
             reais(minor),

@@ -144,10 +144,12 @@ pub(crate) fn household(today: CivilDate) -> Result<(FiscalYearBook, YearData), 
     let mut year = FiscalYearBook::configuring(HouseholdId::from_u128(1), calendar, config);
     year.start()?;
 
+    let cycle = year.calendar().cycle_index_of(today).unwrap_or(0);
     let cycle_start = year.calendar().cycle_of(today).map_or(today, Cycle::start);
     let mut salary = Entry::planned(
         EntryId::from_u128(1),
         PRINCIPAL,
+        cycle,
         cycle_start,
         "Salário",
         Flow::In,
@@ -157,6 +159,7 @@ pub(crate) fn household(today: CivilDate) -> Result<(FiscalYearBook, YearData), 
     let light = Entry::planned(
         EntryId::from_u128(2),
         PRINCIPAL,
+        cycle,
         cycle_start,
         "Luz",
         Flow::Out,
@@ -165,6 +168,7 @@ pub(crate) fn household(today: CivilDate) -> Result<(FiscalYearBook, YearData), 
     let mut market = Entry::planned(
         EntryId::from_u128(3),
         DEBIT,
+        cycle,
         cycle_start,
         "Mercado",
         Flow::Out,
@@ -173,6 +177,7 @@ pub(crate) fn household(today: CivilDate) -> Result<(FiscalYearBook, YearData), 
     market.settle(cycle_start, reais(23_450))?;
     let reserve_in = Transfer::new(
         TransferId::from_u128(1),
+        cycle,
         cycle_start,
         RESERVE,
         CHECKING,

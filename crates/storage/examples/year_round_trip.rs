@@ -246,6 +246,7 @@ fn main() -> Res<()> {
     let statement = Statement::new(
         StatementId::new(id()),
         card,
+        0,
         d(2027, 1, 3)?,
         d(2027, 1, 10)?,
     )?;
@@ -260,6 +261,7 @@ fn main() -> Res<()> {
     let mut salary = Entry::planned(
         EntryId::new(id()),
         principal,
+        0,
         d(2026, 12, 26)?,
         "Salário",
         Flow::In,
@@ -269,6 +271,7 @@ fn main() -> Res<()> {
     let groceries = Entry::planned(
         EntryId::new(id()),
         market,
+        0,
         d(2026, 12, 28)?,
         "Feira",
         Flow::Out,
@@ -282,6 +285,7 @@ fn main() -> Res<()> {
     let mut parcel = Entry::planned(
         EntryId::new(id()),
         card_section,
+        0,
         plan.purchase_date(),
         plan.description(),
         Flow::Out,
@@ -294,6 +298,7 @@ fn main() -> Res<()> {
     }
     let transfer = Transfer::new(
         TransferId::new(id()),
+        0,
         d(2026, 12, 29)?,
         checking,
         reserve,
@@ -303,25 +308,26 @@ fn main() -> Res<()> {
     let budget = Budget::new(market, cycles[0].start(), brl("750.00")?)?;
     let adjustment = Adjustment::new(
         AdjustmentId::new(id()),
+        0,
         d(2026, 12, 30)?,
         checking,
         brl("-12.50")?,
         "Tarifa não lançada",
     )?;
 
-    insert("statements", rows.statement(&statement))?;
+    insert("statements", rows.statement(&statement, cycle_ids[0]))?;
     insert("installment_plans", rows.installment_plan(&plan))?;
     insert(
         "entries",
         Value::Array(vec![
-            rows.entry(&salary),
-            rows.entry(&groceries),
-            rows.entry(&parcel),
+            rows.entry(&salary, cycle_ids[0]),
+            rows.entry(&groceries, cycle_ids[0]),
+            rows.entry(&parcel, cycle_ids[0]),
         ]),
     )?;
-    insert("transfers", rows.transfer(&transfer))?;
+    insert("transfers", rows.transfer(&transfer, cycle_ids[0]))?;
     insert("budgets", rows.budget(id(), &budget, cycle_ids[0]))?;
-    insert("adjustments", rows.adjustment(&adjustment))?;
+    insert("adjustments", rows.adjustment(&adjustment, cycle_ids[0]))?;
     println!("recorded entries, transfer, budget, statement, installment and adjustment");
 
     let years = wait(|done| client.list_years(token, done))?;

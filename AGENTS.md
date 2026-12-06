@@ -43,8 +43,9 @@ SHOULD, say so and why in the PR.
    (a reopened year changes only what its records do not use, `gemini.md` §5);
    never hardcode a section's behaviour by its name.
 7. **Cycles, not months.** The period is a cycle with free start and end dates, contiguous and
-   non-overlapping within a fiscal year (the year's set of cycles). Every entry has a date;
-   its cycle comes from the date.
+   non-overlapping within a fiscal year (the year's set of cycles). Entries, transfers,
+   adjustments and statements belong to the cycle they were recorded in; their dates only
+   inform (`gemini.md` §5, 2026-12-06).
 8. **Online only.** Supabase is the only store, reached through its API (Auth, PostgREST, RPC). Do
    not add local persistence or sync (the saved sign-in, a refresh token, is the only thing kept
    on the device). Business rules live in Rust; database functions only write
@@ -137,7 +138,7 @@ apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop
                      randomness (`RandomIds`)
 xtask/               cargo xtask layers | ci | wasm | version
 supabase/            migrations (schema, RLS, triggers, RPC) and pgTAP tests; 0001–0010 also on the
-                     live project (new ones need the owner's approval)
+                     live project, 0011 not yet (new ones need the owner's approval)
 ```
 
 Checks:

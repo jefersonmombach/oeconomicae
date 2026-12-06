@@ -16,10 +16,10 @@ use crate::theme::Tokens;
 /// A card's statement for one cycle and what it pays.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatementView {
-    /// The card's statement due in the cycle, once opened.
+    /// The card's statement paid in the cycle, once opened.
     pub statement: Option<Statement>,
-    /// The card's purchases and parcels that count in the cycle, by date: on the statement, or
-    /// waiting for it to be opened.
+    /// The card's purchases and parcels of the cycle, by date: on the statement, or waiting for
+    /// it to be opened.
     pub items: Vec<Entry>,
     /// Purchases minus refunds (settled amounts once paid, planned before).
     pub total: Money,
@@ -64,7 +64,7 @@ pub fn statement_view(session: &Session, card: AccountId, cycle: usize) -> State
         statement = data
             .statements
             .iter()
-            .find(|s| s.card() == card && book.calendar().cycle_index_of(s.due()) == Some(cycle))
+            .find(|s| s.card() == card && s.cycle() == cycle)
             .copied();
     }
     items.sort_by_key(|e| (e.date, e.id));
@@ -100,10 +100,11 @@ pub fn parcel_label(entry: &Entry) -> String {
 }
 
 /// Params of `entry.update` that correct a purchase's amount after checking it against the
-/// statement; date, description and flow stay.
+/// statement; cycle, date, description and flow stay.
 pub fn correction_params(entry: &Entry, amount: &str) -> Result<Value, String> {
     Ok(json!({
         "id": entry.id.to_string(),
+        "cycle": entry.cycle,
         "date": entry.date.to_string(),
         "description": entry.description,
         "flow": match entry.flow {
@@ -129,10 +130,11 @@ impl OpenDraft {
         })
     }
 
-    /// Params of `statement.create`.
-    pub fn params(&self, card: AccountId) -> Result<Value, String> {
+    /// Params of `statement.create` for `card`'s statement paid in cycle `cycle`.
+    pub fn params(&self, card: AccountId, cycle: usize) -> Result<Value, String> {
         Ok(json!({
             "card": card.to_string(),
+            "cycle": cycle,
             "closing": format::parse_date(&self.closing)?,
             "due": format::parse_date(&self.due)?,
         }))
@@ -144,6 +146,8 @@ impl OpenDraft {
 pub struct InstallmentDraft {
     /// Its section (id).
     pub section: Option<String>,
+    /// The cycle of the first parcel (index).
+    pub cycle: usize,
     pub date: String,
     pub description: String,
     pub total: String,
@@ -151,9 +155,10 @@ pub struct InstallmentDraft {
 }
 
 impl InstallmentDraft {
-    pub fn new(section: Option<String>, date: CivilDate) -> Self {
+    pub fn new(section: Option<String>, cycle: usize, date: CivilDate) -> Self {
         Self {
             section,
+            cycle,
             date: format::date(date),
             description: String::new(),
             total: String::new(),
@@ -170,6 +175,7 @@ impl InstallmentDraft {
             .map_err(|_| "o número de parcelas é um inteiro, de 2 a 120".to_string())?;
         Ok(json!({
             "section": self.section.as_deref().ok_or("escolha a seção")?,
+            "cycle": self.cycle,
             "date": format::parse_date(&self.date)?,
             "description": self.description,
             "total": format::parse_amount(&self.total)?,
@@ -318,18 +324,19 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
 
     let view = statement_view(session, card, cycle);
     egui::ScrollArea::both().show(ui, |ui| {
-        statement_header(ui, session, state, tokens, &view, card, editable);
+        statement_header(ui, session, state, tokens, &view, card, cycle, editable);
         ui.add_space(6.0);
         items(ui, session, state, tokens, &view, editable);
         ui.add_space(6.0);
         pay(ui, session, state, tokens, &view, editable);
         if editable {
             ui.add_space(10.0);
-            installments(ui, session, state, tokens, &book, card, range, today);
+            installments(ui, session, state, tokens, &book, card, cycle, range, today);
         }
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn statement_header(
     ui: &mut egui::Ui,
     session: &mut Session,
@@ -337,6 +344,7 @@ fn statement_header(
     tokens: Tokens,
     view: &StatementView,
     card: AccountId,
+    cycle: usize,
     editable: bool,
 ) {
     match view.statement {
@@ -363,7 +371,7 @@ fn statement_header(
             }
         }
         None => {
-            ui.label("Nenhuma fatura deste cartão vence neste ciclo ainda.");
+            ui.label("Este cartão ainda não tem fatura paga neste ciclo.");
             if !editable {
                 return;
             }
@@ -382,7 +390,12 @@ fn statement_header(
                     n => format!("Abrir fatura (com {n} itens)"),
                 };
                 if ui.button(label).clicked() {
-                    send(session, state, "statement.create", draft.params(card));
+                    send(
+                        session,
+                        state,
+                        "statement.create",
+                        draft.params(card, cycle),
+                    );
                 }
             });
             state.open = Some(draft);
@@ -522,6 +535,7 @@ fn installments(
     tokens: Tokens,
     book: &oeconomicae_model::FiscalYearBook,
     card: AccountId,
+    cycle: usize,
     range: oeconomicae_time::Cycle,
     today: CivilDate,
 ) {
@@ -537,6 +551,7 @@ fn installments(
     if state.installment.is_none() && ui.button("Nova compra parcelada").clicked() {
         state.installment = Some(InstallmentDraft::new(
             sections.first().map(|s| s.id.to_string()),
+            cycle,
             execute_date(range, today),
         ));
     }

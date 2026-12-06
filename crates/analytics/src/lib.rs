@@ -19,11 +19,10 @@ mod report;
 use std::fmt;
 
 use oeconomicae_model::{
-    AccountId, Adjustment, Budget, Entry, FiscalYearBook, ModelError, SectionId, Settlement,
-    Statement, StatementId, Transfer,
+    AccountId, Adjustment, Budget, Entry, FiscalYearBook, ModelError, SectionId, Statement,
+    Transfer,
 };
 use oeconomicae_money::{Money, MoneyError};
-use oeconomicae_time::CivilDate;
 
 pub use account::{Movement, MovementKind, movements};
 pub use cycle::{Column, CycleTotals, Reserve, SubsheetTotal, cycle_totals};
@@ -46,7 +45,6 @@ pub enum AnalyticsError {
     Model(ModelError),
     Money(MoneyError),
     UnknownAccount(AccountId),
-    UnknownStatement(StatementId),
     CycleOutOfRange(usize),
 }
 
@@ -56,7 +54,6 @@ impl fmt::Display for AnalyticsError {
             Self::Model(err) => write!(f, "{err}"),
             Self::Money(err) => write!(f, "{err}"),
             Self::UnknownAccount(id) => write!(f, "unknown account {id}"),
-            Self::UnknownStatement(id) => write!(f, "unknown statement {id}"),
             Self::CycleOutOfRange(index) => write!(f, "no cycle number {index} in this year"),
         }
     }
@@ -76,14 +73,16 @@ impl From<MoneyError> for AnalyticsError {
     }
 }
 
-/// Balance of a money account at the end of `as_of`: opening balance plus entries settled into
-/// it, transfers and adjustments up to that date. Planned amounts never count. A card's balance
-/// is its opening balance: card entries settle into the account the card is paid from.
+/// Balance of a money account at the end of cycle `through`: opening balance plus the entries
+/// settled into it, transfers and adjustments of that cycle and the ones before (`usize::MAX`
+/// for all of them). Planned amounts never count, and dates do not matter: a record counts in
+/// its cycle. A card's balance is its opening balance: card entries settle into the account the
+/// card is paid from.
 pub fn balance(
     year: &FiscalYearBook,
     records: &Records<'_>,
     account: AccountId,
-    as_of: CivilDate,
+    through: usize,
 ) -> Result<Money, AnalyticsError> {
     let config = year.config();
     let mut total = config
@@ -94,12 +93,12 @@ pub fn balance(
         let Some(settled) = entry.settled() else {
             continue;
         };
-        if settled.date <= as_of && config.settles_into(entry.section)? == account {
+        if entry.cycle <= through && config.settles_into(entry.section)? == account {
             total = total.checked_add(entry.flow.signed(settled.amount)?)?;
         }
     }
     for transfer in records.transfers {
-        if transfer.date() > as_of {
+        if transfer.cycle() > through {
             continue;
         }
         if transfer.from() == account {
@@ -110,64 +109,11 @@ pub fn balance(
         }
     }
     for adjustment in records.adjustments {
-        if adjustment.account() == account && adjustment.date() <= as_of {
+        if adjustment.account() == account && adjustment.cycle() <= through {
             total = total.checked_add(adjustment.amount())?;
         }
     }
     Ok(total)
-}
-
-/// The cycle whose budget and totals an entry counts in. For card sections that is the cycle in
-/// which its statement is paid (the statement's due date); a purchase not yet on a statement
-/// counts in the cycle after the purchase (the open statement). `None` when that cycle is
-/// outside the fiscal year.
-pub fn entry_cycle(
-    year: &FiscalYearBook,
-    records: &Records<'_>,
-    entry: &Entry,
-) -> Result<Option<usize>, AnalyticsError> {
-    let section = year
-        .config()
-        .section(entry.section)
-        .ok_or(ModelError::UnknownSection(entry.section))?;
-    if section.settlement != Settlement::OnStatementPayment {
-        return Ok(year.calendar().cycle_index_of(entry.date));
-    }
-    match entry.statement {
-        Some(id) => {
-            let statement = records
-                .statements
-                .iter()
-                .find(|s| s.id() == id)
-                .ok_or(AnalyticsError::UnknownStatement(id))?;
-            Ok(year.calendar().cycle_index_of(statement.due()))
-        }
-        None => Ok(budget_cycle_for(year, entry.section, entry.date)?),
-    }
-}
-
-/// The cycle whose budget a new entry dated `date` in `section` counts against: the date's own
-/// cycle, or for a card section the next one (the open statement). A card purchase from the
-/// lead-in before the year counts in its first cycle; one from the last cycle, in the next
-/// year's first (`None` here).
-pub fn budget_cycle_for(
-    year: &FiscalYearBook,
-    section: SectionId,
-    date: CivilDate,
-) -> Result<Option<usize>, ModelError> {
-    let section = year
-        .config()
-        .section(section)
-        .ok_or(ModelError::UnknownSection(section))?;
-    let card = section.settlement == Settlement::OnStatementPayment;
-    let Some(index) = year.calendar().cycle_index_of(date) else {
-        return Ok((card && year.calendar().in_lead_in(date)).then_some(0));
-    };
-    if !card {
-        return Ok(Some(index));
-    }
-    let next = index.saturating_add(1);
-    Ok((next < year.calendar().cycles().len()).then_some(next))
 }
 
 /// A section's budget in one cycle and how much of it is used.
@@ -242,7 +188,7 @@ pub(crate) fn section_net_outflow(
 ) -> Result<Money, AnalyticsError> {
     let mut total = Money::zero(year.config().currency);
     for entry in records.entries.iter().filter(|e| e.section == section) {
-        if entry_cycle(year, records, entry)? != Some(cycle) {
+        if entry.cycle != cycle {
             continue;
         }
         let Some(value) = pick(entry, amount) else {

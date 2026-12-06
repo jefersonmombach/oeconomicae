@@ -54,13 +54,9 @@ pub fn movement_lines(
 ) -> Vec<MovementLine> {
     let config = book.config();
     let account_name = |id| config.account(id).map_or("?", |a| a.name.as_str());
-    let range = match period {
-        Period::Year => None,
-        Period::Cycle(index) => book.calendar().cycles().get(index).copied(),
-    };
     movements
         .iter()
-        .filter(|m| range.is_none_or(|cycle| cycle.contains(m.date)))
+        .filter(|m| period == Period::Year || period == Period::Cycle(m.cycle))
         .map(|m| {
             let (label, origin) = match &m.kind {
                 MovementKind::Entry {
@@ -125,27 +121,21 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut AccountsState, tok
     };
     let today = session.today();
     egui::ScrollArea::both().show(ui, |ui| {
-        summary(ui, session, &book, today, tokens);
+        summary(ui, session, &book, tokens);
         ui.add_space(12.0);
         statement(ui, session, state, &book, today, tokens);
     });
 }
 
-/// Every account: its kind, opening balance and balance today (cards: their statement terms).
-fn summary(
-    ui: &mut egui::Ui,
-    session: &Session,
-    book: &FiscalYearBook,
-    today: CivilDate,
-    tokens: Tokens,
-) {
+/// Every account: its kind, opening balance and current balance (cards: their statement terms).
+fn summary(ui: &mut egui::Ui, session: &Session, book: &FiscalYearBook, tokens: Tokens) {
     egui::Grid::new("accounts")
         .striped(true)
         .min_col_width(120.0)
         .show(ui, |ui| {
             ui.strong("Conta");
             ui.strong("Saldo inicial");
-            ui.strong(format!("Saldo em {}", format::date(today)));
+            ui.strong("Saldo atual");
             ui.end_row();
             for account in &book.config().accounts {
                 ui.label(&account.name);
@@ -156,7 +146,7 @@ fn summary(
                     }
                     None => {
                         money_cell(ui, Some(account.opening_balance), tokens);
-                        money_cell(ui, session.balance(account.id, today).ok(), tokens);
+                        money_cell(ui, session.balance(account.id, usize::MAX).ok(), tokens);
                     }
                 }
                 ui.end_row();
@@ -165,7 +155,7 @@ fn summary(
     ui.colored_label(
         tokens.text_muted,
         "O saldo conta só o que já foi efetivado. Compras no cartão entram na conta que paga a \
-         fatura, no dia do pagamento.",
+         fatura, quando ela é paga.",
     );
 }
 

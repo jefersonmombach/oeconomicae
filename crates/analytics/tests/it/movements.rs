@@ -6,26 +6,29 @@ use oeconomicae_model::*;
 use crate::household::*;
 
 #[test]
-fn the_checking_account_lists_what_moved_its_balance_in_date_order() {
+fn the_checking_account_lists_what_moved_its_balance_by_cycle_then_date() {
     let year = year();
     let data = data();
     let records = data.records();
     let lines = movements(&year, &records, CHECKING).unwrap();
-    let amounts: Vec<_> = lines.iter().map(|m| (m.date, m.amount.minor())).collect();
-    // The school fee is still planned and does not show; the card purchases show on the day
-    // their statement was paid.
+    let amounts: Vec<_> = lines
+        .iter()
+        .map(|m| (m.cycle, m.date, m.amount.minor()))
+        .collect();
+    // The school fee is still planned and does not show; the card purchases show in their
+    // statement's cycle, on the day it was paid.
     assert_eq!(
         amounts,
         [
-            (d(2027, 1, 5), 500_000),
-            (d(2027, 1, 6), 200_000),
-            (d(2027, 1, 8), -30_000),
-            (d(2027, 1, 9), -15_000),
-            (d(2027, 1, 10), -34_200),
-            (d(2027, 1, 12), -70_000),
-            (d(2027, 1, 27), -1_250),
-            (d(2027, 2, 5), -25_000),
-            (d(2027, 2, 5), -7_000),
+            (0, d(2027, 1, 5), 500_000),
+            (0, d(2027, 1, 6), 200_000),
+            (0, d(2027, 1, 8), -30_000),
+            (0, d(2027, 1, 9), -15_000),
+            (0, d(2027, 1, 10), -34_200),
+            (0, d(2027, 1, 12), -70_000),
+            (0, d(2027, 1, 27), -1_250),
+            (1, d(2027, 2, 5), -25_000),
+            (1, d(2027, 2, 5), -7_000),
         ]
     );
     assert_eq!(lines[1].kind, MovementKind::TransferIn { from: RESERVE });
@@ -35,12 +38,12 @@ fn the_checking_account_lists_what_moved_its_balance_in_date_order() {
             reason: "Tarifa".to_string()
         }
     );
-    // Each line's balance agrees with `balance` on its day, so the last ones are the closings.
+    // The last line of each cycle has the cycle's closing balance.
     for line in &lines {
-        let last_that_day = lines.iter().rfind(|m| m.date == line.date).unwrap();
+        let last_of_cycle = lines.iter().rfind(|m| m.cycle == line.cycle).unwrap();
         assert_eq!(
-            last_that_day.balance,
-            balance(&year, &records, CHECKING, line.date).unwrap()
+            last_of_cycle.balance,
+            balance(&year, &records, CHECKING, line.cycle).unwrap()
         );
     }
     assert_eq!(lines[6].balance, reais(699_550));

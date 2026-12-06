@@ -64,7 +64,7 @@ select throws_ok($$ select public.create_fiscal_year('a0000000-0000-4000-8000-00
 select throws_like($$ select public.set_fiscal_year_cycles('1a000000-0000-4000-8000-000000002027',
   '[{"id": "2a000000-0000-4000-8000-000000000301", "start_date": "2026-12-24", "end_date": "2027-02-23"}]') $$,
   '%not found%', 'nor replace her cycles');
-select throws_ok($$ select private.account_balance('3a000000-0000-4000-8000-000000000001', '2027-01-23') $$,
+select throws_ok($$ select private.account_balance('3a000000-0000-4000-8000-000000000001', '2a000000-0000-4000-8000-000000000001') $$,
   '42501', null, 'nor compute her balances');
 
 select isnt(public.create_household('Casa B2'), null, 'Bob can create a household');

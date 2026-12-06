@@ -343,7 +343,11 @@ fn start_year(session: &mut Session, params: &Value) -> Result<Value, EngineErro
         .iter()
         .map(|(plan, continues)| rows.continued_installment_plan(plan, *continues))
         .collect();
-    let parcels: Vec<Value> = carry.parcels.iter().map(|p| rows.entry(p)).collect();
+    let parcels = carry
+        .parcels
+        .iter()
+        .map(|p| Ok(rows.entry(p, crate::record_cmds::cycle_row(session, p.cycle)?)))
+        .collect::<Result<Vec<Value>, EngineError>>()?;
     session.begin_write(
         Write::Rpc {
             function: "start_fiscal_year",

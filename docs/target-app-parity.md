@@ -51,7 +51,7 @@ from `gemini.md`, `gemini.md` wins.
 |---|---|
 | The mortgage and reserve-fund rows of block 3 have no Realizado formula, so ticking them changes nothing | every executed item counts; the reserve fund is a transfer from its own asset account |
 | Cycle gap and overlaps | cycles are contiguous and validated |
-| No dates on any entry | every entry has a date; the cycle comes from the date |
+| No dates on any entry | every entry has a date, only informative; it belongs to the cycle it was recorded in |
 | Installment numbers are free text | installment plans generate numbered parcels |
 
 ## Workflows (from original.txt)

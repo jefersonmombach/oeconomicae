@@ -2,11 +2,11 @@
 //! against one, moving an item to the next statement, paying a statement (which settles
 //! everything on it at once), and installment purchases with their parcels.
 //!
-//! A purchase belongs to the statement it is attached to; until then it counts in the cycle
-//! after its date (the open statement). A statement counts in the cycle of its due date, one per
-//! card and cycle. Parcel 1 is dated on the purchase and parcel `k` on the first day of the
-//! `k − 1`-th cycle after the purchase's, so each lands in its own statement whatever the
-//! cycles' lengths.
+//! A statement belongs to the cycle it is paid in, one per card and cycle, chosen when it is
+//! opened. A purchase belongs to the cycle it is recorded in and goes on the card's statement of
+//! that cycle; moving it to another statement moves it to that statement's cycle. Parcel `k` of
+//! an installment purchase is in the `k − 1`-th cycle after the first parcel's; every parcel
+//! keeps the purchase date.
 
 use oeconomicae_model::{
     AccountId, AccountKind, Entry, EntryId, Flow, InstallmentPlan, InstallmentPlanId, SectionId,
@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use crate::commands::CommandSpec;
 use crate::params;
 use crate::record_cmds::{
-    cycle_of, date, entry_open, find_entry, invalid, open_on, operating, paid_next_year,
+    cycle_param, cycle_row, date, entry_open, find_entry, invalid, open_cycle, operating,
     write_entry,
 };
 use crate::{AfterWrite, EngineError, Session, Write};
@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec(
             "statement.create",
             "Abrir fatura",
-            r#"{"card":uuid,"closing":date,"due":date}"#,
+            r#"{"card":uuid,"cycle":usize,"closing":date,"due":date}"#,
             create_statement,
         ),
         spec(
@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec(
             "installment.add",
             "Nova compra parcelada",
-            r#"{"section":uuid,"date":date,"description":string,"total":decimal,"count":u16}"#,
+            r#"{"section":uuid,"cycle":usize,"date":date,"description":string,"total":decimal,"count":u16}"#,
             add_installments,
         ),
     ]
@@ -121,58 +121,29 @@ fn statements(session: &Session) -> Vec<Statement> {
         .unwrap_or_default()
 }
 
-/// The cycle a purchase counts in now (its statement's, or the one after its date).
-fn counted_cycle(session: &Session, entry: &Entry) -> Result<usize, EngineError> {
-    let (Some(year), Some(data)) = (session.fiscal_year(), session.year_data()) else {
-        return Err(EngineError::NoFiscalYear);
-    };
-    oeconomicae_analytics::entry_cycle(year, &data.records(), entry)?
-        .ok_or_else(|| invalid("o item cai fora do exercício"))
-}
-
-/// Puts a new card purchase on the statement it is paid by: the card's statement due in the
-/// cycle the purchase counts in, or, when that one is already paid, the card's next unpaid one.
-/// Without a statement for that cycle yet, the purchase waits for it (`statement.create`
-/// collects it).
+/// Puts a card purchase on the card's statement of its cycle, when there is one; without it the
+/// purchase waits for it (`statement.create` collects it). A paid statement takes nothing more.
 pub(crate) fn attach_to_statement(session: &Session, entry: &mut Entry) -> Result<(), EngineError> {
     let Some(card) = card_of(session, entry.section) else {
         return Ok(());
     };
-    if entry.statement.is_some() || entry.is_settled() {
+    if entry.is_settled() {
         return Ok(());
     }
-    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
-    let Some(target) = oeconomicae_analytics::budget_cycle_for(year, entry.section, entry.date)?
-    else {
-        return Ok(());
-    };
-    let due_cycle = |s: &Statement| year.calendar().cycle_index_of(s.due());
-    let card_statements: Vec<Statement> = statements(session)
+    entry.statement = None;
+    let Some(own) = statements(session)
         .into_iter()
-        .filter(|s| s.card() == card)
-        .collect();
-    let Some(own) = card_statements
-        .iter()
-        .find(|s| due_cycle(s) == Some(target))
+        .find(|s| s.card() == card && s.cycle() == entry.cycle)
     else {
         return Ok(());
     };
-    if own.paid().is_none() {
-        entry.statement = Some(own.id());
-        return Ok(());
+    if own.paid().is_some() {
+        return Err(invalid(format!(
+            "a fatura deste cartão no ciclo {} já foi paga; lance a compra em outro ciclo",
+            entry.cycle.saturating_add(1)
+        )));
     }
-    let next = card_statements
-        .iter()
-        .filter(|s| s.paid().is_none() && due_cycle(s).is_some_and(|c| c > target))
-        .min_by_key(|s| s.due())
-        .ok_or_else(|| {
-            invalid(format!(
-                "a fatura do ciclo {} já foi paga; abra a fatura seguinte deste cartão para \
-                 lançar esta compra",
-                target.saturating_add(1)
-            ))
-        })?;
-    entry.statement = Some(next.id());
+    entry.statement = Some(own.id());
     Ok(())
 }
 
@@ -190,10 +161,10 @@ fn card_purchase(
     Ok((entry, card))
 }
 
-/// Opens a card's statement for the cycle of its due date and attaches the card's purchases
-/// counting in that cycle that are not on a statement yet.
+/// Opens a card's statement in cycle `cycle` and attaches the card's purchases of that cycle
+/// that are not on a statement yet.
 fn create_statement(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
-    let map = params::object(params, &["card", "closing", "due"])?;
+    let map = params::object(params, &["card", "cycle", "closing", "due"])?;
     let card = AccountId::new(params::uuid(map, "card")?);
     let is_card = session
         .fiscal_year()
@@ -202,18 +173,18 @@ fn create_statement(session: &mut Session, params: &Value) -> Result<Value, Engi
     if !is_card {
         return Err(invalid("card: escolha um cartão"));
     }
+    let (cycle, _) = cycle_param(session, map)?;
     let statement = Statement::new(
         StatementId::new(session.new_id()?),
         card,
+        cycle,
         date(map, "closing")?,
         date(map, "due")?,
     )?;
-    let cycle = cycle_of(session, statement.due())?;
-    open_on(session, statement.due())?;
-    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
+    open_cycle(session, cycle)?;
     let taken = statements(session)
         .iter()
-        .any(|s| s.card() == card && year.calendar().cycle_index_of(s.due()) == Some(cycle));
+        .any(|s| s.card() == card && s.cycle() == cycle);
     if taken {
         return Err(invalid(format!(
             "este cartão já tem a fatura do ciclo {}",
@@ -229,11 +200,12 @@ fn create_statement(session: &mut Session, params: &Value) -> Result<Value, Engi
         if card_of(session, entry.section) == Some(card)
             && entry.statement.is_none()
             && !entry.is_settled()
-            && counted_cycle(session, entry).ok() == Some(cycle)
+            && entry.cycle == cycle
         {
             collected.push(entry.id.to_string());
         }
     }
+    let cycle_id = cycle_row(session, cycle)?;
     let (_, year_id) = session.row_writer()?;
     session.begin_write(
         Write::Rpc {
@@ -241,6 +213,7 @@ fn create_statement(session: &mut Session, params: &Value) -> Result<Value, Engi
             args: json!({
                 "p_id": statement.id().to_string(),
                 "p_year": year_id.to_string(),
+                "p_cycle": cycle_id.to_string(),
                 "p_card": card.to_string(),
                 "p_closing": statement.closing().to_string(),
                 "p_due": statement.due().to_string(),
@@ -253,7 +226,7 @@ fn create_statement(session: &mut Session, params: &Value) -> Result<Value, Engi
 }
 
 /// Pays a statement on `date`: everything on it settles at its (checked) planned amount and
-/// counts in the paying checking account, in one transaction.
+/// counts in the paying checking account in the statement's cycle, in one transaction.
 fn pay_statement(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["id", "date"])?;
     let id = StatementId::new(params::uuid(map, "id")?);
@@ -265,7 +238,7 @@ fn pay_statement(session: &mut Session, params: &Value) -> Result<Value, EngineE
         return Err(invalid("esta fatura já foi paga"));
     }
     let paid_on = date(map, "date")?;
-    open_on(session, paid_on)?;
+    open_cycle(session, statement.cycle())?;
     let (_, year_id) = session.row_writer()?;
     session.begin_write(
         Write::Rpc {
@@ -286,41 +259,40 @@ fn check_entry(session: &mut Session, params: &Value) -> Result<Value, EngineErr
     write_entry(session, &entry, false)
 }
 
-/// Moves a purchase to the card's next statement (the one with the next due date): its
-/// statement and budget change, its purchase date does not.
+/// Moves a purchase to the card's next unpaid statement (in a later cycle): its statement and
+/// cycle change, its purchase date does not.
 fn move_to_next_statement(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["id"])?;
     let (mut entry, card) = card_purchase(session, map)?;
-    let current = counted_cycle(session, &entry)?;
-    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
+    entry_open(session, &entry)?;
     let next = statements(session)
         .into_iter()
-        .filter(|s| s.card() == card && s.paid().is_none())
-        .filter(|s| {
-            year.calendar()
-                .cycle_index_of(s.due())
-                .is_some_and(|cycle| cycle > current)
-        })
-        .min_by_key(|s| s.due())
+        .filter(|s| s.card() == card && s.paid().is_none() && s.cycle() > entry.cycle)
+        .min_by_key(|s| s.cycle())
         .ok_or_else(|| invalid("abra antes a fatura seguinte deste cartão"))?;
     entry.statement = Some(next.id());
+    entry.cycle = next.cycle();
+    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     year.check_entry(&entry)?;
     entry_open(session, &entry)?;
     write_entry(session, &entry, false)
 }
 
 /// An installment purchase: the plan and its parcels (`1/n` carries the leftover centavos),
-/// parcel 1 on the purchase and parcel `k` on the first day of the `k − 1`-th cycle after it,
-/// all written in one transaction.
+/// parcel 1 in cycle `cycle` and parcel `k` in the `k − 1`-th cycle after it, all dated on the
+/// purchase and written in one transaction. The parcels after this year's last cycle are carried
+/// into the next year when it starts.
 fn add_installments(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(
         params,
-        &["section", "date", "description", "total", "count"],
+        &["section", "cycle", "date", "description", "total", "count"],
     )?;
     let section = SectionId::new(params::uuid(map, "section")?);
     if card_of(session, section).is_none() {
         return Err(invalid("compras parceladas são de seções de cartão"));
     }
+    let (first, _) = cycle_param(session, map)?;
+    open_cycle(session, first)?;
     let purchase = date(map, "date")?;
     let plan = InstallmentPlan::new(
         InstallmentPlanId::new(session.new_id()?),
@@ -334,46 +306,17 @@ fn add_installments(session: &mut Session, params: &Value) -> Result<Value, Engi
         .fiscal_year()
         .ok_or(EngineError::NoFiscalYear)?
         .clone();
-    let cycles = year.calendar().cycles();
-    // The cycle the first parcel is paid in: the one after the purchase, or the first for a
-    // purchase from the lead-in before the year.
-    let first_paid = if year.calendar().in_lead_in(purchase) {
-        if session.is_cycle_closed(0) {
-            return Err(invalid(
-                "o ciclo 1 está fechado; seus lançamentos não mudam",
-            ));
-        }
-        0
-    } else {
-        open_on(session, purchase)?;
-        cycle_of(session, purchase)?.saturating_add(1)
-    };
-    if first_paid >= cycles.len() {
-        return Err(invalid(paid_next_year(purchase)));
-    }
+    let cycles = year.calendar().cycles().len();
     let mut parcels = Vec::new();
     for (index, (installment, amount)) in plan.parcels()?.into_iter().enumerate() {
-        // Parcel k is paid in cycle `first_paid + k - 1`, so it is dated at the start of the
-        // cycle before. The parcels paid after this year are carried into the next one when it
-        // starts.
-        let Some(paid_in) = first_paid.checked_add(index) else {
-            return Err(invalid("parcelas demais"));
-        };
-        if paid_in >= cycles.len() {
+        let Some(cycle) = first.checked_add(index).filter(|cycle| *cycle < cycles) else {
             break;
-        }
-        let on = if index == 0 {
-            purchase
-        } else {
-            cycles
-                .get(paid_in.saturating_sub(1))
-                .map(|cycle| cycle.start())
-                .ok_or_else(|| invalid("parcelas demais"))?
         };
         let mut parcel = Entry::planned(
             EntryId::new(session.new_id()?),
             section,
-            on,
+            cycle,
+            purchase,
             plan.description(),
             Flow::Out,
             amount,
@@ -384,7 +327,10 @@ fn add_installments(session: &mut Session, params: &Value) -> Result<Value, Engi
         parcels.push(parcel);
     }
     let (rows, year_id) = session.row_writer()?;
-    let parcel_rows: Vec<Value> = parcels.iter().map(|p| rows.entry(p)).collect();
+    let parcel_rows = parcels
+        .iter()
+        .map(|p| Ok(rows.entry(p, cycle_row(session, p.cycle)?)))
+        .collect::<Result<Vec<Value>, EngineError>>()?;
     session.begin_write(
         Write::Rpc {
             function: "create_installment_plan",

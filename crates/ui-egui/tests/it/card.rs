@@ -20,10 +20,11 @@ fn brl(minor: i128) -> Money {
     Money::new(minor, CurrencyCode::BRL)
 }
 
-fn purchase(id: u128, day: CivilDate, description: &str, minor: i128) -> Entry {
+fn purchase(id: u128, cycle: usize, day: CivilDate, description: &str, minor: i128) -> Entry {
     Entry::planned(
         EntryId::from_u128(id),
         CREDIT,
+        cycle,
         day,
         description,
         Flow::Out,
@@ -33,8 +34,8 @@ fn purchase(id: u128, day: CivilDate, description: &str, minor: i128) -> Entry {
 }
 
 /// Three cycles from 24-Dez; a card that closes on the 20th and is due on the 28th; the
-/// statement due 28-Jan (cycle 2) holds Mercado (checked) and parcel 1/2 of Geladeira;
-/// Farmácia counts in cycle 2 but is not on it yet; Cinema counts in cycle 3.
+/// statement of cycle 2 (due 28-Jan) holds Mercado (checked) and parcel 1/2 of Geladeira;
+/// Farmácia is in cycle 2 but not on it yet; Cinema is in cycle 3.
 fn session() -> Session {
     let calendar = FiscalYear::new(
         2027,
@@ -93,18 +94,18 @@ fn session() -> Session {
     };
     let mut book = FiscalYearBook::configuring(HouseholdId::from_u128(1), calendar, config);
     book.start().unwrap();
-    let statement = Statement::new(STATEMENT, CARD, d(2027, 1, 20), d(2027, 1, 28)).unwrap();
-    let mut market = purchase(1, d(2027, 1, 10), "Mercado", 12_000);
+    let statement = Statement::new(STATEMENT, CARD, 1, d(2027, 1, 20), d(2027, 1, 28)).unwrap();
+    let mut market = purchase(1, 1, d(2027, 1, 10), "Mercado", 12_000);
     market.statement = Some(STATEMENT);
     market.checked = true;
-    let mut parcel = purchase(2, d(2026, 12, 26), "Geladeira", 15_001);
+    let mut parcel = purchase(2, 1, d(2026, 12, 26), "Geladeira", 15_001);
     parcel.statement = Some(STATEMENT);
     parcel.installment = Some((
         InstallmentPlanId::from_u128(30),
         Installment::new(1, 2).unwrap(),
     ));
-    let pharmacy = purchase(3, d(2027, 1, 5), "Farmácia", 4_550);
-    let cinema = purchase(4, d(2027, 2, 1), "Cinema", 6_000);
+    let pharmacy = purchase(3, 1, d(2027, 1, 5), "Farmácia", 4_550);
+    let cinema = purchase(4, 2, d(2027, 2, 1), "Cinema", 6_000);
 
     let mut session = Session::new(
         Arc::new(FixedClock(d(2027, 2, 1))),
@@ -150,10 +151,13 @@ fn without_a_statement_the_screen_offers_to_open_it_on_the_cards_days() {
         ("20/02/2027", "28/02/2027")
     );
     assert_eq!(
-        draft.params(CARD),
-        Ok(json!({"card": CARD.to_string(), "closing": "2027-02-20", "due": "2027-02-28"}))
+        draft.params(CARD, 2),
+        Ok(
+            json!({"card": CARD.to_string(), "cycle": 2, "closing": "2027-02-20",
+                   "due": "2027-02-28"})
+        )
     );
-    assert!(OpenDraft::default().params(CARD).is_err());
+    assert!(OpenDraft::default().params(CARD, 2).is_err());
 }
 
 #[test]
@@ -168,7 +172,7 @@ fn checking_corrects_only_the_amount() {
     assert_eq!(
         correction_params(market, "118,90"),
         Ok(
-            json!({"id": EntryId::from_u128(1).to_string(), "date": "2027-01-10",
+            json!({"id": EntryId::from_u128(1).to_string(), "cycle": 1, "date": "2027-01-10",
                   "description": "Mercado", "flow": "out", "planned": "118.90"})
         )
     );
@@ -177,14 +181,16 @@ fn checking_corrects_only_the_amount() {
 
 #[test]
 fn an_installment_form_sends_the_total_and_the_count() {
-    let mut draft = InstallmentDraft::new(Some(CREDIT.to_string()), d(2027, 2, 1));
+    let mut draft = InstallmentDraft::new(Some(CREDIT.to_string()), 2, d(2027, 2, 1));
     draft.description = "Geladeira".to_string();
     draft.total = "3.000,01".to_string();
     draft.count = "10".to_string();
     assert_eq!(
         draft.params(),
-        Ok(json!({"section": CREDIT.to_string(), "date": "2027-02-01",
-                  "description": "Geladeira", "total": "3000.01", "count": 10}))
+        Ok(
+            json!({"section": CREDIT.to_string(), "cycle": 2, "date": "2027-02-01",
+                  "description": "Geladeira", "total": "3000.01", "count": 10})
+        )
     );
     draft.count = "dez".to_string();
     assert!(draft.params().is_err());

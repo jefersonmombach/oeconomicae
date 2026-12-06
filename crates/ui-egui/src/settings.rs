@@ -533,9 +533,9 @@ fn reopened(
     ui.colored_label(
         tokens.text_muted,
         "Contas e seções que já têm lançamentos só mudam de nome (seções também de ordem e \
-         exibição). Ciclos abertos mudam de datas, mas o exercício começa no mesmo dia e não termina \
-         antes; ciclos fechados não mudam e novos vão depois do último. Modelos recorrentes e o \
-         que ainda não foi usado mudam à vontade.",
+         exibição). Ciclos abertos mudam de datas (os lançamentos ficam nos seus ciclos), mas o \
+         exercício começa no mesmo dia; ciclos fechados não mudam e novos vão depois do último. \
+         Modelos recorrentes e o que ainda não foi usado mudam à vontade.",
     );
     match book.config().validate() {
         Ok(()) => {

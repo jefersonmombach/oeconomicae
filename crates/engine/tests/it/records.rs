@@ -54,11 +54,11 @@ fn year_json(first_closed: bool) -> String {
         "budgets": [{"cycle_id": CYCLE_2, "section_id": DEBIT, "amount": "550.00"}],
         "statements": [], "installment_plans": [],
         "entries": [
-            {"id": SALARY, "section_id": PRINCIPAL, "date": "2026-12-26", "description": "Salário",
+            {"id": SALARY, "cycle_id": CYCLE_1, "section_id": PRINCIPAL, "date": "2026-12-26", "description": "Salário",
              "flow": "in", "planned": "5000.00", "settled_amount": "5000.00",
              "settled_at": "2026-12-26", "statement_id": null, "installment_plan_id": null,
              "installment_number": null, "installment_count": null},
-            {"id": LIGHT, "section_id": PRINCIPAL, "date": "2026-12-28", "description": "Luz",
+            {"id": LIGHT, "cycle_id": CYCLE_1, "section_id": PRINCIPAL, "date": "2026-12-28", "description": "Luz",
              "flow": "out", "planned": "400.00", "settled_amount": null, "settled_at": null,
              "statement_id": null, "installment_plan_id": null, "installment_number": null,
              "installment_count": null},
@@ -99,7 +99,7 @@ fn a_spending_in_an_immediate_section_counts_at_once() {
     session
         .dispatch(
             "entry.add",
-            &json!({"section": DEBIT, "date": "2027-01-05", "description": "Padaria",
+            &json!({"section": DEBIT, "cycle": 0, "date": "2027-01-05", "description": "Padaria",
                     "flow": "out", "planned": "23.40"}),
         )
         .unwrap();
@@ -118,7 +118,7 @@ fn a_principal_item_stays_planned_until_executed() {
     session
         .dispatch(
             "entry.add",
-            &json!({"section": PRINCIPAL, "date": "2027-01-10", "description": "Água",
+            &json!({"section": PRINCIPAL, "cycle": 0, "date": "2027-01-10", "description": "Água",
                     "flow": "out", "planned": "95.00"}),
         )
         .unwrap();
@@ -143,7 +143,7 @@ fn the_actual_amount_follows_the_planned_one_once_executed() {
     session
         .dispatch(
             "entry.update",
-            &json!({"id": SALARY, "date": "2026-12-26", "description": "Salário",
+            &json!({"id": SALARY, "cycle": 0, "date": "2026-12-26", "description": "Salário",
                     "flow": "in", "planned": "5123.45"}),
         )
         .unwrap();
@@ -168,17 +168,21 @@ fn executado_only_applies_where_the_section_settles_on_it() {
         // Already executed, or not executed.
         ("entry.execute", json!({"id": SALARY, "date": "2027-01-02"})),
         ("entry.unexecute", json!({"id": LIGHT})),
-        // A date outside the year.
-        ("entry.execute", json!({"id": LIGHT, "date": "2027-06-01"})),
+        // A cycle the year does not have.
+        (
+            "entry.add",
+            json!({"section": PRINCIPAL, "cycle": 2, "date": "2027-01-05", "description": "Gás",
+                             "flow": "out", "planned": "10.00"}),
+        ),
         // Débito settles immediately; it has no Executado.
         (
             "entry.add",
-            json!({"section": DEBIT, "date": "2027-01-05", "description": "Pix",
+            json!({"section": DEBIT, "cycle": 0, "date": "2027-01-05", "description": "Pix",
                              "flow": "in", "planned": "10.00"}),
         ),
         (
             "entry.add",
-            json!({"section": PRINCIPAL, "date": "2027-01-05", "description": "",
+            json!({"section": PRINCIPAL, "cycle": 0, "date": "2027-01-05", "description": "",
                              "flow": "out", "planned": "10.00"}),
         ),
         (
@@ -201,18 +205,23 @@ fn a_closed_cycle_is_locked() {
         ("entry.remove", json!({"id": LIGHT})),
         (
             "entry.add",
-            json!({"section": PRINCIPAL, "date": "2027-01-10", "description": "Água",
+            json!({"section": PRINCIPAL, "cycle": 0, "date": "2027-01-10", "description": "Água",
                              "flow": "out", "planned": "95.00"}),
         ),
-        // Moving an entry into the closed cycle.
+        // Changing an entry of the closed cycle, or moving it out.
         (
             "entry.update",
-            json!({"id": LIGHT, "date": "2027-01-27", "description": "Luz",
+            json!({"id": LIGHT, "cycle": 0, "date": "2027-01-27", "description": "Luz",
+                                "flow": "out", "planned": "400.00"}),
+        ),
+        (
+            "entry.update",
+            json!({"id": LIGHT, "cycle": 1, "date": "2026-12-28", "description": "Luz",
                                 "flow": "out", "planned": "400.00"}),
         ),
         (
             "transfer.add",
-            json!({"date": "2027-01-02", "from": FUND, "to": CHECKING,
+            json!({"cycle": 0, "date": "2027-01-02", "from": FUND, "to": CHECKING,
                                 "amount": "100.00"}),
         ),
         (
@@ -228,14 +237,57 @@ fn a_closed_cycle_is_locked() {
         assert!(refused(session.dispatch(id, &params)), "{id} {params}");
     }
     assert!(sent(&transport).is_empty());
-    // The next cycle is open.
+    // The next cycle is open, whatever the date of what goes in it.
     session
         .dispatch(
             "entry.add",
-            &json!({"section": PRINCIPAL, "date": "2027-02-01", "description": "Água",
+            &json!({"section": PRINCIPAL, "cycle": 1, "date": "2027-01-10", "description": "Água",
                     "flow": "out", "planned": "95.00"}),
         )
         .unwrap();
+    let row = body(&only_request(&transport));
+    assert_eq!(row["cycle_id"], CYCLE_2);
+    assert_eq!(row["date"], "2027-01-10");
+}
+
+#[test]
+fn a_record_goes_in_the_cycle_it_is_recorded_in_whatever_its_date() {
+    let (mut session, transport) = operating(false);
+    // A spending of cycle 2 dated before the year, and a transfer of cycle 1 dated after it.
+    session
+        .dispatch(
+            "entry.add",
+            &json!({"section": DEBIT, "cycle": 1, "date": "2026-11-30", "description": "Padaria",
+                    "flow": "out", "planned": "23.40"}),
+        )
+        .unwrap();
+    let row = body(&only_request(&transport));
+    assert_eq!(row["cycle_id"], CYCLE_2);
+    assert_eq!(row["settled_at"], "2026-11-30");
+
+    let (mut session, transport) = operating(false);
+    session
+        .dispatch(
+            "transfer.add",
+            &json!({"cycle": 0, "date": "2027-03-01", "from": FUND, "to": CHECKING,
+                    "amount": "100.00"}),
+        )
+        .unwrap();
+    assert_eq!(body(&only_request(&transport))["cycle_id"], CYCLE_1);
+
+    // An item moves to another open cycle.
+    let (mut session, transport) = operating(false);
+    session
+        .dispatch(
+            "entry.update",
+            &json!({"id": LIGHT, "cycle": 1, "date": "2026-12-28", "description": "Luz",
+                    "flow": "out", "planned": "400.00"}),
+        )
+        .unwrap();
+    let request = only_request(&transport);
+    assert_eq!(request.method, Method::Patch);
+    assert_eq!(body(&request)["cycle_id"], CYCLE_2);
+    assert_eq!(body(&request)["date"], "2026-12-28");
 }
 
 #[test]
@@ -243,16 +295,16 @@ fn a_transfer_is_one_record_between_two_accounts() {
     let (mut session, transport) = operating(false);
     assert!(refused(session.dispatch(
         "transfer.add",
-        &json!({"date": "2027-01-02", "from": FUND, "to": FUND, "amount": "100.00"}),
+        &json!({"cycle": 0, "date": "2027-01-02", "from": FUND, "to": FUND, "amount": "100.00"}),
     )));
     assert!(refused(session.dispatch(
         "transfer.add",
-        &json!({"date": "2027-01-02", "from": FUND, "to": CHECKING, "amount": "0.00"}),
+        &json!({"cycle": 0, "date": "2027-01-02", "from": FUND, "to": CHECKING, "amount": "0.00"}),
     )));
     session
         .dispatch(
             "transfer.add",
-            &json!({"date": "2027-01-02", "from": FUND, "to": CHECKING, "amount": "1000.00"}),
+            &json!({"cycle": 0, "date": "2027-01-02", "from": FUND, "to": CHECKING, "amount": "1000.00"}),
         )
         .unwrap();
     let row = body(&only_request(&transport));
@@ -372,7 +424,7 @@ fn a_configuring_year_takes_no_records() {
     assert!(matches!(
         session.dispatch(
             "entry.add",
-            &json!({"section": PRINCIPAL, "date": "2027-01-10", "description": "Água",
+            &json!({"section": PRINCIPAL, "cycle": 0, "date": "2027-01-10", "description": "Água",
                     "flow": "out", "planned": "95.00"}),
         ),
         Err(EngineError::CommandDisabled { .. })
@@ -383,7 +435,6 @@ fn a_configuring_year_takes_no_records() {
 #[test]
 fn the_cycle_view_reads_entries_budgets_and_balances_per_cycle() {
     use oeconomicae_model::SectionId;
-    use oeconomicae_time::CivilDate;
 
     let (session, _) = operating(false);
     let principal = SectionId::new(uuid::Uuid::parse_str(PRINCIPAL).unwrap());
@@ -405,10 +456,5 @@ fn the_cycle_view_reads_entries_budgets_and_balances_per_cycle() {
     };
     assert_eq!((minor(0), minor(1)), (Some(60_000), Some(55_000)));
     assert_eq!(session.budget_status(principal, 0), Ok(None));
-    assert_eq!(
-        session
-            .balance(checking, CivilDate::new(2027, 1, 27).unwrap())
-            .map(|m| m.minor()),
-        Ok(650_000)
-    );
+    assert_eq!(session.balance(checking, 0).map(|m| m.minor()), Ok(650_000));
 }

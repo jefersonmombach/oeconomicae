@@ -9,7 +9,7 @@ use oeconomicae_model::{AccountId, AccountKind, FiscalYearBook, SectionId};
 use oeconomicae_money::{CurrencyCode, Money};
 
 use crate::cycle::Column;
-use crate::{Amount, AnalyticsError, Records, balance, entry_cycle, pick};
+use crate::{Amount, AnalyticsError, Records, balance, pick};
 
 /// The span a report covers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,9 +68,8 @@ pub struct Report {
     pub totals: Totals,
 }
 
-/// The report of `period`. An entry counts in the cycle its totals count in (`entry_cycle`:
-/// for card sections, the cycle its statement is paid in), so a report agrees with the cycle
-/// view.
+/// The report of `period`. An entry counts in its cycle (for a card purchase on a statement,
+/// the statement's), so a report agrees with the cycle view.
 pub fn report(
     year: &FiscalYearBook,
     records: &Records<'_>,
@@ -96,10 +95,7 @@ pub fn report(
         let mut items: BTreeMap<String, ItemReport> = BTreeMap::new();
         let mut totals = Totals::zero(currency);
         for entry in records.entries.iter().filter(|e| e.section == section.id) {
-            let Some(cycle) = entry_cycle(year, records, entry)? else {
-                continue;
-            };
-            if period != Period::Year && period != Period::Cycle(cycle) {
+            if period != Period::Year && period != Period::Cycle(entry.cycle) {
                 continue;
             }
             let mut amounts = Totals::zero(currency);
@@ -150,11 +146,8 @@ pub fn balance_history(
         if matches!(account.kind, AccountKind::Card { .. }) {
             continue;
         }
-        let closing = year
-            .calendar()
-            .cycles()
-            .iter()
-            .map(|cycle| balance(year, records, account.id, cycle.end()))
+        let closing = (0..year.calendar().cycles().len())
+            .map(|cycle| balance(year, records, account.id, cycle))
             .collect::<Result<Vec<_>, _>>()?;
         history.push(BalanceHistory {
             account: account.id,

@@ -209,7 +209,7 @@ fn main() -> Res<()> {
     run(
         &mut session,
         "entry.update",
-        json!({"id": salary, "date": "2026-12-26", "description": "Salário", "flow": "in",
+        json!({"id": salary, "cycle": 0, "date": "2026-12-26", "description": "Salário", "flow": "in",
                "planned": "5123.45"}),
     )?;
     run(
@@ -220,22 +220,23 @@ fn main() -> Res<()> {
     run(
         &mut session,
         "entry.add",
-        json!({"section": debit, "date": "2027-01-05", "description": "Padaria",
+        json!({"section": debit, "cycle": 0, "date": "2027-01-05", "description": "Padaria",
                "flow": "out", "planned": "23.40"}),
     )?;
-    // On the card: a purchase and an installment purchase, then the statement paid in cycle 2
-    // (due 10-Feb) collects the purchase and the first parcel; checking corrects the purchase.
-    // The third parcel is paid after the year: 2028 takes it when it starts.
+    // On the card, recorded in cycle 2 (the open statement): a purchase and an installment
+    // purchase, then the statement paid in cycle 2 (due 10-Feb) collects the purchase and the
+    // first parcel; checking corrects the purchase. The third parcel is after the year: 2028
+    // takes it when it starts.
     run(
         &mut session,
         "entry.add",
-        json!({"section": credit, "date": "2027-01-05", "description": "Farmácia",
+        json!({"section": credit, "cycle": 1, "date": "2027-01-05", "description": "Farmácia",
                "flow": "out", "planned": "87.30"}),
     )?;
     run(
         &mut session,
         "installment.add",
-        json!({"section": credit, "date": "2027-01-06", "description": "Geladeira",
+        json!({"section": credit, "cycle": 1, "date": "2027-01-06", "description": "Geladeira",
                "total": "450.01", "count": 3}),
     )?;
     let card_id = AccountId::new(uuid::Uuid::parse_str(&card)?);
@@ -245,7 +246,7 @@ fn main() -> Res<()> {
     let first_statement = run(
         &mut session,
         "statement.create",
-        json!({"card": card, "closing": closing.to_string(), "due": due.to_string()}),
+        json!({"card": card, "cycle": 1, "closing": closing.to_string(), "due": due.to_string()}),
     )?;
     if first_statement["collected"] != 2 {
         return Err(format!("statement collected {first_statement}").into());
@@ -259,13 +260,13 @@ fn main() -> Res<()> {
     run(
         &mut session,
         "entry.update",
-        json!({"id": pharmacy, "date": "2027-01-05", "description": "Farmácia",
+        json!({"id": pharmacy, "cycle": 1, "date": "2027-01-05", "description": "Farmácia",
                "flow": "out", "planned": "85.90"}),
     )?;
     run(
         &mut session,
         "transfer.add",
-        json!({"date": "2027-01-10", "from": fund, "to": checking, "amount": "1000.00"}),
+        json!({"cycle": 0, "date": "2027-01-10", "from": fund, "to": checking, "amount": "1000.00"}),
     )?;
     run(
         &mut session,
@@ -314,12 +315,12 @@ fn main() -> Res<()> {
     }
     println!("cycle 1 closed with one adjustment of -12,50");
 
-    // A purchase dated in the closed cycle, not yet paid, is still added and moved to the next
-    // statement; then the first statement is paid.
+    // A purchase dated in the closed cycle goes in an open one, and moves to the next statement
+    // (and its cycle); then the first statement is paid.
     run(
         &mut session,
         "entry.add",
-        json!({"section": credit, "date": "2027-01-20", "description": "Livro",
+        json!({"section": credit, "cycle": 1, "date": "2027-01-20", "description": "Livro",
                "flow": "out", "planned": "45.00"}),
     )?;
     let (closing, due) = session
@@ -328,7 +329,7 @@ fn main() -> Res<()> {
     run(
         &mut session,
         "statement.create",
-        json!({"card": card, "closing": closing.to_string(), "due": due.to_string()}),
+        json!({"card": card, "cycle": 2, "closing": closing.to_string(), "due": due.to_string()}),
     )?;
     let book = entry_id(&session, "Livro")?;
     run(
@@ -353,16 +354,13 @@ fn main() -> Res<()> {
         .and_then(|s| s.paid())
         .map(|p| p.amount.minor());
     let balance = session
-        .balance(
-            AccountId::new(uuid::Uuid::parse_str(&checking)?),
-            CivilDate::new(2027, 2, 24)?,
-        )?
+        .balance(AccountId::new(uuid::Uuid::parse_str(&checking)?), 1)?
         .minor();
     // 85,90 + 150,01 paid; 7.322,11 (the closing) − 235,91 = 7.086,20.
     if paid != Some(23_591) || balance != 708_620 {
         return Err(format!("paid {paid:?}, balance {balance}").into());
     }
-    println!("statement paid: R$ 235,91; balance on 24-Feb R$ 7.086,20");
+    println!("statement paid: R$ 235,91; balance at the end of cycle 2 R$ 7.086,20");
     run(
         &mut session,
         "year.copyToNext",
@@ -411,20 +409,16 @@ fn main() -> Res<()> {
     )?;
     let checking_id = AccountId::new(uuid::Uuid::parse_str(&checking)?);
     let fund_id = AccountId::new(uuid::Uuid::parse_str(&fund)?);
-    for (cycle, end) in [
-        (1, CivilDate::new(2027, 2, 24)?),
-        (2, CivilDate::new(2027, 3, 24)?),
-    ] {
-        let bank = session.balance(checking_id, end)?.to_decimal_string();
+    for cycle in [1, 2] {
+        let bank = session.balance(checking_id, cycle)?.to_decimal_string();
         run(
             &mut session,
             "cycle.close",
             json!({"cycle": cycle, "account": checking, "bankBalance": bank}),
         )?;
     }
-    let end = CivilDate::new(2027, 3, 24)?;
-    let closing = session.balance(checking_id, end)?;
-    let fund_closing = session.balance(fund_id, end)?;
+    let closing = session.balance(checking_id, usize::MAX)?;
+    let fund_closing = session.balance(fund_id, usize::MAX)?;
     // 7.086,20 − 45,00 − 150,00 (the second statement).
     if closing.minor() != 689_120 {
         return Err(format!("2027 closed at {}", closing.to_decimal_string()).into());
@@ -465,17 +459,18 @@ fn main() -> Res<()> {
                 .filter_map(|e| e.installment.map(|(_, i)| (e, i)))
                 .map(|(e, i)| {
                     format!(
-                        "{} {}/{} on {}",
+                        "{} {}/{} in cycle {} on {}",
                         e.description,
                         i.number(),
                         i.count(),
+                        e.cycle.saturating_add(1),
                         e.date
                     )
                 })
                 .collect()
         })
         .unwrap_or_default();
-    if carried != ["Geladeira 3/3 on 2027-02-25"] {
+    if carried != ["Geladeira 3/3 in cycle 1 on 2027-01-06"] {
         return Err(format!("2028 carried {carried:?}").into());
     }
     println!(
@@ -484,7 +479,7 @@ fn main() -> Res<()> {
         fund_closing.to_decimal_string()
     );
 
-    // A card purchase from 2027's last cycle is paid, and recorded, in 2028.
+    // A card purchase from 2027's last cycle is paid, and recorded, in 2028's first cycle.
     let credit_28 = session
         .fiscal_year()
         .and_then(|y| y.config().sections.iter().find(|s| s.name == "Crédito"))
@@ -493,7 +488,7 @@ fn main() -> Res<()> {
     run(
         &mut session,
         "entry.add",
-        json!({"section": credit_28, "date": "2027-03-20", "description": "Presente",
+        json!({"section": credit_28, "cycle": 0, "date": "2027-03-20", "description": "Presente",
                "flow": "out", "planned": "60.00"}),
     )?;
     entry_id(&session, "Presente")?;
@@ -540,7 +535,7 @@ fn main() -> Res<()> {
     run(
         &mut member,
         "entry.add",
-        json!({"section": principal_28, "date": "2027-04-05", "description": "Feira",
+        json!({"section": principal_28, "cycle": 0, "date": "2027-04-05", "description": "Feira",
                "flow": "out", "planned": "85.00"}),
     )?;
     match member.check_enabled("cycle.close") {

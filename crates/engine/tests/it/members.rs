@@ -259,7 +259,8 @@ fn a_member_does_the_day_to_day_but_not_the_owners_part() {
 fn an_entry_says_who_created_and_changed_it_in_local_time() {
     let mut year: Value = serde_json::from_str(&year_2027("operating", true)).unwrap();
     let entry = |id: &str, description: &str, created: Value, updated: Value| {
-        json!({"id": id, "section_id": PRINCIPAL, "date": "2026-12-28",
+        json!({"id": id, "cycle_id": "00000000-0000-0000-0000-000000000002",
+               "section_id": PRINCIPAL, "date": "2026-12-28",
                "description": description, "flow": "out", "planned": "400.00",
                "settled_amount": null, "settled_at": null, "statement_id": null,
                "installment_plan_id": null, "installment_number": null,

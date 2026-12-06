@@ -30,7 +30,8 @@ fn year_with_an_entry(state: &str) -> String {
         "due_day": null, "paid_from_account_id": null, "opening_balance": "500.00",
     }));
     row["entries"] = json!([{
-        "id": "00000000-0000-0000-0000-000000000099", "section_id": PRINCIPAL,
+        "id": "00000000-0000-0000-0000-000000000099",
+        "cycle_id": "00000000-0000-0000-0000-000000000002", "section_id": PRINCIPAL,
         "date": "2027-01-05", "description": "Luz", "flow": "out", "planned": "200.00",
         "settled_amount": null, "settled_at": null, "statement_id": null,
         "installment_plan_id": null, "installment_number": null, "installment_count": null,
@@ -67,7 +68,7 @@ fn a_reopened_year_records_nothing_and_resumes_with_its_own_function() {
     assert!(matches!(
         session.dispatch(
             "entry.add",
-            &json!({"section": PRINCIPAL, "date": "2027-01-06", "description": "Água",
+            &json!({"section": PRINCIPAL, "cycle": 0, "date": "2027-01-06", "description": "Água",
                     "flow": "out", "planned": "90.00"}),
         ),
         Err(EngineError::CommandDisabled { .. })

@@ -24,7 +24,7 @@ fn cycle_totals_match_the_hand_computed_spreadsheet() {
     let subsheet = |t: &CycleTotals, s| *find(&t.subsheets, |x| x.section == s);
     assert_eq!(subsheet(&first, DEBIT).planned, reais(45_000));
     assert_eq!(subsheet(&first, FUEL).actual, reais(70_000));
-    // Card purchases of cycle 0 count in cycle 1, when their statement is paid.
+    // Card purchases made in cycle 0 were recorded in cycle 1, whose statement pays them.
     assert_eq!(subsheet(&first, CREDIT).planned, reais(0));
     let reserve = |t: &CycleTotals, s| find(&t.reserves, |x| x.section == s).amount;
     assert_eq!(reserve(&first, DEBIT), reais(35_000));
@@ -52,11 +52,11 @@ fn the_actual_closing_matches_the_computed_balance() {
     let year = year();
     let data = data();
     let records = data.records();
-    for (cycle, end) in [(0, d(2027, 1, 27)), (1, d(2027, 2, 24))] {
+    for cycle in [0, 1] {
         let totals = cycle_totals(&year, &records, CHECKING, cycle).unwrap();
         assert_eq!(
             totals.closing_actual,
-            balance(&year, &records, CHECKING, end).unwrap()
+            balance(&year, &records, CHECKING, cycle).unwrap()
         );
     }
 }
@@ -65,11 +65,12 @@ fn the_actual_closing_matches_the_computed_balance() {
 fn planned_amounts_never_change_a_balance() {
     let year = year();
     let mut data = data();
-    let before = balance(&year, &data.records(), CHECKING, d(2027, 3, 26)).unwrap();
+    let before = balance(&year, &data.records(), CHECKING, usize::MAX).unwrap();
     data.entries.push(
         Entry::planned(
             EntryId::from_u128(99),
             PRINCIPAL,
+            1,
             d(2027, 2, 1),
             "Previsto",
             Flow::Out,
@@ -78,16 +79,16 @@ fn planned_amounts_never_change_a_balance() {
         .unwrap(),
     );
     assert_eq!(
-        balance(&year, &data.records(), CHECKING, d(2027, 3, 26)).unwrap(),
+        balance(&year, &data.records(), CHECKING, usize::MAX).unwrap(),
         before
     );
-    // Card purchases do not count before their statement is paid.
+    // Card purchases count in the cycle of the statement that pays them.
     assert_eq!(
-        balance(&year, &data.records(), CHECKING, d(2027, 2, 4)).unwrap(),
+        balance(&year, &data.records(), CHECKING, 0).unwrap(),
         reais(699_550)
     );
     assert_eq!(
-        balance(&year, &data.records(), CARD, d(2027, 3, 26)).unwrap(),
+        balance(&year, &data.records(), CARD, usize::MAX).unwrap(),
         reais(0)
     );
 }
@@ -101,40 +102,26 @@ fn a_transfer_keeps_the_total_across_accounts() {
     let total = |records: &Records<'_>| {
         [CHECKING, RESERVE]
             .iter()
-            .map(|a| balance(&year, records, *a, d(2027, 1, 27)).unwrap().minor())
+            .map(|a| balance(&year, records, *a, 0).unwrap().minor())
             .sum::<i128>()
     };
     assert_eq!(total(&data.records()), total(&without));
     assert_eq!(
-        balance(&year, &data.records(), RESERVE, d(2027, 1, 27)).unwrap(),
+        balance(&year, &data.records(), RESERVE, 0).unwrap(),
         reais(800_000)
     );
 }
 
 #[test]
-fn card_purchases_count_against_the_open_statement_budget() {
+fn card_purchases_count_against_their_cycles_budget() {
     let year = year();
     let data = data();
     let records = data.records();
-    assert_eq!(budget_cycle_for(&year, CREDIT, d(2027, 1, 20)), Ok(Some(1)));
-    assert_eq!(budget_cycle_for(&year, DEBIT, d(2027, 1, 20)), Ok(Some(0)));
-    // A purchase in the last cycle belongs to next year's first statement.
-    assert_eq!(budget_cycle_for(&year, CREDIT, d(2027, 3, 1)), Ok(None));
-    // A purchase from the lead-in before the year belongs to its first statement.
-    assert_eq!(
-        budget_cycle_for(&year, CREDIT, d(2026, 12, 20)),
-        Ok(Some(0))
-    );
-    assert_eq!(
-        budget_cycle_for(&year, CREDIT, d(2026, 10, 24)),
-        Ok(Some(0))
-    );
-    assert_eq!(budget_cycle_for(&year, CREDIT, d(2026, 10, 23)), Ok(None));
-    assert_eq!(budget_cycle_for(&year, DEBIT, d(2026, 12, 20)), Ok(None));
-
     let status = budget_status(&year, &records, CREDIT, 1).unwrap().unwrap();
     assert_eq!(status.spent, reais(25_000));
     assert_eq!(status.remaining, reais(95_000));
+    let first = budget_status(&year, &records, CREDIT, 0).unwrap().unwrap();
+    assert_eq!(first.spent, reais(0));
 
     let fuel = budget_status(&year, &records, FUEL, 0).unwrap().unwrap();
     assert_eq!(fuel.remaining, reais(-10_000));
@@ -143,9 +130,55 @@ fn card_purchases_count_against_the_open_statement_budget() {
 }
 
 #[test]
-fn bad_references_return_errors() {
+fn a_record_counts_in_its_cycle_whatever_its_date() {
     let year = year();
     let mut data = data();
+    // Dated in cycle 1's days, and outside the year, but recorded in cycle 0.
+    let mut late = Entry::planned(
+        EntryId::from_u128(98),
+        DEBIT,
+        0,
+        d(2027, 2, 10),
+        "Padaria",
+        Flow::Out,
+        reais(5_000),
+    )
+    .unwrap();
+    late.settle(d(2027, 2, 10), reais(5_000)).unwrap();
+    let mut outside = late.clone();
+    outside.id = EntryId::from_u128(97);
+    outside.date = d(2026, 6, 1);
+    data.entries.extend([late, outside]);
+    data.transfers.push(
+        Transfer::new(
+            TransferId::from_u128(9),
+            0,
+            d(2027, 3, 1),
+            CHECKING,
+            RESERVE,
+            reais(1_000),
+        )
+        .unwrap(),
+    );
+    let records = data.records();
+    let first = cycle_totals(&year, &records, CHECKING, 0).unwrap();
+    let debit = find(&first.subsheets, |x| x.section == DEBIT).actual;
+    assert_eq!(debit, reais(55_000));
+    assert_eq!(first.transfers.outflow, reais(1_000));
+    // 6.995,50 − 2 × 50,00 − 10,00
+    assert_eq!(first.closing_actual, reais(688_550));
+    assert_eq!(balance(&year, &records, CHECKING, 0), Ok(reais(688_550)));
+    let second = cycle_totals(&year, &records, CHECKING, 1).unwrap();
+    assert_eq!(
+        find(&second.subsheets, |x| x.section == DEBIT).actual,
+        reais(0)
+    );
+}
+
+#[test]
+fn bad_references_return_errors() {
+    let year = year();
+    let data = data();
     assert_eq!(
         cycle_totals(&year, &data.records(), CHECKING, 3),
         Err(AnalyticsError::CycleOutOfRange(3))
@@ -156,13 +189,7 @@ fn bad_references_return_errors() {
     );
     let nobody = AccountId::from_u128(99);
     assert_eq!(
-        balance(&year, &data.records(), nobody, d(2027, 1, 1)),
+        balance(&year, &data.records(), nobody, 0),
         Err(AnalyticsError::UnknownAccount(nobody))
-    );
-    let lost = StatementId::from_u128(77);
-    data.entries[6].statement = Some(lost);
-    assert_eq!(
-        cycle_totals(&year, &data.records(), CHECKING, 1),
-        Err(AnalyticsError::UnknownStatement(lost))
     );
 }

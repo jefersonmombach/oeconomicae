@@ -17,6 +17,9 @@ const CREDIT: &str = "00000000-0000-0000-0000-000000000022";
 const MARKET: &str = "00000000-0000-0000-0000-000000000060";
 const STATEMENT_2: &str = "00000000-0000-0000-0000-000000000072";
 const STATEMENT_3: &str = "00000000-0000-0000-0000-000000000073";
+const CYCLE_1: &str = "00000000-0000-0000-0000-000000000002";
+const CYCLE_2: &str = "00000000-0000-0000-0000-000000000003";
+const CYCLE_3: &str = "00000000-0000-0000-0000-000000000004";
 
 fn d(y: i32, m: u8, day: u8) -> CivilDate {
     CivilDate::new(y, m, day).unwrap()
@@ -24,8 +27,9 @@ fn d(y: i32, m: u8, day: u8) -> CivilDate {
 
 /// Operating year 2027 in three cycles (24-Dez to 23-Jan, 24-Jan to 23-Feb, 24-Feb to 23-Mar):
 /// a checking account, a card (closes on the 20th, due on the 28th) and its Crédito section
-/// (installments allowed), and a purchase "Mercado" of 120,00 on 10-Jan. With `statements`,
-/// the card has the statements due 28-Jan (with Mercado on it) and 28-Feb.
+/// (installments allowed), and a purchase "Mercado" of 120,00 on 10-Jan recorded in cycle 2.
+/// With `statements`, the card has the statements paid in cycle 2 (due 28-Jan, with Mercado on
+/// it) and in cycle 3 (due 28-Feb).
 fn year_json(statements: bool, first_closed: bool) -> String {
     let closed = if first_closed {
         json!("2027-01-24T09:00:00+00:00")
@@ -35,9 +39,9 @@ fn year_json(statements: bool, first_closed: bool) -> String {
     let (rows, market_statement) = if statements {
         (
             json!([
-                {"id": STATEMENT_2, "card_account_id": CARD, "closing_date": "2027-01-20",
+                {"id": STATEMENT_2, "cycle_id": CYCLE_2, "card_account_id": CARD, "closing_date": "2027-01-20",
                  "due_date": "2027-01-28", "paid_amount": null, "paid_at": null},
-                {"id": STATEMENT_3, "card_account_id": CARD, "closing_date": "2027-02-20",
+                {"id": STATEMENT_3, "cycle_id": CYCLE_3, "card_account_id": CARD, "closing_date": "2027-02-20",
                  "due_date": "2027-02-28", "paid_amount": null, "paid_at": null},
             ]),
             json!(STATEMENT_2),
@@ -48,9 +52,9 @@ fn year_json(statements: bool, first_closed: bool) -> String {
     json!([{
         "id": YEAR_2027, "household_id": HOUSEHOLD, "label": 2027, "state": "operating",
         "cycles": [
-            {"id": "00000000-0000-0000-0000-000000000002", "start_date": "2026-12-24", "end_date": "2027-01-23", "closed_at": closed},
-            {"id": "00000000-0000-0000-0000-000000000003", "start_date": "2027-01-24", "end_date": "2027-02-23", "closed_at": null},
-            {"id": "00000000-0000-0000-0000-000000000004", "start_date": "2027-02-24", "end_date": "2027-03-23", "closed_at": null},
+            {"id": CYCLE_1, "start_date": "2026-12-24", "end_date": "2027-01-23", "closed_at": closed},
+            {"id": CYCLE_2, "start_date": "2027-01-24", "end_date": "2027-02-23", "closed_at": null},
+            {"id": CYCLE_3, "start_date": "2027-02-24", "end_date": "2027-03-23", "closed_at": null},
         ],
         "money_accounts": [
             {"id": CHECKING, "name": "Conta", "kind": "checking", "closing_day": null,
@@ -68,7 +72,7 @@ fn year_json(statements: bool, first_closed: bool) -> String {
         ],
         "recurring_templates": [], "budgets": [], "statements": rows, "installment_plans": [],
         "entries": [
-            {"id": MARKET, "section_id": CREDIT, "date": "2027-01-10", "description": "Mercado",
+            {"id": MARKET, "cycle_id": CYCLE_2, "section_id": CREDIT, "date": "2027-01-10", "description": "Mercado",
              "flow": "out", "planned": "120.00", "settled_amount": null, "settled_at": null,
              "statement_id": market_statement, "installment_plan_id": null,
              "installment_number": null, "installment_count": null, "checked": false},
@@ -140,39 +144,42 @@ fn a_statement_falls_on_the_cards_due_and_closing_days() {
 #[test]
 fn opening_a_statement_collects_the_purchases_it_pays() {
     let (mut session, transport) = card_year(false, false);
-    // A purchase on 10-Jan counts in the cycle after it: the statement due 28-Jan.
+    // Mercado is in cycle 2: the statement paid in cycle 2 collects it.
     let result = session
         .dispatch(
             "statement.create",
-            &json!({"card": CARD, "closing": "2027-01-20", "due": "2027-01-28"}),
+            &json!({"card": CARD, "cycle": 1, "closing": "2027-01-20", "due": "2027-01-28"}),
         )
         .unwrap();
     assert_eq!(result["collected"], 1);
     let (request, args) = only_body(&transport);
     assert!(request.url.ends_with("/rest/v1/rpc/create_statement"));
     assert_eq!(args["p_card"], CARD);
+    assert_eq!(args["p_cycle"], CYCLE_2);
     assert_eq!(args["p_due"], "2027-01-28");
     assert_eq!(args["p_entries"], json!([MARKET]));
 
-    // A statement due in another cycle collects nothing.
+    // The statement of another cycle collects nothing, whatever its dates.
     let (mut session, transport) = card_year(false, false);
     session
         .dispatch(
             "statement.create",
-            &json!({"card": CARD, "closing": "2027-02-20", "due": "2027-02-28"}),
+            &json!({"card": CARD, "cycle": 2, "closing": "2027-01-20", "due": "2027-01-28"}),
         )
         .unwrap();
-    assert_eq!(only_body(&transport).1["p_entries"], json!([]));
+    let (_, args) = only_body(&transport);
+    assert_eq!(args["p_cycle"], CYCLE_3);
+    assert_eq!(args["p_entries"], json!([]));
 }
 
 #[test]
 fn a_card_has_one_statement_per_cycle() {
     let (mut session, transport) = card_year(true, false);
     for params in [
-        json!({"card": CARD, "closing": "2027-01-21", "due": "2027-01-29"}),
-        json!({"card": CHECKING, "closing": "2027-03-01", "due": "2027-03-10"}),
-        json!({"card": CARD, "closing": "2027-03-10", "due": "2027-03-01"}),
-        json!({"card": CARD, "closing": "2027-04-10", "due": "2027-04-20"}),
+        json!({"card": CARD, "cycle": 1, "closing": "2027-01-21", "due": "2027-01-29"}),
+        json!({"card": CHECKING, "cycle": 0, "closing": "2027-03-01", "due": "2027-03-10"}),
+        json!({"card": CARD, "cycle": 0, "closing": "2027-03-10", "due": "2027-03-01"}),
+        json!({"card": CARD, "cycle": 3, "closing": "2027-04-10", "due": "2027-04-20"}),
     ] {
         assert!(
             refused(session.dispatch("statement.create", &params)),
@@ -198,8 +205,9 @@ fn items_are_checked_and_moved_to_the_next_statement() {
         .dispatch("entry.moveToNextStatement", &json!({"id": MARKET}))
         .unwrap();
     let (_, row) = only_body(&transport);
+    // It moves with the statement to its cycle; the purchase date does not change.
     assert_eq!(row["statement_id"], STATEMENT_3);
-    // The purchase date does not change.
+    assert_eq!(row["cycle_id"], CYCLE_3);
     assert_eq!(row["date"], "2027-01-10");
 
     // Without a next statement there is nowhere to move to.
@@ -215,20 +223,23 @@ fn items_are_checked_and_moved_to_the_next_statement() {
 }
 
 #[test]
-fn a_purchase_dated_in_a_closed_cycle_is_still_checked_until_paid() {
+fn a_purchase_dated_in_a_closed_cycle_is_checked_in_its_own_open_one() {
     let (mut session, transport) = card_year(true, true);
     assert!(session.is_cycle_closed(0));
+    // Mercado is dated in cycle 1's days but belongs to cycle 2.
     session
         .dispatch("entry.check", &json!({"id": MARKET, "checked": true}))
         .unwrap();
     assert_eq!(sent(&transport).len(), 1);
-    // A Principal item dated in the closed cycle stays locked.
+    // Nothing goes in the closed cycle.
     let (mut session, _) = card_year(true, true);
-    assert!(refused(session.dispatch(
-        "entry.add",
-        &json!({"section": PRINCIPAL, "date": "2027-01-10", "description": "Água",
-                "flow": "out", "planned": "95.00"}),
-    )));
+    for section in [PRINCIPAL, CREDIT] {
+        assert!(refused(session.dispatch(
+            "entry.add",
+            &json!({"section": section, "cycle": 0, "date": "2027-01-10", "description": "Água",
+                    "flow": "out", "planned": "95.00"}),
+        )));
+    }
 }
 
 #[test]
@@ -259,8 +270,8 @@ fn an_installment_purchase_creates_its_parcels() {
     let result = session
         .dispatch(
             "installment.add",
-            &json!({"section": CREDIT, "date": "2026-12-26", "description": "Geladeira",
-                    "total": "300.01", "count": 2}),
+            &json!({"section": CREDIT, "cycle": 1, "date": "2026-12-26",
+                    "description": "Geladeira", "total": "300.01", "count": 2}),
         )
         .unwrap();
     assert_eq!(result["parcels"], 2);
@@ -273,33 +284,34 @@ fn an_installment_purchase_creates_its_parcels() {
     assert_eq!(args["p_plan"]["total"], "300.01");
     assert_eq!(args["p_plan"]["installment_count"], 2);
     let parcels = args["p_parcels"].as_array().unwrap();
-    // The leftover centavo is on the first parcel. Parcel 1 is the purchase (paid in cycle 2),
-    // parcel 2 is placed on cycle 2's first day (paid in cycle 3).
+    // The leftover centavo is on the first parcel. Parcel 1 is in cycle 2, parcel 2 in cycle 3;
+    // both keep the purchase date.
     assert_eq!(parcels[0]["planned"], "150.01");
     assert_eq!(parcels[1]["planned"], "150.00");
+    assert_eq!(parcels[0]["cycle_id"], CYCLE_2);
+    assert_eq!(parcels[1]["cycle_id"], CYCLE_3);
     assert_eq!(parcels[0]["date"], "2026-12-26");
-    assert_eq!(parcels[1]["date"], "2027-01-24");
+    assert_eq!(parcels[1]["date"], "2026-12-26");
     assert_eq!(parcels[1]["installment_number"], 2);
     assert_eq!(parcels[1]["installment_plan_id"], result["id"]);
 }
 
 #[test]
 fn installments_are_refused_where_they_cannot_go() {
-    let (mut session, transport) = card_year(false, false);
+    let (mut session, transport) = card_year(false, true);
     for params in [
-        // Bought in the last cycle: even its first parcel is paid in the next year.
-        json!({"section": CREDIT, "date": "2027-03-01", "description": "TV", "total": "900.00",
-               "count": 2}),
-        // Before the lead-in.
-        json!({"section": CREDIT, "date": "2026-10-23", "description": "TV", "total": "900.00",
-               "count": 2}),
-        // Not a card section.
-        json!({"section": PRINCIPAL, "date": "2027-01-25", "description": "TV",
+        // A cycle the year does not have, or a closed one.
+        json!({"section": CREDIT, "cycle": 3, "date": "2027-03-01", "description": "TV",
                "total": "900.00", "count": 2}),
-        json!({"section": CREDIT, "date": "2027-01-25", "description": "TV", "total": "900.00",
-               "count": 1}),
-        json!({"section": CREDIT, "date": "2027-01-25", "description": "TV", "total": "0.00",
-               "count": 2}),
+        json!({"section": CREDIT, "cycle": 0, "date": "2027-01-01", "description": "TV",
+               "total": "900.00", "count": 2}),
+        // Not a card section.
+        json!({"section": PRINCIPAL, "cycle": 1, "date": "2027-01-25", "description": "TV",
+               "total": "900.00", "count": 2}),
+        json!({"section": CREDIT, "cycle": 1, "date": "2027-01-25", "description": "TV",
+               "total": "900.00", "count": 1}),
+        json!({"section": CREDIT, "cycle": 1, "date": "2027-01-25", "description": "TV",
+               "total": "0.00", "count": 2}),
     ] {
         assert!(
             refused(session.dispatch("installment.add", &params)),
@@ -310,14 +322,14 @@ fn installments_are_refused_where_they_cannot_go() {
 }
 
 #[test]
-fn an_installment_purchase_keeps_the_parcels_paid_in_its_year() {
+fn an_installment_purchase_keeps_the_parcels_of_its_year() {
     let (mut session, transport) = card_year(false, false);
-    // Bought in cycle 2: parcel 1 is paid in cycle 3, the last; parcels 2 and 3 in the next
-    // year, which takes them when it starts.
+    // Its first parcel in cycle 3, the last: parcels 2 and 3 go to the next year, which takes
+    // them when it starts.
     let result = session
         .dispatch(
             "installment.add",
-            &json!({"section": CREDIT, "date": "2027-01-25", "description": "TV",
+            &json!({"section": CREDIT, "cycle": 2, "date": "2027-01-25", "description": "TV",
                     "total": "900.00", "count": 3}),
         )
         .unwrap();
@@ -328,73 +340,45 @@ fn an_installment_purchase_keeps_the_parcels_paid_in_its_year() {
     let parcels = args["p_parcels"].as_array().unwrap();
     assert_eq!(parcels.len(), 1);
     assert_eq!(parcels[0]["installment_number"], 1);
+    assert_eq!(parcels[0]["cycle_id"], CYCLE_3);
     assert_eq!(parcels[0]["date"], "2027-01-25");
 }
 
 #[test]
-fn a_card_purchase_from_the_lead_in_is_paid_in_the_first_cycle() {
-    let (mut session, transport) = card_year(false, false);
-    // 10-Dez-2026, before the year's first cycle (24-Dez): its statement is paid in 2027.
+fn a_purchase_may_be_dated_on_any_day() {
+    // Before the year, or in the last cycle's days: it goes in the cycle it is recorded in.
+    for (cycle, day, cycle_id) in [
+        (0, "2026-12-10", CYCLE_1),
+        (2, "2027-03-20", CYCLE_3),
+        (1, "2026-06-01", CYCLE_2),
+    ] {
+        let (mut session, transport) = card_year(false, false);
+        session
+            .dispatch(
+                "entry.add",
+                &json!({"section": CREDIT, "cycle": cycle, "date": day,
+                        "description": "Presente", "flow": "out", "planned": "80.00"}),
+            )
+            .unwrap();
+        let (_, row) = only_body(&transport);
+        assert_eq!(
+            (row["cycle_id"].clone(), row["date"].clone()),
+            (json!(cycle_id), json!(day))
+        );
+    }
+    // So may any other entry.
+    let (mut session, _) = card_year(false, false);
     session
         .dispatch(
             "entry.add",
-            &json!({"section": CREDIT, "date": "2026-12-10", "description": "Presente",
+            &json!({"section": PRINCIPAL, "cycle": 0, "date": "2026-12-10", "description": "Luz",
                     "flow": "out", "planned": "80.00"}),
         )
         .unwrap();
-    let (_, row) = only_body(&transport);
-    assert_eq!(row["date"], "2026-12-10");
-
-    let (mut session, transport) = card_year(false, false);
-    session
-        .dispatch(
-            "installment.add",
-            &json!({"section": CREDIT, "date": "2026-12-10", "description": "Fogão",
-                    "total": "300.00", "count": 2}),
-        )
-        .unwrap();
-    let (_, args) = only_body(&transport);
-    let parcels = args["p_parcels"].as_array().unwrap();
-    // Parcel 1 is paid in cycle 1, parcel 2 in cycle 2 (dated on cycle 1's first day).
-    assert_eq!(parcels[0]["date"], "2026-12-10");
-    assert_eq!(parcels[1]["date"], "2026-12-24");
-
-    // Only card purchases come from before the year.
-    let (mut session, transport) = card_year(false, false);
-    assert!(refused(session.dispatch(
-        "entry.add",
-        &json!({"section": PRINCIPAL, "date": "2026-12-10", "description": "Luz",
-                "flow": "out", "planned": "80.00"}),
-    )));
-    assert!(sent(&transport).is_empty());
 }
 
-#[test]
-fn a_card_purchase_in_the_last_cycle_would_be_paid_after_the_year() {
-    let (mut session, transport) = card_year(false, false);
-    let refusal = session
-        .dispatch(
-            "entry.add",
-            &json!({"section": CREDIT, "date": "2027-03-01", "description": "Cinema",
-                    "flow": "out", "planned": "60.00"}),
-        )
-        .unwrap_err();
-    assert!(
-        refusal.to_string().contains("é paga no exercício seguinte"),
-        "{refusal}"
-    );
-    assert!(sent(&transport).is_empty());
-    session
-        .dispatch(
-            "entry.add",
-            &json!({"section": CREDIT, "date": "2027-02-01", "description": "Cinema",
-                    "flow": "out", "planned": "60.00"}),
-        )
-        .unwrap();
-}
-
-/// The card year with statements, the first one (due 28-Jan) already paid, and Mercado settled
-/// by it; without `next`, the statement due 28-Feb is not open yet.
+/// The card year with statements, the first one (cycle 2's) already paid, and Mercado settled
+/// by it; without `next`, cycle 3's statement is not open yet.
 fn first_paid(next: bool) -> (Session, Arc<FakeTransport>) {
     let mut year: Value = serde_json::from_str(&year_json(true, false)).unwrap();
     year[0]["statements"][0]["paid_amount"] = json!("120.00");
@@ -407,40 +391,57 @@ fn first_paid(next: bool) -> (Session, Arc<FakeTransport>) {
     with_year("operating", &year.to_string())
 }
 
-fn purchase(day: &str) -> Value {
-    json!({"section": CREDIT, "date": day, "description": "Cinema", "flow": "out",
-           "planned": "60.00"})
+fn purchase(cycle: usize) -> Value {
+    json!({"section": CREDIT, "cycle": cycle, "date": "2027-01-15", "description": "Cinema",
+           "flow": "out", "planned": "60.00"})
 }
 
 #[test]
-fn a_new_purchase_goes_on_the_statement_that_pays_it() {
-    // 15-Jan counts in cycle 2, whose statement (due 28-Jan) is open.
+fn a_new_purchase_goes_on_its_cycles_statement() {
     let (mut session, transport) = card_year(true, false);
-    session
-        .dispatch("entry.add", &purchase("2027-01-15"))
-        .unwrap();
+    session.dispatch("entry.add", &purchase(1)).unwrap();
     assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_2);
+    let (mut session, transport) = card_year(true, false);
+    session.dispatch("entry.add", &purchase(2)).unwrap();
+    assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_3);
 
     // Without statements yet, it waits for one.
     let (mut session, transport) = card_year(false, false);
-    session
-        .dispatch("entry.add", &purchase("2027-01-15"))
-        .unwrap();
+    session.dispatch("entry.add", &purchase(1)).unwrap();
     assert_eq!(only_body(&transport).1["statement_id"], Value::Null);
 
-    // That statement is paid: the purchase goes on the next one.
+    // That statement is paid: the purchase goes in another cycle.
     let (mut session, transport) = first_paid(true);
-    session
-        .dispatch("entry.add", &purchase("2027-01-15"))
-        .unwrap();
-    assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_3);
-
-    // Paid, and no next one open yet: open it first.
-    let (mut session, transport) = first_paid(false);
-    assert!(refused(
-        session.dispatch("entry.add", &purchase("2027-01-15"))
-    ));
+    let err = session.dispatch("entry.add", &purchase(1)).unwrap_err();
+    assert!(session.explain(&err).contains("já foi paga"), "{err}");
     assert!(sent(&transport).is_empty());
+    session.dispatch("entry.add", &purchase(2)).unwrap();
+    assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_3);
+}
+
+#[test]
+fn an_item_moved_to_another_cycle_goes_on_that_cycles_statement() {
+    let (mut session, transport) = card_year(true, false);
+    session
+        .dispatch(
+            "entry.update",
+            &json!({"id": MARKET, "cycle": 2, "date": "2027-01-10", "description": "Mercado",
+                    "flow": "out", "planned": "120.00"}),
+        )
+        .unwrap();
+    let (_, row) = only_body(&transport);
+    assert_eq!(row["cycle_id"], CYCLE_3);
+    assert_eq!(row["statement_id"], STATEMENT_3);
+    // A correction in the same cycle keeps its statement.
+    let (mut session, transport) = card_year(true, false);
+    session
+        .dispatch(
+            "entry.update",
+            &json!({"id": MARKET, "cycle": 1, "date": "2027-01-10", "description": "Mercado",
+                    "flow": "out", "planned": "118.00"}),
+        )
+        .unwrap();
+    assert_eq!(only_body(&transport).1["statement_id"], STATEMENT_2);
 }
 
 #[test]
@@ -449,8 +450,8 @@ fn parcels_go_on_the_statements_already_open() {
     session
         .dispatch(
             "installment.add",
-            &json!({"section": CREDIT, "date": "2026-12-26", "description": "Geladeira",
-                    "total": "300.01", "count": 2}),
+            &json!({"section": CREDIT, "cycle": 1, "date": "2026-12-26",
+                    "description": "Geladeira", "total": "300.01", "count": 2}),
         )
         .unwrap();
     let parcels = only_body(&transport).1["p_parcels"].clone();

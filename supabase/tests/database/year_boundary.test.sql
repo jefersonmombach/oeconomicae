@@ -1,4 +1,4 @@
--- The year boundary: card purchases from a year's lead-in, and starting the next year with the
+-- The year boundary: records dated before the year, and starting the next year with the
 -- balances and installment parcels the previous one hands over. Synthetic data only.
 begin;
 create extension if not exists pgtap with schema extensions;
@@ -29,20 +29,20 @@ insert into public.sections (id, household_id, fiscal_year_id, name, position, d
   ('4d000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002027', 'Crédito', 1, 'subsheet', 'out', '3d000000-0000-4000-8000-000000000002', 'on_statement_payment', 900.00, true);
 select public.start_fiscal_year('1d000000-0000-4000-8000-000000002027');
 
--- The lead-in ---------------------------------------------------------------------------------
+-- Dates only inform (2026-12-06) ---------------------------------------------------------------
 
-select lives_ok($$ insert into public.entries (id, household_id, fiscal_year_id, section_id, date, description, flow, planned)
+select lives_ok($$ insert into public.entries (id, household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
   values ('5d000000-0000-4000-8000-000000000001', 'd0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002027',
-    '4d000000-0000-4000-8000-000000000002', '2026-11-10', 'Presente', 'out', 80.00) $$,
-  'a card purchase from the two months before the year is recorded in it');
-select throws_like($$ insert into public.entries (household_id, fiscal_year_id, section_id, date, description, flow, planned)
+    '2d000000-0000-4000-8000-000000000003', '4d000000-0000-4000-8000-000000000002', '2026-11-10', 'Presente', 'out', 80.00) $$,
+  'a card purchase from before the year is recorded in the cycle that pays it');
+select lives_ok($$ insert into public.entries (household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
   values ('d0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002027',
-    '4d000000-0000-4000-8000-000000000002', '2026-10-23', 'Antigo', 'out', 10.00) $$,
-  '%outside fiscal year%', 'but not one from before that');
-select throws_like($$ insert into public.entries (household_id, fiscal_year_id, section_id, date, description, flow, planned)
+    '2d000000-0000-4000-8000-000000000001', '4d000000-0000-4000-8000-000000000001', '2026-10-20', 'Luz', 'out', 10.00) $$,
+  'and so is any other entry');
+select throws_ok($$ insert into public.entries (household_id, fiscal_year_id, section_id, date, description, flow, planned)
   values ('d0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002027',
-    '4d000000-0000-4000-8000-000000000001', '2026-12-20', 'Luz', 'out', 10.00) $$,
-  '%outside fiscal year%', 'and no other entry from before the year');
+    '4d000000-0000-4000-8000-000000000001', '2027-01-10', 'Sem ciclo', 'out', 10.00) $$,
+  '23502', null, 'every record names its cycle');
 
 -- An installment purchase late in the year --------------------------------------------------
 
@@ -51,21 +51,21 @@ select throws_ok($$ insert into public.installment_plans
   values ('d0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002027',
     '4d000000-0000-4000-8000-000000000002', '2027-02-10', 'Falso', 100.00, 2, null) $$,
   '42501', null, 'only the start of a year writes which purchase a carried one continues');
--- Bought in the second cycle: its first parcel is paid in the last one, the other four later.
+-- Its first parcel is in the last cycle, the other four in the years after.
 select lives_ok($$ select public.create_installment_plan(
   '{"id": "7d000000-0000-4000-8000-000000000001", "household_id": "d0000000-0000-4000-8000-000000000001",
     "fiscal_year_id": "1d000000-0000-4000-8000-000000002027", "section_id": "4d000000-0000-4000-8000-000000000002",
     "purchase_date": "2027-02-10", "description": "Sofá", "total": "500.00", "installment_count": 5}',
   '[{"id": "8d000000-0000-4000-8000-000000000001", "household_id": "d0000000-0000-4000-8000-000000000001",
      "fiscal_year_id": "1d000000-0000-4000-8000-000000002027", "section_id": "4d000000-0000-4000-8000-000000000002",
-     "date": "2027-02-10", "description": "Sofá", "flow": "out", "planned": "100.00",
+     "cycle_id": "2d000000-0000-4000-8000-000000000003", "date": "2027-02-10", "description": "Sofá", "flow": "out", "planned": "100.00",
      "installment_plan_id": "7d000000-0000-4000-8000-000000000001", "installment_number": 1, "installment_count": 5}]') $$,
   'an installment purchase keeps only the parcels paid in its year');
 
 select lives_ok($$ select public.create_statement('6d000000-0000-4000-8000-000000000001',
-  '1d000000-0000-4000-8000-000000002027', '3d000000-0000-4000-8000-000000000002', '2027-02-20', '2027-02-28',
+  '1d000000-0000-4000-8000-000000002027', '2d000000-0000-4000-8000-000000000003', '3d000000-0000-4000-8000-000000000002', '2027-02-20', '2027-02-28',
   array['5d000000-0000-4000-8000-000000000001', '8d000000-0000-4000-8000-000000000001']::uuid[]) $$,
-  'the lead-in purchase and the first parcel go on a statement');
+  'the purchase from before the year and the first parcel go on a statement');
 select is(public.pay_statement('6d000000-0000-4000-8000-000000000001', '2027-02-28'), 180.00,
   'which is paid in the year');
 
@@ -100,12 +100,21 @@ select lives_ok($$ insert into public.money_accounts (household_id, fiscal_year_
     '3d000000-0000-4000-8000-000000000003') $$,
   'it is added back, copied from its origin');
 
-insert into public.entries (id, household_id, fiscal_year_id, section_id, date, description, flow, planned)
+reset role;
+-- Written past the closed cycle's lock, as if left behind.
+alter table public.entries disable trigger entries_guard;
+insert into public.entries (id, household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
 values ('5d000000-0000-4000-8000-000000000002', 'd0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002027',
-  '4d000000-0000-4000-8000-000000000002', '2027-03-01', 'Esquecida', 'out', 30.00);
+  '2d000000-0000-4000-8000-000000000003', '4d000000-0000-4000-8000-000000000002', '2027-03-01', 'Esquecida', 'out', 30.00);
+alter table public.entries enable trigger entries_guard;
+set local role authenticated;
 select throws_like($$ select public.start_fiscal_year('1d000000-0000-4000-8000-000000002028') $$,
   '%2027 has card purchases not paid yet%', 'an unpaid card purchase of the previous year holds it back');
+reset role;
+alter table public.entries disable trigger entries_guard;
 delete from public.entries where id = '5d000000-0000-4000-8000-000000000002';
+alter table public.entries enable trigger entries_guard;
+set local role authenticated;
 
 select throws_like($$ select public.start_fiscal_year('1d000000-0000-4000-8000-000000002028') $$,
   '%parcels left that are not carried%', 'so do parcels left behind');
@@ -113,7 +122,8 @@ select throws_like(format($$ select public.start_fiscal_year('1d000000-0000-4000
   '[{"id": "7d000000-0000-4000-8000-000000000002", "section_id": "%1$s", "purchase_date": "2027-02-10",
      "description": "Sofá", "total": "499.00", "installment_count": 5,
      "continues": "7d000000-0000-4000-8000-000000000001"}]',
-  '[{"id": "8d000000-0000-4000-8000-000000000002", "section_id": "%1$s", "date": "2027-02-24",
+  '[{"id": "8d000000-0000-4000-8000-000000000002", "section_id": "%1$s",
+     "cycle_id": "2d000000-0000-4000-8000-000000000101", "date": "2027-02-10",
      "description": "Sofá", "flow": "out", "planned": "100.00",
      "installment_plan_id": "7d000000-0000-4000-8000-000000000002", "installment_number": 2, "installment_count": 5}]') $$,
   (select id from public.sections where fiscal_year_id = '1d000000-0000-4000-8000-000000002028' and name = 'Crédito')),
@@ -122,14 +132,16 @@ select lives_ok(format($$ select public.start_fiscal_year('1d000000-0000-4000-80
   '[{"id": "7d000000-0000-4000-8000-000000000002", "section_id": "%1$s", "purchase_date": "2027-02-10",
      "description": "Sofá", "total": "500.00", "installment_count": 5,
      "continues": "7d000000-0000-4000-8000-000000000001"}]',
-  '[{"id": "8d000000-0000-4000-8000-000000000002", "section_id": "%1$s", "date": "2027-02-24",
+  '[{"id": "8d000000-0000-4000-8000-000000000002", "section_id": "%1$s",
+     "cycle_id": "2d000000-0000-4000-8000-000000000101", "date": "2027-02-10",
      "description": "Sofá", "flow": "out", "planned": "100.00",
      "installment_plan_id": "7d000000-0000-4000-8000-000000000002", "installment_number": 2, "installment_count": 5},
-    {"id": "8d000000-0000-4000-8000-000000000003", "section_id": "%1$s", "date": "2027-03-24",
+    {"id": "8d000000-0000-4000-8000-000000000003", "section_id": "%1$s",
+     "cycle_id": "2d000000-0000-4000-8000-000000000102", "date": "2027-02-10",
      "description": "Sofá", "flow": "out", "planned": "100.00",
      "installment_plan_id": "7d000000-0000-4000-8000-000000000002", "installment_number": 3, "installment_count": 5}]') $$,
   (select id from public.sections where fiscal_year_id = '1d000000-0000-4000-8000-000000002028' and name = 'Crédito')),
-  'it starts with the parcels paid in it (the first dated in its lead-in)');
+  'it starts with the parcels of its cycles, dated on the purchase');
 
 select is((select opening_balance from public.money_accounts
   where fiscal_year_id = '1d000000-0000-4000-8000-000000002028' and name = 'Conta'), 820.00,
@@ -139,8 +151,9 @@ select is((select opening_balance from public.money_accounts
   'and so does the account added back');
 select is((select count(*) from public.entries where installment_plan_id = '7d000000-0000-4000-8000-000000000002'),
   2::bigint, 'the carried parcels are there');
-select lives_ok($$ insert into public.entries (household_id, fiscal_year_id, section_id, date, description, flow, planned)
-  select 'd0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002028', id, '2027-03-10', 'Livro', 'out', 40.00
+select lives_ok($$ insert into public.entries (household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
+  select 'd0000000-0000-4000-8000-000000000001', '1d000000-0000-4000-8000-000000002028',
+    '2d000000-0000-4000-8000-000000000101', id, '2027-03-10', 'Livro', 'out', 40.00
   from public.sections where fiscal_year_id = '1d000000-0000-4000-8000-000000002028' and name = 'Crédito' $$,
   'and a card purchase from the last cycle of 2027 is recorded in 2028');
 

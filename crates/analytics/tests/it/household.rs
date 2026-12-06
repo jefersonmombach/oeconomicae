@@ -122,6 +122,7 @@ impl Data {
 fn entry(
     n: u128,
     section: SectionId,
+    cycle: usize,
     date: CivilDate,
     flow: Flow,
     planned: i128,
@@ -130,6 +131,7 @@ fn entry(
     let mut entry = Entry::planned(
         EntryId::from_u128(n),
         section,
+        cycle,
         date,
         "Item",
         flow,
@@ -148,14 +150,15 @@ fn entry(
 /// - cycle 0 Principal: salary +5.000,00 settled; light −342,00 settled; school −1.000,00 planned
 /// - cycle 0: reserve → checking 2.000,00; bank fee adjustment −12,50
 /// - cycle 0 Débito: 300,00 + 150,00 (settled at once); Combustível: 700,00 (budget 600,00)
-/// - cycle 0 card purchases (counted in cycle 1): Crédito 250,00 and parcel 1/10 of 70,00, both
-///   on the statement due 05-Fev, paid that day
+/// - card purchases made in cycle 0, recorded in cycle 1: Crédito 250,00 and parcel 1/10 of
+///   70,00, both on cycle 1's statement due 05-Fev, paid that day
 /// - cycle 1 Débito budget overridden to 500,00
 pub fn data() -> Data {
     use Flow::*;
     let mut credit = entry(
         7,
         CREDIT,
+        1,
         d(2027, 1, 20),
         Out,
         25_000,
@@ -165,6 +168,7 @@ pub fn data() -> Data {
     let mut parcel = entry(
         8,
         INSTALLMENTS,
+        1,
         d(2027, 1, 20),
         Out,
         7_000,
@@ -181,6 +185,7 @@ pub fn data() -> Data {
             entry(
                 1,
                 PRINCIPAL,
+                0,
                 d(2027, 1, 5),
                 In,
                 500_000,
@@ -189,15 +194,17 @@ pub fn data() -> Data {
             entry(
                 2,
                 PRINCIPAL,
+                0,
                 d(2027, 1, 10),
                 Out,
                 34_200,
                 Some((d(2027, 1, 10), 34_200)),
             ),
-            entry(3, PRINCIPAL, d(2027, 1, 15), Out, 100_000, None),
+            entry(3, PRINCIPAL, 0, d(2027, 1, 15), Out, 100_000, None),
             entry(
                 4,
                 DEBIT,
+                0,
                 d(2027, 1, 8),
                 Out,
                 30_000,
@@ -206,6 +213,7 @@ pub fn data() -> Data {
             entry(
                 5,
                 DEBIT,
+                0,
                 d(2027, 1, 9),
                 Out,
                 15_000,
@@ -214,6 +222,7 @@ pub fn data() -> Data {
             entry(
                 6,
                 FUEL,
+                0,
                 d(2027, 1, 12),
                 Out,
                 70_000,
@@ -225,6 +234,7 @@ pub fn data() -> Data {
         transfers: vec![
             Transfer::new(
                 TransferId::from_u128(1),
+                0,
                 d(2027, 1, 6),
                 RESERVE,
                 CHECKING,
@@ -235,6 +245,7 @@ pub fn data() -> Data {
         adjustments: vec![
             Adjustment::new(
                 AdjustmentId::from_u128(1),
+                0,
                 d(2027, 1, 27),
                 CHECKING,
                 reais(-1_250),
@@ -244,7 +255,7 @@ pub fn data() -> Data {
         ],
         budgets: vec![Budget::new(DEBIT, d(2027, 1, 28), reais(50_000)).unwrap()],
         statements: vec![
-            Statement::new(STATEMENT_FEB, CARD, d(2027, 1, 20), d(2027, 2, 5)).unwrap(),
+            Statement::new(STATEMENT_FEB, CARD, 1, d(2027, 1, 20), d(2027, 2, 5)).unwrap(),
         ],
     }
 }

@@ -1,6 +1,6 @@
 //! The Lançar screen (`docs/ui-design.md` › Lançar): a spending or income recorded in a few
-//! fields, dated today unless changed. Before sending, it shows what is left of the budget the
-//! entry counts against; for a card purchase that is the open statement's.
+//! fields, in today's cycle (for a card, the next one: the open statement) and dated today unless
+//! changed. Before sending, it shows what is left of the budget of the cycle it goes in.
 
 use oeconomicae_engine::Session;
 use oeconomicae_model::{
@@ -8,7 +8,7 @@ use oeconomicae_model::{
 };
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{EntryDraft, money_cell};
+use crate::cycle::{EntryDraft, cycle_choice, money_cell};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -61,22 +61,15 @@ impl QuickEntryState {
     }
 }
 
-/// What is left of the budget an entry dated `date` in `section` counts against, or why it
-/// counts in none; `None` when the section has no budget.
+/// What is left of `section`'s budget in cycle `index`; `None` when the section has no budget.
 pub fn budget_hint(
     session: &Session,
     book: &FiscalYearBook,
     section: SectionId,
-    date: CivilDate,
+    index: usize,
 ) -> Option<String> {
     let config = book.config();
     let section = config.section(section)?;
-    let Ok(cycle) = session.budget_cycle_for(section.id, date) else {
-        return None;
-    };
-    let Some(index) = cycle else {
-        return Some("Esta data não conta em nenhum ciclo deste exercício.".to_string());
-    };
     let status = session.budget_status(section.id, index).ok().flatten()?;
     let range = book.calendar().cycles().get(index)?;
     let place = if section.settlement == Settlement::OnStatementPayment {
@@ -121,7 +114,12 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryStat
             .find(|s| s.display == SectionDisplay::Subsheet)
             .or(sections.first())
             .map(|s| s.id.to_string());
-        EntryDraft::new_in(first, today, Flow::Out)
+        let cycle = first
+            .as_deref()
+            .and_then(|id| sections.iter().find(|s| s.id.to_string() == id))
+            .and_then(|s| session.suggested_cycle(s.id))
+            .unwrap_or(0);
+        EntryDraft::new_in(first, cycle, today, Flow::Out)
     });
     let section = sections
         .iter()
@@ -138,9 +136,18 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryStat
                 .show_ui(ui, |ui| {
                     for choice in &sections {
                         let id = choice.id.to_string();
-                        ui.selectable_value(&mut draft.section, Some(id), &choice.name);
+                        let picked = ui
+                            .selectable_value(&mut draft.section, Some(id), &choice.name)
+                            .clicked();
+                        // Another section goes in its own usual cycle.
+                        if picked && let Some(cycle) = session.suggested_cycle(choice.id) {
+                            draft.cycle = cycle;
+                        }
                     }
                 });
+            ui.end_row();
+            ui.label("Ciclo");
+            cycle_choice(ui, session, &book, &mut draft.cycle, "quick_entry_cycle");
             ui.end_row();
 
             // A section that only takes one direction fixes it.
@@ -173,10 +180,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryStat
         });
 
     if let Some(section) = section {
-        let date = format::parse_date(&draft.date)
-            .ok()
-            .and_then(|iso| CivilDate::parse_iso(&iso).ok());
-        if let Some(hint) = date.and_then(|date| budget_hint(session, &book, section.id, date)) {
+        if let Some(hint) = budget_hint(session, &book, section.id, draft.cycle) {
             ui.colored_label(tokens.text_muted, hint);
         }
         if section.settlement == Settlement::OnExecute {

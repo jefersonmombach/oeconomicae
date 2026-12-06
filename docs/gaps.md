@@ -241,9 +241,9 @@ saved and restored after a reload, a spending recorded through Lançar and shown
 
 ### G21. Card items across the year boundary — done 2026-12-04
 The owner's rule (`docs/sheets/gemini.md` §5, 2026-12-04): a card purchase lives in the year it
-is paid in, so a year also takes card purchases from its lead-in (the two months before its first
-cycle; `FiscalYear::lead_in_start`), which count in its first cycle; one made in a year's last
-cycle is refused there and recorded in the next. An installment purchase keeps the parcels paid
+is paid in, recorded there with its own date. Since 2026-12-06 every record is in the cycle it
+was recorded in, so such a purchase simply goes in the cycle that pays it (the lead-in window of
+the first version is gone). An installment purchase keeps the parcels paid
 in its year. A year copied from another starts only when that one is over (every cycle closed,
 every card purchase paid); then its copied accounts open with their origin's closing balance (no
 typing; the copy records `copied_from` on accounts and sections), and the remaining parcels
@@ -263,7 +263,8 @@ records use keep their behaviour (`InUse` in the model; `private.account_in_use`
 `private.section_in_use` in the configuration guard). Cycles: at first they stayed as they were;
 since 2026-12-06 (migration `0010_move_reopened_cycles`, applied to the live project the same day) the open
 ones change their dates in "Editar ciclos" while a closed one keeps its own, the year keeps its
-first day and does not end earlier, and new ones go after the last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
+first day, and new ones go after the last; since 0011 (records keep their cycle) it may also
+end earlier. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
 `crates/engine/tests/it/reopen.rs`. Applied to the live project on 2026-12-05.
 
 ### G26. User preferences: theme and font size — done 2026-12-05
@@ -284,6 +285,8 @@ local stack (dark and the largest size saved in `auth.users` and restored after 
 
 ## Revision history
 
+- 2026-12-06: records keep the cycle they were recorded in; dates only inform (0011, not on
+  the live project yet). G21 and G25 updated.
 - 2026-12-06: migration 0010 applied to the live project.
 - 2026-12-06: G25: a reopened year's open cycles change their dates (0010).
 - 2026-12-05: G26: Grande and Muito grande 2× and 3×; Preferências scrolls, one size per line.

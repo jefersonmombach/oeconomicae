@@ -72,14 +72,14 @@ pub enum ModelError {
     YearsNotContiguous,
     /// A year reopens only until its last cycle ends.
     YearOver(CivilDate),
-    /// A reopened year keeps every cycle, its first day and at least its last; new cycles go
-    /// after the last.
+    /// A reopened year keeps every cycle and its first day; new cycles go after the last.
     CyclesFrozen,
     /// A reopened year's records use this account: only its name may change.
     AccountInUse(AccountId),
     /// A reopened year's records use this section: only its name, order and display may change.
     SectionInUse(SectionId),
-    DateOutsideYear(CivilDate),
+    /// A record names a cycle the year does not have (its index).
+    UnknownCycle(usize),
     SameAccountTransfer(AccountId),
     ZeroAdjustment,
     InvalidInstallment {
@@ -198,8 +198,8 @@ impl fmt::Display for ModelError {
             ),
             Self::CyclesFrozen => write!(
                 f,
-                "com o exercício reaberto, nenhum ciclo é removido, o primeiro começa no mesmo dia \
-                 e o último não termina antes; ciclos novos vão depois do último"
+                "com o exercício reaberto, nenhum ciclo é removido e o primeiro começa no mesmo \
+                 dia; ciclos novos vão depois do último"
             ),
             Self::AccountInUse(id) => write!(
                 f,
@@ -211,8 +211,12 @@ impl fmt::Display for ModelError {
                 "a seção {id} já tem lançamentos ou orçamentos neste exercício: com ele reaberto, \
                  só o nome, a ordem e a exibição dela podem mudar"
             ),
-            Self::DateOutsideYear(date) => {
-                write!(f, "{} está fora do exercício", date.to_br_string())
+            Self::UnknownCycle(index) => {
+                write!(
+                    f,
+                    "o ciclo {} não existe neste exercício",
+                    index.saturating_add(1)
+                )
             }
             Self::SameAccountTransfer(id) => {
                 write!(

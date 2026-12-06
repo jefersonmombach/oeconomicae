@@ -4,8 +4,9 @@
 //! account copied from it opens with the balance its origin closed with (the database writes
 //! that, with the same rule as `oeconomicae_analytics::balance`), and an account that closes
 //! with money cannot be left out. The installment purchases with parcels still to pay continue
-//! here: the same purchase, on the section copied from theirs, with the next parcels paid one per
-//! cycle from the first; parcels beyond this year wait for the year after.
+//! here: the same purchase, on the section copied from theirs, with the next parcels one per
+//! cycle from the first (dated on the purchase); parcels beyond this year wait for the year
+//! after.
 
 use oeconomicae_analytics::balance;
 use oeconomicae_model::{
@@ -104,11 +105,6 @@ pub(crate) fn closing_balance(
     previous: &LoadedYear,
     account: oeconomicae_model::AccountId,
 ) -> Result<Money, EngineError> {
-    let end = previous
-        .book
-        .calendar()
-        .end()
-        .ok_or(EngineError::NoFiscalYear)?;
     let data = YearData {
         entries: previous.entries.clone(),
         transfers: previous.transfers.clone(),
@@ -117,7 +113,12 @@ pub(crate) fn closing_balance(
         statements: previous.statements.clone(),
         installment_plans: Vec::new(),
     };
-    Ok(balance(&previous.book, &data.records(), account, end)?)
+    Ok(balance(
+        &previous.book,
+        &data.records(),
+        account,
+        usize::MAX,
+    )?)
 }
 
 fn unpaid_card_purchases(previous: &LoadedYear) -> Result<usize, EngineError> {
@@ -182,26 +183,12 @@ fn continue_plan(
         plan.count(),
     )?;
     let amounts = plan.parcels()?;
-    let cycles = book.calendar().cycles();
-    // The first carried parcel is paid in the first cycle, so it is dated in the cycle before
-    // (the previous year's last, within this year's lead-in), like any card purchase.
-    let first_date = match (
-        previous.book.calendar().cycles().last(),
-        book.calendar().lead_in_start(),
-    ) {
-        (Some(cycle), Some(lead_in)) => cycle.start().max(lead_in),
-        _ => return Err(EngineError::NoFiscalYear),
-    };
-    for (index, number) in (last.saturating_add(1)..=plan.count()).enumerate() {
-        let date = if index == 0 {
-            first_date
-        } else {
-            match cycles.get(index.saturating_sub(1)) {
-                Some(cycle) if index < cycles.len() => cycle.start(),
-                // Paid after this year: carried again when the next one starts.
-                _ => break,
-            }
-        };
+    let cycles = book.calendar().cycles().len();
+    for (cycle, number) in (last.saturating_add(1)..=plan.count()).enumerate() {
+        // Paid after this year: carried again when the next one starts.
+        if cycle >= cycles {
+            break;
+        }
         let amount = amounts
             .get(usize::from(number).saturating_sub(1))
             .map(|(_, amount)| *amount)
@@ -209,7 +196,8 @@ fn continue_plan(
         let mut parcel = Entry::planned(
             EntryId::new(session.new_id()?),
             section.id,
-            date,
+            cycle,
+            plan.purchase_date(),
             plan.description(),
             Flow::Out,
             amount,

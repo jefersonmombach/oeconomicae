@@ -2,9 +2,11 @@
 //! (`docs/sheets/gemini.md` §2.4, §3.2): entries and "Executado", transfers, a section's budget
 //! in a cycle, the recurring items of a cycle, and closing a cycle against the bank balance.
 //! Each change is checked by the model and against closed cycles before one request writes it.
+//! A record belongs to the cycle it is recorded in (`cycle`); its date only informs.
 
 use oeconomicae_model::{
-    AccountId, Budget, Entry, EntryId, Flow, SectionId, Settlement, Transfer, TransferId, YearState,
+    AccountId, Budget, CycleId, Entry, EntryId, Flow, SectionId, Settlement, Transfer, TransferId,
+    YearState,
 };
 use oeconomicae_storage::Method;
 use oeconomicae_time::{CivilDate, Cycle};
@@ -28,13 +30,13 @@ pub fn specs() -> Vec<CommandSpec> {
         spec(
             "entry.add",
             "Novo lançamento",
-            r#"{"section":uuid,"date":date,"description":string,"flow":"in"|"out","planned":decimal}"#,
+            r#"{"section":uuid,"cycle":usize,"date":date,"description":string,"flow":"in"|"out","planned":decimal}"#,
             add_entry,
         ),
         spec(
             "entry.update",
             "Alterar lançamento",
-            r#"{"id":uuid,"date":date,"description":string,"flow":"in"|"out","planned":decimal}"#,
+            r#"{"id":uuid,"cycle":usize,"date":date,"description":string,"flow":"in"|"out","planned":decimal}"#,
             update_entry,
         ),
         spec(
@@ -58,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec(
             "transfer.add",
             "Nova transferência",
-            r#"{"date":date,"from":uuid,"to":uuid,"amount":decimal}"#,
+            r#"{"cycle":usize,"date":date,"from":uuid,"to":uuid,"amount":decimal}"#,
             add_transfer,
         ),
         spec(
@@ -118,17 +120,12 @@ pub(crate) fn invalid(message: impl Into<String>) -> EngineError {
     EngineError::InvalidParams(message.into())
 }
 
-/// The index of the cycle that holds `date`.
-pub(crate) fn cycle_of(session: &Session, date: CivilDate) -> Result<usize, EngineError> {
+/// Refuses a change to a record of cycle `cycle` when that cycle is closed (or not in the year).
+pub(crate) fn open_cycle(session: &Session, cycle: usize) -> Result<(), EngineError> {
     session
         .fiscal_year()
-        .and_then(|year| year.calendar().cycle_index_of(date))
-        .ok_or_else(|| invalid(format!("{} está fora do exercício", date.to_br_string())))
-}
-
-/// Refuses a change touching `date` when its cycle is closed.
-pub(crate) fn open_on(session: &Session, date: CivilDate) -> Result<(), EngineError> {
-    let cycle = cycle_of(session, date)?;
+        .ok_or(EngineError::NoFiscalYear)?
+        .check_cycle(cycle)?;
     if session.is_cycle_closed(cycle) {
         return Err(invalid(format!(
             "o ciclo {} está fechado; seus lançamentos não mudam",
@@ -138,22 +135,22 @@ pub(crate) fn open_on(session: &Session, date: CivilDate) -> Result<(), EngineEr
     Ok(())
 }
 
-/// Refuses a change to `entry` when its date or its settlement falls in a closed cycle. A card
-/// purchase not yet paid is not locked by its purchase date: it counts in the cycle its
-/// statement is paid in (the database applies the same rule).
+/// Refuses a change to `entry` when its cycle is closed (the database applies the same rule).
 pub(crate) fn entry_open(session: &Session, entry: &Entry) -> Result<(), EngineError> {
-    let unpaid_card = !entry.is_settled()
-        && settlement_of(session, entry.section)? == Settlement::OnStatementPayment;
-    if !unpaid_card {
-        open_on(session, entry.date)?;
-    }
-    if let Some(settled) = entry.settled() {
-        open_on(session, settled.date)?;
-    }
-    Ok(())
+    open_cycle(session, entry.cycle)
 }
 
-fn cycle_param(session: &Session, map: &Map<String, Value>) -> Result<(usize, Cycle), EngineError> {
+/// The row id of cycle `cycle`, which the database identifies records' cycles by.
+pub(crate) fn cycle_row(session: &Session, cycle: usize) -> Result<CycleId, EngineError> {
+    session
+        .cycle_id(cycle)
+        .ok_or_else(|| invalid("cycle: não existe neste exercício"))
+}
+
+pub(crate) fn cycle_param(
+    session: &Session,
+    map: &Map<String, Value>,
+) -> Result<(usize, Cycle), EngineError> {
     let index: usize = params::integer(map, "cycle")?;
     session
         .fiscal_year()
@@ -191,8 +188,9 @@ pub(crate) fn write_entry(
     entry: &Entry,
     is_new: bool,
 ) -> Result<Value, EngineError> {
+    let cycle = cycle_row(session, entry.cycle)?;
     let (rows, year) = session.row_writer()?;
-    let row = rows.entry(entry);
+    let row = rows.entry(entry, cycle);
     let write = if is_new {
         Write::Rest {
             method: Method::Post,
@@ -251,18 +249,21 @@ pub(crate) fn date(map: &Map<String, Value>, key: &str) -> Result<CivilDate, Eng
     CivilDate::parse_iso(text).map_err(|err| invalid(format!("{key}: {err}")))
 }
 
-/// A new entry. In a section that settles immediately (Débito, Combustível) it counts in the
-/// balance at once, at its date: the money has already left.
+/// A new entry in cycle `cycle`. In a section that settles immediately (Débito, Combustível) it
+/// counts in the balance at once: the money has already left. A card purchase goes on the card's
+/// statement of that cycle, when there is one.
 fn add_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(
         params,
-        &["section", "date", "description", "flow", "planned"],
+        &["section", "cycle", "date", "description", "flow", "planned"],
     )?;
     let section = SectionId::new(params::uuid(map, "section")?);
     let settlement = settlement_of(session, section)?;
+    let (cycle, _) = cycle_param(session, map)?;
     let mut entry = Entry::planned(
         EntryId::new(session.new_id()?),
         section,
+        cycle,
         date(map, "date")?,
         params::text(map, "description")?,
         flow(map)?,
@@ -271,7 +272,6 @@ fn add_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError
     if settlement == Settlement::Immediate {
         entry.settle(entry.date, entry.planned)?;
     }
-    paid_within_year(session, &entry)?;
     crate::card_cmds::attach_to_statement(session, &mut entry)?;
     let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     year.check_entry(&entry)?;
@@ -279,27 +279,37 @@ fn add_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError
     write_entry(session, &entry, true)
 }
 
-/// Changes an entry's date, description, flow or planned amount. Once settled, the actual
-/// amount follows the planned one (in the spreadsheet `Realizado = se(Executado; Previsto)`);
-/// a card entry settled by its statement payment does not change.
+/// Changes an entry's cycle (between open cycles), date, description, flow or planned amount.
+/// Once settled, the actual amount follows the planned one (in the spreadsheet `Realizado =
+/// se(Executado; Previsto)`); a card entry settled by its statement payment does not change, and
+/// one moved to another cycle goes on the card's statement of that cycle.
 fn update_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
-    let map = params::object(params, &["id", "date", "description", "flow", "planned"])?;
+    let map = params::object(
+        params,
+        &["id", "cycle", "date", "description", "flow", "planned"],
+    )?;
     let old = find_entry(session, map)?;
     let settlement = settlement_of(session, old.section)?;
     if settlement == Settlement::OnStatementPayment && old.is_settled() {
         return Err(invalid("a fatura deste lançamento já foi paga"));
     }
+    let (cycle, _) = cycle_param(session, map)?;
     let mut entry = Entry::planned(
         old.id,
         old.section,
+        cycle,
         date(map, "date")?,
         params::text(map, "description")?,
         flow(map)?,
         params::money(map, "planned")?,
     )?;
-    entry.statement = old.statement;
     entry.installment = old.installment;
     entry.checked = old.checked;
+    if cycle == old.cycle {
+        entry.statement = old.statement;
+    } else {
+        crate::card_cmds::attach_to_statement(session, &mut entry)?;
+    }
     if let Some(settled) = old.settled() {
         let at = if settlement == Settlement::Immediate {
             entry.date
@@ -315,30 +325,8 @@ fn update_entry(session: &mut Session, params: &Value) -> Result<Value, EngineEr
     write_entry(session, &entry, false)
 }
 
-/// Refuses a card purchase that would be paid after the year ends (made in its last cycle): it
-/// belongs to the next year, which takes it with its purchase date (in its lead-in).
-pub(crate) fn paid_within_year(session: &Session, entry: &Entry) -> Result<(), EngineError> {
-    if settlement_of(session, entry.section)? != Settlement::OnStatementPayment
-        || entry.statement.is_some()
-    {
-        return Ok(());
-    }
-    let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
-    match oeconomicae_analytics::budget_cycle_for(year, entry.section, entry.date)? {
-        Some(_) => Ok(()),
-        None => Err(invalid(paid_next_year(entry.date))),
-    }
-}
-
-/// Why a card purchase made on `date` is not recorded in the loaded year.
-pub(crate) fn paid_next_year(date: CivilDate) -> String {
-    format!(
-        "uma compra no cartão em {} é paga no exercício seguinte; lance-a nele, com essa data",
-        date.to_br_string()
-    )
-}
-
-/// Ticks "Executado": the entry counts in the balance on `date`, at its planned amount.
+/// Ticks "Executado": the entry counts in its cycle's balance at its planned amount; `date` says
+/// when it was paid.
 fn execute_entry(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["id", "date"])?;
     let mut entry = find_entry(session, map)?;
@@ -377,9 +365,11 @@ fn remove_entry(session: &mut Session, params: &Value) -> Result<Value, EngineEr
 }
 
 fn add_transfer(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
-    let map = params::object(params, &["date", "from", "to", "amount"])?;
+    let map = params::object(params, &["cycle", "date", "from", "to", "amount"])?;
+    let (cycle, _) = cycle_param(session, map)?;
     let transfer = Transfer::new(
         TransferId::new(session.new_id()?),
+        cycle,
         date(map, "date")?,
         AccountId::new(params::uuid(map, "from")?),
         AccountId::new(params::uuid(map, "to")?),
@@ -387,14 +377,15 @@ fn add_transfer(session: &mut Session, params: &Value) -> Result<Value, EngineEr
     )?;
     let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     year.check_transfer(&transfer)?;
-    open_on(session, transfer.date())?;
+    open_cycle(session, cycle)?;
+    let cycle_id = cycle_row(session, cycle)?;
     let (rows, year) = session.row_writer()?;
     session.begin_write(
         Write::Rest {
             method: Method::Post,
             table: "transfers",
             query: Vec::new(),
-            body: Some(rows.transfer(&transfer)),
+            body: Some(rows.transfer(&transfer, cycle_id)),
         },
         AfterWrite::Year(year),
     )?;
@@ -409,7 +400,7 @@ fn remove_transfer(session: &mut Session, params: &Value) -> Result<Value, Engin
         .and_then(|data| data.transfers.iter().find(|t| t.id() == id))
         .copied()
         .ok_or_else(|| invalid("id: transferência inexistente"))?;
-    open_on(session, transfer.date())?;
+    open_cycle(session, transfer.cycle())?;
     delete(session, "transfers", id.to_string())
 }
 
@@ -465,8 +456,8 @@ fn set_budget(session: &mut Session, params: &Value) -> Result<Value, EngineErro
     Ok(Value::Null)
 }
 
-/// Adds, dated the cycle's first day, one planned entry for each recurring template that has
-/// none in the cycle yet (same section and description), so running it twice adds nothing.
+/// Adds to the cycle, dated its first day, one planned entry for each recurring template that
+/// has none in it yet (same section and description), so running it twice adds nothing.
 fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["cycle"])?;
     let (index, cycle) = cycle_param(session, map)?;
@@ -489,7 +480,7 @@ fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineE
         let present = existing.iter().any(|e| {
             e.section == template.section
                 && e.description == template.description
-                && cycle.contains(e.date)
+                && e.cycle == index
         });
         if present {
             continue;
@@ -497,6 +488,7 @@ fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineE
         let mut entry = Entry::planned(
             EntryId::new(session.new_id()?),
             template.section,
+            index,
             cycle.start(),
             template.description.clone(),
             template.flow,
@@ -511,8 +503,9 @@ fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineE
     if new.is_empty() {
         return Ok(json!({"added": 0}));
     }
+    let cycle_id = cycle_row(session, index)?;
     let (rows, year_id) = session.row_writer()?;
-    let body = Value::Array(new.iter().map(|e| rows.entry(e)).collect());
+    let body = Value::Array(new.iter().map(|e| rows.entry(e, cycle_id)).collect());
     session.begin_write(
         Write::Rest {
             method: Method::Post,
@@ -525,12 +518,12 @@ fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineE
     Ok(json!({"added": new.len()}))
 }
 
-/// Closes a cycle against the bank: the checking account's computed balance at the cycle's end
+/// Closes a cycle against the bank: the checking account's computed balance through the cycle
 /// must match `bankBalance`, or the difference is recorded as an adjustment with `reason`.
 /// Earlier cycles close first; a closed cycle is locked.
 fn close_cycle(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["cycle", "account", "bankBalance", "reason"])?;
-    let (index, cycle) = cycle_param(session, map)?;
+    let (index, _) = cycle_param(session, map)?;
     let account = AccountId::new(params::uuid(map, "account")?);
     let bank = params::money(map, "bankBalance")?;
     let reason = match map.get("reason") {
@@ -555,7 +548,7 @@ fn close_cycle(session: &mut Session, params: &Value) -> Result<Value, EngineErr
         return Err(invalid("account: escolha uma conta corrente"));
     }
     let data = session.year_data().ok_or(EngineError::NoFiscalYear)?;
-    let computed = oeconomicae_analytics::balance(year, &data.records(), account, cycle.end())?;
+    let computed = oeconomicae_analytics::balance(year, &data.records(), account, index)?;
     let difference = bank
         .checked_sub(computed)
         .map_err(oeconomicae_model::ModelError::from)?;

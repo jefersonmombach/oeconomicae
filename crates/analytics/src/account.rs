@@ -27,6 +27,9 @@ pub enum MovementKind {
 /// One movement and the balance right after it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Movement {
+    /// The cycle it counts in.
+    pub cycle: usize,
+    /// Informative: when it happened.
     pub date: CivilDate,
     pub kind: MovementKind,
     /// Signed: positive when money came in.
@@ -34,9 +37,10 @@ pub struct Movement {
     pub balance: Money,
 }
 
-/// Every movement of `account` in date order (entries, then transfers, then adjustments within a
-/// day), each with the balance after it. The last balance up to a date is `balance` on that date.
-/// A card has none: its purchases move the account it is paid from.
+/// Every movement of `account` in cycle order, by date within a cycle (entries, then transfers,
+/// then adjustments within a day), each with the balance after it. The last balance of a cycle
+/// is `balance` through that cycle. A card has none: its purchases move the account it is paid
+/// from.
 pub fn movements(
     year: &FiscalYearBook,
     records: &Records<'_>,
@@ -49,7 +53,7 @@ pub fn movements(
     if matches!(money_account.kind, AccountKind::Card { .. }) {
         return Ok(Vec::new());
     }
-    let mut lines: Vec<(CivilDate, MovementKind, Money)> = Vec::new();
+    let mut lines: Vec<(usize, CivilDate, MovementKind, Money)> = Vec::new();
     for entry in records.entries {
         let Some(settled) = entry.settled() else {
             continue;
@@ -58,6 +62,7 @@ pub fn movements(
             continue;
         }
         lines.push((
+            entry.cycle,
             settled.date,
             MovementKind::Entry {
                 id: entry.id,
@@ -70,6 +75,7 @@ pub fn movements(
     for transfer in records.transfers {
         if transfer.to() == account {
             lines.push((
+                transfer.cycle(),
                 transfer.date(),
                 MovementKind::TransferIn {
                     from: transfer.from(),
@@ -79,6 +85,7 @@ pub fn movements(
         }
         if transfer.from() == account {
             lines.push((
+                transfer.cycle(),
                 transfer.date(),
                 MovementKind::TransferOut { to: transfer.to() },
                 transfer.amount().checked_neg()?,
@@ -88,6 +95,7 @@ pub fn movements(
     for adjustment in records.adjustments {
         if adjustment.account() == account {
             lines.push((
+                adjustment.cycle(),
                 adjustment.date(),
                 MovementKind::Adjustment {
                     reason: adjustment.reason().to_string(),
@@ -97,12 +105,13 @@ pub fn movements(
         }
     }
     // Stable: within a day, the order above.
-    lines.sort_by_key(|(date, _, _)| *date);
+    lines.sort_by_key(|(cycle, date, _, _)| (*cycle, *date));
     let mut balance = money_account.opening_balance;
     let mut movements = Vec::with_capacity(lines.len());
-    for (date, kind, amount) in lines {
+    for (cycle, date, kind, amount) in lines {
         balance = balance.checked_add(amount)?;
         movements.push(Movement {
+            cycle,
             date,
             kind,
             amount,

@@ -62,7 +62,7 @@ fn the_checking_account_lists_its_movements_with_the_balance_after_each() {
     assert!(movement_lines(book, &movements, Period::Cycle(1)).is_empty());
     // The last line agrees with the balance the summary shows.
     assert_eq!(
-        session.balance(CHECKING, d(2027, 3, 10)).unwrap(),
+        session.balance(CHECKING, usize::MAX).unwrap(),
         reais(726_550)
     );
 }
@@ -107,29 +107,27 @@ fn budgets_are_listed_cycle_by_cycle_for_the_sections_that_have_one() {
 }
 
 #[test]
-fn a_launch_shows_what_is_left_of_the_budget_it_counts_against() {
+fn a_launch_goes_in_todays_cycle_and_shows_what_is_left_of_its_budget() {
     let session = demo();
     let book = session.fiscal_year().unwrap();
-    let today = d(2027, 3, 10);
+    // Today, 10-Mar, is in cycle 3.
+    assert_eq!(session.suggested_cycle(DEBIT), Some(2));
     assert_eq!(
-        budget_hint(&session, book, DEBIT, today).as_deref(),
+        budget_hint(&session, book, DEBIT, 2).as_deref(),
         Some("Gastos Dia-a-Dia - Débito — Ciclo 3 · 24/Fev a 23/Mar: restam R$ 565,50")
     );
-    // A card purchase made today goes to the open statement, paid in the next cycle.
+    // A card purchase goes, unless the user picks another cycle, in the next one: its
+    // statement is the open one.
+    assert_eq!(session.suggested_cycle(CREDIT), Some(3));
     assert_eq!(
-        budget_hint(&session, book, CREDIT, today).as_deref(),
+        budget_hint(&session, book, CREDIT, 3).as_deref(),
         Some(
             "Gastos Dia-a-Dia - Crédito — fatura paga no Ciclo 4 · 24/Mar a 23/Abr: \
              restam R$ 1.200,00"
         )
     );
     // Principal has no budget.
-    assert_eq!(budget_hint(&session, book, PRINCIPAL, today), None);
-    // A card purchase in the last cycle belongs to the next year.
-    assert_eq!(
-        budget_hint(&session, book, CREDIT, d(2027, 12, 1)).as_deref(),
-        Some("Esta data não conta em nenhum ciclo deste exercício.")
-    );
+    assert_eq!(budget_hint(&session, book, PRINCIPAL, 2), None);
 }
 
 #[test]
@@ -138,6 +136,7 @@ fn the_launch_form_keeps_its_section_and_date_and_says_what_was_recorded() {
         draft: Some(oeconomicae_ui_egui::cycle::EntryDraft {
             id: None,
             section: Some(DEBIT.to_string()),
+            cycle: 2,
             date: "10/03/2027".to_string(),
             description: "Padaria ".to_string(),
             flow: oeconomicae_model::Flow::Out,

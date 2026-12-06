@@ -23,13 +23,26 @@ const CHECKING_28: &str = "00000000-0000-0000-0000-000000000110";
 const CARD_28: &str = "00000000-0000-0000-0000-000000000112";
 const PRINCIPAL_28: &str = "00000000-0000-0000-0000-000000000120";
 const CREDIT_28: &str = "00000000-0000-0000-0000-000000000122";
+const CYCLE_1: &str = "00000000-0000-0000-0000-000000000002";
+const CYCLE_3: &str = "00000000-0000-0000-0000-000000000004";
+const CYCLE_28_1: &str = "00000000-0000-0000-0000-000000000102";
+const CYCLE_28_2: &str = "00000000-0000-0000-0000-000000000103";
 
 fn brl(text: &str) -> Money {
     Money::from_decimal_str(text, CurrencyCode::BRL).unwrap()
 }
 
-fn entry(id: u32, section: &str, date: &str, what: &str, flow: &str, amount: &str) -> Value {
-    json!({"id": format!("00000000-0000-0000-0000-{id:012}"), "section_id": section,
+fn entry(
+    id: u32,
+    cycle: &str,
+    section: &str,
+    date: &str,
+    what: &str,
+    flow: &str,
+    amount: &str,
+) -> Value {
+    json!({"id": format!("00000000-0000-0000-0000-{id:012}"), "cycle_id": cycle,
+           "section_id": section,
            "date": date, "description": what, "flow": flow, "planned": amount,
            "settled_amount": amount, "settled_at": date, "statement_id": null,
            "installment_plan_id": null, "installment_number": null, "installment_count": null,
@@ -37,15 +50,15 @@ fn entry(id: u32, section: &str, date: &str, what: &str, flow: &str, amount: &st
 }
 
 /// 2027 in three cycles, all closed when `closed`: 1.500,00 in the checking account, a salary of
-/// 5.000,00 and a sofa bought in five parcels of 100,00 in February, the first paid on 28-Feb
-/// (unpaid when `unpaid`).
+/// 5.000,00 and a sofa bought in five parcels of 100,00 in February, the first in cycle 3, paid
+/// on 28-Feb (unpaid when `unpaid`).
 fn year_2027(closed: bool, unpaid: bool) -> String {
     let closed_at = if closed {
         json!("2027-03-25T09:00:00+00:00")
     } else {
         Value::Null
     };
-    let mut parcel = entry(81, CREDIT, "2027-02-10", "Sofá", "out", "100.00");
+    let mut parcel = entry(81, CYCLE_3, CREDIT, "2027-02-10", "Sofá", "out", "100.00");
     parcel["installment_plan_id"] = json!(PLAN);
     parcel["installment_number"] = json!(1);
     parcel["installment_count"] = json!(5);
@@ -58,9 +71,9 @@ fn year_2027(closed: bool, unpaid: bool) -> String {
         "id": YEAR_2027, "household_id": HOUSEHOLD, "label": 2027, "state": "operating",
         "copied_from": null,
         "cycles": [
-            {"id": "00000000-0000-0000-0000-000000000002", "start_date": "2026-12-24", "end_date": "2027-01-23", "closed_at": "2027-01-24T09:00:00+00:00"},
+            {"id": CYCLE_1, "start_date": "2026-12-24", "end_date": "2027-01-23", "closed_at": "2027-01-24T09:00:00+00:00"},
             {"id": "00000000-0000-0000-0000-000000000003", "start_date": "2027-01-24", "end_date": "2027-02-23", "closed_at": "2027-02-24T09:00:00+00:00"},
-            {"id": "00000000-0000-0000-0000-000000000004", "start_date": "2027-02-24", "end_date": "2027-03-23", "closed_at": closed_at},
+            {"id": CYCLE_3, "start_date": "2027-02-24", "end_date": "2027-03-23", "closed_at": closed_at},
         ],
         "money_accounts": [
             {"id": CHECKING, "name": "Conta", "kind": "checking", "closing_day": null,
@@ -81,7 +94,10 @@ fn year_2027(closed: bool, unpaid: bool) -> String {
             {"id": PLAN, "section_id": CREDIT, "purchase_date": "2027-02-10",
              "description": "Sofá", "total": "500.00", "installment_count": 5},
         ],
-        "entries": [entry(70, PRINCIPAL, "2027-01-05", "Salário", "in", "5000.00"), parcel],
+        "entries": [
+            entry(70, CYCLE_1, PRINCIPAL, "2027-01-05", "Salário", "in", "5000.00"),
+            parcel,
+        ],
         "transfers": [], "adjustments": [],
     }])
     .to_string()
@@ -100,8 +116,8 @@ fn year_2028(keep_credit: bool) -> String {
         "id": YEAR_2028, "household_id": HOUSEHOLD, "label": 2028, "state": "configuring",
         "copied_from": YEAR_2027,
         "cycles": [
-            {"id": "00000000-0000-0000-0000-000000000102", "start_date": "2027-03-24", "end_date": "2027-04-23", "closed_at": null},
-            {"id": "00000000-0000-0000-0000-000000000103", "start_date": "2027-04-24", "end_date": "2027-05-23", "closed_at": null},
+            {"id": CYCLE_28_1, "start_date": "2027-03-24", "end_date": "2027-04-23", "closed_at": null},
+            {"id": CYCLE_28_2, "start_date": "2027-04-24", "end_date": "2027-05-23", "closed_at": null},
         ],
         "money_accounts": [
             {"id": CHECKING_28, "name": "Conta", "kind": "checking", "closing_day": null,
@@ -225,13 +241,13 @@ fn starting_takes_the_parcels_still_to_pay() {
     assert_eq!(plans[0]["installment_count"], 5);
     assert_eq!(plans[0]["fiscal_year_id"], YEAR_2028);
 
-    // Parcels 2 and 3 are paid in 2028's two cycles; 4 and 5 wait for 2029. Parcel 2 is dated
-    // in the cycle before (2027's last, in 2028's lead-in), like any card purchase.
+    // Parcels 2 and 3 go in 2028's two cycles, dated on the purchase; 4 and 5 wait for 2029.
     let parcels = args["p_parcels"].as_array().unwrap();
     let numbers: Vec<_> = parcels.iter().map(|p| &p["installment_number"]).collect();
     assert_eq!(numbers, [2, 3]);
-    assert_eq!(parcels[0]["date"], "2027-02-24");
-    assert_eq!(parcels[1]["date"], "2027-03-24");
+    assert_eq!(parcels[0]["cycle_id"], CYCLE_28_1);
+    assert_eq!(parcels[1]["cycle_id"], CYCLE_28_2);
+    assert!(parcels.iter().all(|p| p["date"] == "2027-02-10"));
     assert!(parcels.iter().all(|p| p["planned"] == "100.00"
         && p["section_id"] == CREDIT_28
         && p["installment_plan_id"] == plans[0]["id"]));

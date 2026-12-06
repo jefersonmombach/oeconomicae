@@ -1252,21 +1252,15 @@ impl Session {
         )?)
     }
 
-    /// The entries of `section` that count in cycle `cycle`, by date (a card entry counts in the
-    /// cycle its statement is paid in; one not yet on a statement, in the next cycle).
+    /// The entries of `section` in cycle `cycle`, by date.
     pub fn entries_in(&self, section: SectionId, cycle: usize) -> Vec<Entry> {
-        let Some((year, data)) = self.year.as_ref() else {
+        let Some(data) = self.year_data() else {
             return Vec::new();
         };
-        let records = data.records();
         let mut entries: Vec<Entry> = data
             .entries
             .iter()
-            .filter(|e| e.section == section)
-            .filter(|e| {
-                oeconomicae_analytics::entry_cycle(year, &records, e)
-                    .is_ok_and(|c| c == Some(cycle))
-            })
+            .filter(|e| e.section == section && e.cycle == cycle)
             .cloned()
             .collect();
         entries.sort_by_key(|e| (e.date, e.id));
@@ -1288,17 +1282,30 @@ impl Session {
         )?)
     }
 
-    /// The cycle whose budget a new entry dated `date` in `section` counts against (for a card
-    /// section, the open statement's); `None` when it falls outside the loaded year.
-    pub fn budget_cycle_for(
-        &self,
-        section: SectionId,
-        date: CivilDate,
-    ) -> Result<Option<usize>, EngineError> {
-        let (year, _) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
-        Ok(oeconomicae_analytics::budget_cycle_for(
-            year, section, date,
-        )?)
+    /// The cycle a new entry in `section` goes in unless the user picks another: today's (the
+    /// first before the year, the last after it), or for a card section the next one, whose
+    /// statement is still open. `None` without a loaded year with cycles.
+    pub fn suggested_cycle(&self, section: SectionId) -> Option<usize> {
+        let year = self.fiscal_year()?;
+        let calendar = year.calendar();
+        let last = calendar.cycles().len().checked_sub(1)?;
+        let today = self.today();
+        let current = calendar.cycle_index_of(today).unwrap_or(
+            if calendar.start().is_some_and(|start| today < start) {
+                0
+            } else {
+                last
+            },
+        );
+        let card = year
+            .config()
+            .section(section)
+            .is_some_and(|s| s.settlement == oeconomicae_model::Settlement::OnStatementPayment);
+        Some(if card {
+            current.saturating_add(1).min(last)
+        } else {
+            current
+        })
     }
 
     /// The usual closing and due dates of `card`'s statement paid in cycle `cycle` (from the
@@ -1343,14 +1350,15 @@ impl Session {
         )?)
     }
 
-    /// Balance of `account` at the end of `as_of`.
-    pub fn balance(&self, account: AccountId, as_of: CivilDate) -> Result<Money, EngineError> {
+    /// Balance of `account` at the end of cycle `through` (`usize::MAX`: with everything
+    /// settled so far).
+    pub fn balance(&self, account: AccountId, through: usize) -> Result<Money, EngineError> {
         let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
         Ok(oeconomicae_analytics::balance(
             year,
             &data.records(),
             account,
-            as_of,
+            through,
         )?)
     }
 

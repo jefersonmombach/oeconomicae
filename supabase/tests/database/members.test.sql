@@ -55,9 +55,10 @@ select is((select count(*) from public.household_invites), 1::bigint, 'his invit
 
 -- What a member may do --------------------------------------------------------------------------
 
-select lives_ok($$ insert into public.entries (id, household_id, fiscal_year_id, section_id, date, description, flow, planned)
+select lives_ok($$ insert into public.entries (id, household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
   select '5e000000-0000-4000-8000-000000000001', household, '1e000000-0000-4000-8000-000000002027',
-    '4e000000-0000-4000-8000-000000000001', '2027-01-05', 'Luz', 'out', 180.00 from ids $$,
+    '2e000000-0000-4000-8000-000000000001', '4e000000-0000-4000-8000-000000000001', '2027-01-05', 'Luz', 'out',
+    180.00 from ids $$,
   'a member records entries');
 select is((select created_by from public.entries), 'eeeeeeee-0000-4000-8000-000000000002'::uuid,
   'the entry knows who created it');

@@ -1,5 +1,9 @@
 //! Operational records of a fiscal year: entries, transfers, budgets, installment plans, card
 //! statements and balance adjustments (`docs/sheets/gemini.md` §2.1, §2.4, §3).
+//!
+//! Entries, transfers, adjustments and statements belong to the cycle they were recorded in (an
+//! index into the year's cycles, which never lose one); their dates only inform (decided by the
+//! owner on 2026-12-06, `gemini.md` §5).
 
 use oeconomicae_money::Money;
 use oeconomicae_time::CivilDate;
@@ -64,7 +68,9 @@ pub struct Settled {
 pub struct Entry {
     pub id: EntryId,
     pub section: SectionId,
-    /// The date that places the entry in a cycle (purchase date for card entries).
+    /// The cycle it counts in; for a card purchase on a statement, the statement's.
+    pub cycle: usize,
+    /// Informative (the purchase date for card entries); any day.
     pub date: CivilDate,
     pub description: String,
     pub flow: Flow,
@@ -83,6 +89,7 @@ impl Entry {
     pub fn planned(
         id: EntryId,
         section: SectionId,
+        cycle: usize,
         date: CivilDate,
         description: impl Into<String>,
         flow: Flow,
@@ -94,6 +101,7 @@ impl Entry {
         Ok(Self {
             id,
             section,
+            cycle,
             date,
             description,
             flow,
@@ -147,6 +155,7 @@ impl Entry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transfer {
     id: TransferId,
+    cycle: usize,
     date: CivilDate,
     from: AccountId,
     to: AccountId,
@@ -156,6 +165,7 @@ pub struct Transfer {
 impl Transfer {
     pub fn new(
         id: TransferId,
+        cycle: usize,
         date: CivilDate,
         from: AccountId,
         to: AccountId,
@@ -167,6 +177,7 @@ impl Transfer {
         positive(amount, "transfer amount")?;
         Ok(Self {
             id,
+            cycle,
             date,
             from,
             to,
@@ -176,6 +187,10 @@ impl Transfer {
 
     pub const fn id(self) -> TransferId {
         self.id
+    }
+
+    pub const fn cycle(self) -> usize {
+        self.cycle
     }
 
     pub const fn date(self) -> CivilDate {
@@ -309,6 +324,8 @@ impl InstallmentPlan {
 pub struct Statement {
     id: StatementId,
     card: AccountId,
+    /// The cycle it is paid in, with every purchase on it.
+    cycle: usize,
     closing: CivilDate,
     due: CivilDate,
     paid: Option<Settled>,
@@ -318,6 +335,7 @@ impl Statement {
     pub fn new(
         id: StatementId,
         card: AccountId,
+        cycle: usize,
         closing: CivilDate,
         due: CivilDate,
     ) -> Result<Self, ModelError> {
@@ -327,6 +345,7 @@ impl Statement {
         Ok(Self {
             id,
             card,
+            cycle,
             closing,
             due,
             paid: None,
@@ -339,6 +358,10 @@ impl Statement {
 
     pub const fn card(self) -> AccountId {
         self.card
+    }
+
+    pub const fn cycle(self) -> usize {
+        self.cycle
     }
 
     pub const fn closing(self) -> CivilDate {
@@ -369,6 +392,7 @@ impl Statement {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Adjustment {
     id: AdjustmentId,
+    cycle: usize,
     date: CivilDate,
     account: AccountId,
     /// Signed correction.
@@ -379,6 +403,7 @@ pub struct Adjustment {
 impl Adjustment {
     pub fn new(
         id: AdjustmentId,
+        cycle: usize,
         date: CivilDate,
         account: AccountId,
         amount: Money,
@@ -391,6 +416,7 @@ impl Adjustment {
         }
         Ok(Self {
             id,
+            cycle,
             date,
             account,
             amount,
@@ -400,6 +426,10 @@ impl Adjustment {
 
     pub const fn id(&self) -> AdjustmentId {
         self.id
+    }
+
+    pub const fn cycle(&self) -> usize {
+        self.cycle
     }
 
     pub const fn date(&self) -> CivilDate {

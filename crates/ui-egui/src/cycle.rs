@@ -96,8 +96,9 @@ pub fn default_account(book: &FiscalYearBook) -> Option<AccountId> {
         .or_else(|| config.accounts.iter().find(|a| !a.is_card()).map(|a| a.id))
 }
 
-/// The date "Executado" records: today, kept inside the cycle being viewed, so the item counts
-/// in that cycle's balance.
+/// The date an item of the cycle being viewed is given unless the user types another (and the
+/// date "Executado" records): today, kept inside the cycle. Only informative: an item counts in
+/// its cycle whatever its date.
 pub fn execute_date(cycle: Cycle, today: CivilDate) -> CivilDate {
     today.clamp(cycle.start(), cycle.end())
 }
@@ -106,12 +107,6 @@ pub fn execute_date(cycle: Cycle, today: CivilDate) -> CivilDate {
 pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<Row>, EngineError> {
     let book = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     let config = book.config();
-    let range = book
-        .calendar()
-        .cycles()
-        .get(cycle)
-        .copied()
-        .ok_or(EngineError::NoFiscalYear)?;
     let totals = session.cycle_totals(account, cycle)?;
     let name_of = |id: AccountId| {
         config
@@ -142,7 +137,7 @@ pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<R
     }
 
     if let Some(data) = session.year_data() {
-        for transfer in data.transfers.iter().filter(|t| range.contains(t.date())) {
+        for transfer in data.transfers.iter().filter(|t| t.cycle() == cycle) {
             let kind = RowKind::Transfer {
                 id: transfer.id().to_string(),
             };
@@ -237,6 +232,9 @@ pub struct EntryDraft {
     pub id: Option<String>,
     /// Its section (id).
     pub section: Option<String>,
+    /// The cycle it belongs to (index).
+    pub cycle: usize,
+    /// Informative: any day.
     pub date: String,
     pub description: String,
     pub flow: Flow,
@@ -244,11 +242,12 @@ pub struct EntryDraft {
 }
 
 impl EntryDraft {
-    /// A new item in `section`, dated `date`.
-    pub fn new_in(section: Option<String>, date: CivilDate, flow: Flow) -> Self {
+    /// A new item in `section` and cycle `cycle`, dated `date`.
+    pub fn new_in(section: Option<String>, cycle: usize, date: CivilDate, flow: Flow) -> Self {
         Self {
             id: None,
             section,
+            cycle,
             date: format::date(date),
             description: String::new(),
             flow,
@@ -260,6 +259,7 @@ impl EntryDraft {
         Self {
             id: Some(entry.id.to_string()),
             section: Some(entry.section.to_string()),
+            cycle: entry.cycle,
             date: format::date(entry.date),
             description: entry.description.clone(),
             flow: entry.flow,
@@ -270,6 +270,7 @@ impl EntryDraft {
     /// The command (`entry.add` or `entry.update`) and its params.
     pub fn command(&self) -> Result<(&'static str, Value), String> {
         let mut params = json!({
+            "cycle": self.cycle,
             "date": format::parse_date(&self.date)?,
             "description": self.description,
             "flow": match self.flow {
@@ -294,6 +295,8 @@ impl EntryDraft {
 /// A transfer being added.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TransferDraft {
+    /// The cycle it belongs to (index).
+    pub cycle: usize,
     pub from: Option<String>,
     pub to: Option<String>,
     pub date: String,
@@ -304,6 +307,7 @@ impl TransferDraft {
     /// Params of `transfer.add`.
     pub fn params(&self) -> Result<Value, String> {
         Ok(json!({
+            "cycle": self.cycle,
             "date": format::parse_date(&self.date)?,
             "from": self.from.as_deref().ok_or("escolha a conta de origem")?,
             "to": self.to.as_deref().ok_or("escolha a conta de destino")?,
@@ -387,6 +391,29 @@ fn send(session: &mut Session, state: &mut CycleState, id: &str, params: Result<
     state.error = result.err();
 }
 
+/// Picks one of the year's open cycles into `cycle` (a record moves only between open cycles).
+pub(crate) fn cycle_choice(
+    ui: &mut egui::Ui,
+    session: &Session,
+    book: &FiscalYearBook,
+    cycle: &mut usize,
+    salt: &str,
+) {
+    let cycles = book.calendar().cycles();
+    let shown = cycles
+        .get(*cycle)
+        .map_or_else(String::new, |range| format::cycle(*cycle, *range));
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for (index, range) in cycles.iter().enumerate() {
+                if !session.is_cycle_closed(index) {
+                    ui.selectable_value(cycle, index, format::cycle(index, *range));
+                }
+            }
+        });
+}
+
 /// An amount right-aligned in a table cell, in the over-budget colour when negative (it also
 /// has its minus sign); empty for `None`.
 pub(crate) fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Tokens) {
@@ -464,8 +491,10 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
             }
         }
         if editable {
-            principal_form(ui, session, state, tokens, &book, account, range, today);
-            transfer_form(ui, session, state, tokens, &book, range, today);
+            principal_form(
+                ui, session, state, tokens, &book, account, cycle, range, today,
+            );
+            transfer_form(ui, session, state, tokens, &book, cycle, range, today);
         }
         ui.add_space(10.0);
         subsheets(
@@ -655,6 +684,7 @@ fn principal_form(
     tokens: Tokens,
     book: &FiscalYearBook,
     account: AccountId,
+    cycle: usize,
     range: Cycle,
     today: CivilDate,
 ) {
@@ -669,6 +699,7 @@ fn principal_form(
     if state.entry.is_none() && ui.button("Novo item no Principal").clicked() {
         state.entry = Some(EntryDraft::new_in(
             principal.first().map(|s| s.id.to_string()),
+            cycle,
             execute_date(range, today),
             Flow::Out,
         ));
@@ -703,6 +734,9 @@ fn principal_form(
                 }
                 ui.label("Descrição");
                 ui.text_edit_singleline(&mut draft.description);
+                ui.end_row();
+                ui.label("Ciclo");
+                cycle_choice(ui, session, book, &mut draft.cycle, "entry_cycle");
                 ui.end_row();
                 ui.label("Data");
                 ui.add(
@@ -744,12 +778,14 @@ fn principal_form(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn transfer_form(
     ui: &mut egui::Ui,
     session: &mut Session,
     state: &mut CycleState,
     tokens: Tokens,
     book: &FiscalYearBook,
+    cycle: usize,
     range: Cycle,
     today: CivilDate,
 ) {
@@ -764,6 +800,7 @@ fn transfer_form(
     }
     if state.transfer.is_none() && ui.button("Nova transferência").clicked() {
         state.transfer = Some(TransferDraft {
+            cycle,
             date: format::date(execute_date(range, today)),
             ..TransferDraft::default()
         });
@@ -876,41 +913,33 @@ fn subsheets(
                 if card {
                     ui.colored_label(
                         tokens.text_muted,
-                        "Compras pagas na fatura deste ciclo. As compras feitas agora vão para a fatura aberta.",
+                        "Compras pagas na fatura deste ciclo; as lançadas aqui entram nela.",
                     );
-                    let next = cycle.saturating_add(1);
-                    if let Ok(Some(open)) = session.budget_status(section.id, next) {
-                        ui.label(format!(
-                            "Fatura aberta (ciclo {}): orçamento R$ {}, gasto R$ {}, resta R$ {}",
-                            next + 1,
-                            format::amount(open.budget),
-                            format::amount(open.spent),
-                            format::amount(open.remaining)
-                        ));
-                    }
                 }
-                egui::Grid::new(format!("entries_{id}")).striped(true).show(ui, |ui| {
-                    for entry in &entries {
-                        ui.label(format::date(entry.date));
-                        let response = ui.label(&entry.description);
-                        hover_authorship(response, session, entry.id);
-                        let amount = match entry.flow {
-                            Flow::Out => entry.planned,
-                            Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),
-                        };
-                        money_cell(ui, Some(amount), tokens);
-                        let removable = editable && !(card && entry.is_settled());
-                        if removable && ui.small_button("Remover").clicked() {
-                            let entry_id = entry.id.to_string();
-                            send(session, state, "entry.remove", Ok(json!({"id": entry_id})));
+                egui::Grid::new(format!("entries_{id}"))
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for entry in &entries {
+                            ui.label(format::date(entry.date));
+                            let response = ui.label(&entry.description);
+                            hover_authorship(response, session, entry.id);
+                            let amount = match entry.flow {
+                                Flow::Out => entry.planned,
+                                Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),
+                            };
+                            money_cell(ui, Some(amount), tokens);
+                            let removable = editable && !(card && entry.is_settled());
+                            if removable && ui.small_button("Remover").clicked() {
+                                let entry_id = entry.id.to_string();
+                                send(session, state, "entry.remove", Ok(json!({"id": entry_id})));
+                            }
+                            ui.end_row();
                         }
-                        ui.end_row();
-                    }
-                });
+                    });
                 if !editable {
                     return;
                 }
-                spending_form(ui, session, state, &id, range, today);
+                spending_form(ui, session, state, &id, cycle, range, today);
                 if status.is_some() {
                     budget_form(ui, session, state, &id, cycle);
                 }
@@ -923,12 +952,14 @@ fn spending_form(
     session: &mut Session,
     state: &mut CycleState,
     section: &str,
+    cycle: usize,
     range: Cycle,
     today: CivilDate,
 ) {
     let mut draft = state.spending.remove(section).unwrap_or_else(|| {
         EntryDraft::new_in(
             Some(section.to_string()),
+            cycle,
             execute_date(range, today),
             Flow::Out,
         )
@@ -1013,7 +1044,7 @@ fn close_form(
         );
         return;
     }
-    let computed = session.balance(account, range.end());
+    let computed = session.balance(account, cycle);
     if state.close.is_none() && ui.button("Fechar ciclo").clicked() {
         state.close = Some(CloseDraft::default());
     }

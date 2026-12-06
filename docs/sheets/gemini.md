@@ -69,7 +69,7 @@ Configuração da planilha atual, como exemplo:
 ### 3.1 Ciclos Personalizados (em vez de meses-calendário fixos)
 - O controle anual é dividido em **ciclos customizáveis** (ex.: `24/Dez a 27/Jan`, `28/Jan a 24/Fev`, `25/Fev a 26/Mar`), alinhados ao recebimento do salário, fechamento de faturas e gastos de combustível.
 - Os ciclos de um exercício são **contíguos e não se sobrepõem**: cada dia pertence a exatamente um ciclo. (A planilha 2027 tem falhas nisso, por exemplo 28-Jul fora de qualquer aba e 27–28-Ago em duas; o sistema não deve permitir.)
-- **Todo lançamento tem data**; o ciclo é derivado da data. (A planilha não registra datas, só o ciclo.)
+- **Todo lançamento pertence ao ciclo em que foi incluído**; a data é só informativa e pode ser qualquer dia (decisão de 2026-12-06, seção 5). (A planilha não registra datas, só o ciclo.)
 - O saldo inicial do primeiro ciclo é informado manualmente para bater com o saldo bancário real. Nos ciclos seguintes, o **Saldo Transferido do Ciclo Anterior** é calculado automaticamente a partir do fechamento do ciclo anterior. O saldo passa inteiro: a antiga linha "Poupança" da planilha (que separava a sobra do mês) não é mais usada e não entra no sistema.
 
 ### 3.2 Estrutura da Visão "Planilha" por Ciclo
@@ -139,7 +139,7 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - O app começa do zero: a planilha 2027 não é importada.
   - Tudo o que é do cartão (compras avulsas de `Crédito`, parcelas e assinaturas) é efetivado no pagamento da fatura. O saldo disponível no orçamento de Crédito vem do planejamento e cai a cada compra lançada; as compras do ciclo atual consomem o orçamento da fatura aberta (ciclo seguinte).
   - Contas iniciais: conta corrente Bradesco, um cartão e a conta Fundo de Reserva.
-  - Ciclos contíguos, sem sobreposição; todo lançamento tem data.
+  - Ciclos contíguos, sem sobreposição; todo lançamento tem data (só informativa desde 2026-12-06).
   - **Sem partidas dobradas:** o sistema não usa plano de contas, contas contábeis, razão, balancete nem DRE formal. No lugar: contas de dinheiro, seções configuráveis, lançamentos, transferências atômicas e as regras de segurança da seção 2.4. Isto substitui o pedido de partidas dobradas do `original.txt`.
   - **Seções configuráveis:** todas as seções (com contas de dinheiro, ciclos e modelos recorrentes) são configuradas antes do início da operação do exercício, ficam congeladas durante o exercício e podem ser ajustadas anualmente, sem alterar exercícios passados.
 - 2026-12-04 (virada do exercício):
@@ -155,5 +155,11 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - Enquanto está reaberto, ninguém lança (lançamentos, transferências, orçamentos, faturas). O dono retoma a operação, e a configuração é validada de novo, como no início.
   - Só muda o que não reescreve o passado: contas e seções que já têm lançamentos (ou orçamentos, parcelamentos, faturas, transferências, ajustes, ciclos fechados) só mudam de nome, e as seções também de ordem e exibição; elas não são removidas. Os ciclos existentes ficam como estão; novos ciclos só depois do último (mudado em 2026-12-06, abaixo). Modelos recorrentes, contas e seções novas, e o que ainda não foi usado mudam à vontade.
 - 2026-12-06 (datas dos ciclos no exercício reaberto):
-  - Com o exercício reaberto, o dono muda as datas de início e fim dos ciclos ainda abertos. Cada ciclo continua o mesmo (o orçamento definido para ele fica com ele); um lançamento passa a pertencer ao ciclo em que sua data cai.
-  - Ciclo fechado não muda. O exercício começa no mesmo dia e não termina antes, para que nenhum lançamento fique fora dele; os ciclos continuam contíguos, nenhum é removido e os novos vão depois do último.
+  - Com o exercício reaberto, o dono muda as datas de início e fim dos ciclos ainda abertos. Cada ciclo continua o mesmo (o orçamento definido para ele fica com ele, e os lançamentos também, pela decisão abaixo).
+  - Ciclo fechado não muda. O exercício começa no mesmo dia; os ciclos continuam contíguos, nenhum é removido e os novos vão depois do último. Na primeira versão desta decisão o exercício também não terminava antes, porque o lançamento seguia a data; mudado no mesmo dia pelo dono (abaixo).
+- 2026-12-06 (lançamentos presos ao ciclo):
+  - Lançamentos, transferências, ajustes e faturas pertencem ao ciclo em que o usuário os inclui, não ao ciclo em que a data cai. A data é só informativa e pode ser qualquer dia, até fora do exercício. Uma compra no cartão que está numa fatura fica no ciclo da fatura.
+  - O lançamento pode mudar de ciclo, entre ciclos abertos. Mover uma compra para a próxima fatura a leva para o ciclo dessa fatura.
+  - A fatura tem ciclo próprio, escolhido ao abri-la (o padrão é o ciclo do vencimento); um cartão tem uma fatura por ciclo. As parcelas de uma compra parcelada vão uma por ciclo a partir do ciclo da primeira, todas com a data da compra.
+  - O saldo de um ciclo soma os registros efetivados dele e dos anteriores. Ciclo fechado trava os registros que estão nele.
+  - Com o exercício reaberto, ele pode terminar antes: nenhum registro fica fora dos seus ciclos.

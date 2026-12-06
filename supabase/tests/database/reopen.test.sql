@@ -27,9 +27,9 @@ insert into public.sections (id, household_id, fiscal_year_id, name, position, d
   ('4f000000-0000-4000-8000-000000000001', 'af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001', 'Principal', 0, 'principal_rows', 'both', '3f000000-0000-4000-8000-000000000001', 'on_execute', null),
   ('4f000000-0000-4000-8000-000000000002', 'af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001', 'Lazer', 1, 'subsheet', 'out', '3f000000-0000-4000-8000-000000000001', 'immediate', 100.00);
 select public.start_fiscal_year('1f000000-0000-4000-8000-000000000001');
-insert into public.entries (id, household_id, fiscal_year_id, section_id, date, description, flow, planned) values
+insert into public.entries (id, household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned) values
   ('5f000000-0000-4000-8000-000000000001', 'af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
-   '4f000000-0000-4000-8000-000000000001', '2031-01-05', 'Luz', 'out', 200.00);
+   '2f000000-0000-4000-8000-000000000001', '4f000000-0000-4000-8000-000000000001', '2031-01-05', 'Luz', 'out', 200.00);
 
 -- Who and when ------------------------------------------------------------------------------
 
@@ -61,9 +61,9 @@ select throws_like($$ select public.reopen_fiscal_year('1f000000-0000-4000-8000-
 
 -- Nothing is recorded meanwhile -------------------------------------------------------------
 
-select throws_like($$ insert into public.entries (household_id, fiscal_year_id, section_id, date, description, flow, planned)
+select throws_like($$ insert into public.entries (household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
   values ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
-          '4f000000-0000-4000-8000-000000000002', '2031-01-06', 'Cinema', 'out', 50.00) $$,
+          '2f000000-0000-4000-8000-000000000001', '4f000000-0000-4000-8000-000000000002', '2031-01-06', 'Cinema', 'out', 50.00) $$,
   '%records change only while it is operating%', 'no entry while the year is reopened');
 delete from public.fiscal_years where id = '1f000000-0000-4000-8000-000000000001';
 select is((select count(*) from public.fiscal_years where id = '1f000000-0000-4000-8000-000000000001'),
@@ -95,7 +95,8 @@ select lives_ok($$ insert into public.recurring_templates (household_id, fiscal_
   values ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
           '4f000000-0000-4000-8000-000000000001', 'Água', 'out', 90.00) $$, 'templates change freely');
 
--- Cycles keep their ids and the year its first day; open cycles move (2026-12-06) -----------
+-- Cycles keep their ids and the year its first day; open cycles move, and the year may end
+-- earlier: records keep their cycles (2026-12-06) ----------------------------------------------
 
 select throws_like($$ delete from public.cycles where id = '2f000000-0000-4000-8000-000000000002' $$,
   '%keeps its cycles%', 'a cycle is not removed');
@@ -107,10 +108,10 @@ select throws_like($$ insert into public.cycles (household_id, fiscal_year_id, s
   '%keeps its cycles%', 'no cycle goes before the others');
 select throws_like($$ update public.cycles set start_date = '2031-01-02' where id = '2f000000-0000-4000-8000-000000000001' $$,
   '%starts on the same day%', 'the year starts on the same day');
-select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
+select lives_ok($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
   '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-31"},
     {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-02-01", "end_date": "2031-02-20"}]') $$,
-  '%does not end earlier%', 'nor does it end earlier');
+  'it may end earlier');
 select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
   '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-20"},
     {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-01-25", "end_date": "2031-02-28"}]') $$,
@@ -154,17 +155,17 @@ select lives_ok($$ select public.resume_fiscal_year('1f000000-0000-4000-8000-000
   'the adjusted year resumes');
 select is((select state::text from public.fiscal_years where id = '1f000000-0000-4000-8000-000000000001'),
   'operating', 'the year operates again');
-select lives_ok($$ insert into public.entries (household_id, fiscal_year_id, section_id, date, description, flow, planned)
+select lives_ok($$ insert into public.entries (household_id, fiscal_year_id, cycle_id, section_id, date, description, flow, planned)
   values ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
-          '4f000000-0000-4000-8000-000000000002', '2031-03-06', 'Cinema', 'out', 50.00) $$,
+          '2f000000-0000-4000-8000-000000000013', '4f000000-0000-4000-8000-000000000002', '2031-03-06', 'Cinema', 'out', 50.00) $$,
   'entries are recorded again, in the new cycle too');
 
 -- Cycles changed row by row are checked when the year resumes ---------------------------------
 
 select public.reopen_fiscal_year('1f000000-0000-4000-8000-000000000001');
 update public.cycles set end_date = '2031-03-05' where id = '2f000000-0000-4000-8000-000000000013';
-select throws_like($$ select public.resume_fiscal_year('1f000000-0000-4000-8000-000000000001') $$,
-  '%records after its last cycle ends%', 'no record is left after the year ends');
+select is((select cycle_id from public.entries where description = 'Cinema'),
+  '2f000000-0000-4000-8000-000000000013'::uuid, 'a record dated after the new end keeps its cycle');
 update public.cycles set end_date = '2031-03-31' where id = '2f000000-0000-4000-8000-000000000013';
 select public.create_fiscal_year('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000002032', 2032,
   '[{"id": "2f000000-0000-4000-8000-000000002032", "start_date": "2031-04-05", "end_date": "2031-05-31"}]');

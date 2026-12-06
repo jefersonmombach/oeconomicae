@@ -74,11 +74,11 @@ which the Data API does not expose.
 | `sections` | name, `position`, `display`, `direction`, `means_account_id`, `settlement`, default `budget` (null = no budget), `installments_allowed` |
 | `recurring_templates` | section, description, flow, estimated amount |
 | `budgets` | cycle, section, amount (overrides the section's default) |
-| `statements` | card account, closing and due dates; `paid_amount` and `paid_at`, set by `pay_statement` |
+| `statements` | cycle (one per card and cycle), card account, closing and due dates; `paid_amount` and `paid_at`, set by `pay_statement` |
 | `installment_plans` | section, purchase date, description, total, `installment_count` (2 to 120) |
-| `entries` | section, date, description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count, `checked` (checked against the card statement), `created_by` and `updated_by` (stamped by a trigger) |
-| `transfers` | date, from account, to account, amount |
-| `adjustments` | account, date, amount, reason |
+| `entries` | cycle (a card purchase on a statement: the statement's), section, date (informative), description, flow, planned amount, `settled_amount` and `settled_at` (null while planned), statement, installment plan, number and count, `checked` (checked against the card statement), `created_by` and `updated_by` (stamped by a trigger) |
+| `transfers` | cycle, date (informative), from account, to account, amount |
+| `adjustments` | cycle, account, date, amount, reason |
 | `audit_log` | household, table, row id, action, user, time, old and new row (written by a trigger) |
 
 ### Invariants enforced in the database
@@ -93,15 +93,14 @@ which the Data API does not expose.
   `reopened`: an account the records use (`private.account_in_use`) keeps everything but its
   name, a section they use (`private.section_in_use`) everything but its name, position and
   display, and neither is deleted; cycles are not deleted, a closed one keeps its dates, the
-  first keeps its start, and new ones go after the last (0010). A year is
-  deleted only while configuring.
+  first keeps its start, and new ones go after the last (0010); the year may end earlier (0011).
+  A year is deleted only while configuring.
 - **Records** (`entries`, `transfers`, `adjustments`, `budgets`, `statements`,
   `installment_plans`) change only while their year is `operating`, and never in a closed cycle,
-  old or new dates (trigger). Their date must fall inside their year. Two exceptions: settling
-  an entry (`settled_*` from null to set) is checked by its settlement date only, so paying a card
-  statement settles purchases dated in a closed cycle; and a card purchase not yet paid is not
-  locked by its purchase date (it is paid, and counts, in a later cycle), so it can still be
-  checked, corrected and moved to the next statement.
+  old or new (trigger). Entries, transfers, adjustments and statements name their cycle
+  (`cycle_id`, a cycle of their year); their dates only inform and may be any day (0011, decided
+  on 2026-12-06). A purchase on a statement is in the statement's cycle, and a statement stays in
+  its cycle.
 - **States move only through functions.** Users cannot write `fiscal_years.state` or a cycle's
   closing columns (column grants).
 - **Entries** respect their section: direction allows the flow; a statement only with a card
@@ -169,7 +168,7 @@ state or touch several rows; each runs in one transaction.
   and a copy of the money accounts, sections and templates (new ids, same references; each copied
   account and section records its origin in `copied_from`, checked to be in the year copied
   from).
-- `create_statement(id, year, card, closing, due, entries)`: a card's statement and the purchases
+- `create_statement(id, year, cycle, card, closing, due, entries)`: a card's statement in a cycle and the purchases of that cycle
   it collects (chosen by the engine), in one transaction.
 - `create_installment_plan(plan, parcels)`: an installment purchase and its parcels paid in the
   year (one `installment_plans` row and at least one `entries` row, as JSON), in one
@@ -177,14 +176,14 @@ state or touch several rows; each runs in one transaction.
 - `pay_statement(statement, date) → numeric`: settles every unsettled item of the statement at its
   planned (checked) amount on `date` and records the paid amount.
 - `close_cycle(cycle, account, bank_balance, reason) → numeric`: compares the computed balance of
-  a checking account at the cycle's end with the bank's; a difference needs a reason and is
+  a checking account through the cycle (`private.account_balance`: the cycle's settled records
+  and the earlier cycles') with the bank's; a difference needs a reason and is
   recorded as an adjustment; earlier cycles must be closed first; then the cycle is locked.
   Security definer, checks membership. Returns the difference.
 
-A card purchase may be dated in its year's lead-in, the two months before the first cycle
-(`private.in_lead_in`): it is paid in that year. A carried installment purchase is neither placed
-nor locked by its purchase date; users cannot write `continues`. Not done yet: closing a fiscal
-year as a state of its own.
+A card purchase made before the year (paid in it) goes in the cycle of the statement that pays
+it, with its own date. Users cannot write `continues`. Not done yet: closing a fiscal year as a
+state of its own.
 
 ## Migrations
 
@@ -209,6 +208,9 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-06: 0011: records keep the cycle they were recorded in (`cycle_id` on entries,
+  transfers, adjustments and statements, filled from the old date rule); locks and balances by
+  cycle; a reopened year may end earlier. Not on the live project yet.
 - 2026-12-06: 0010 applied to the live project.
 - 2026-12-06: 0010: a reopened year's open cycles change their dates.
 - 2026-12-05: the font size in the Auth profile (`user_metadata.font_size`); no migration.

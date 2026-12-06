@@ -132,6 +132,7 @@ fn year() -> (LoadedYear, Value) {
     let mut statement = Statement::new(
         StatementId::from_u128(40),
         card,
+        1,
         d(2027, 1, 3),
         d(2027, 1, 10),
     )
@@ -149,6 +150,7 @@ fn year() -> (LoadedYear, Value) {
     let mut salary = Entry::planned(
         EntryId::from_u128(50),
         principal,
+        0,
         d(2026, 12, 26),
         "Salário",
         Flow::In,
@@ -159,6 +161,7 @@ fn year() -> (LoadedYear, Value) {
     let mut parcel = Entry::planned(
         EntryId::from_u128(51),
         card_section,
+        1,
         d(2026, 12, 27),
         "Geladeira",
         Flow::Out,
@@ -168,8 +171,10 @@ fn year() -> (LoadedYear, Value) {
     parcel.statement = Some(statement.id());
     parcel.checked = true;
     parcel.installment = Some((plan.id(), Installment::new(1, 3).unwrap()));
+    // In cycle 1, though dated in cycle 0's days: the date only informs.
     let transfer = Transfer::new(
         TransferId::from_u128(60),
+        1,
         d(2026, 12, 29),
         checking,
         card,
@@ -179,6 +184,7 @@ fn year() -> (LoadedYear, Value) {
     let budget = Budget::new(principal, d(2027, 1, 28), brl("750.00")).unwrap();
     let adjustment = Adjustment::new(
         AdjustmentId::from_u128(70),
+        0,
         d(2026, 12, 30),
         checking,
         brl("-12.50"),
@@ -203,15 +209,15 @@ fn year() -> (LoadedYear, Value) {
         "sections": book.config().sections.iter().rev().map(|s| rows.section(s)).collect::<Vec<_>>(),
         "recurring_templates": [rows.template(&book.config().templates[0])],
         "budgets": [rows.budget(uuid::Uuid::from_u128(80), &budget, cycle_ids[1])],
-        "statements": [rows.statement(&statement)],
+        "statements": [rows.statement(&statement, cycle_ids[1])],
         "installment_plans": [rows.installment_plan(&plan)],
-        "entries": [rows.entry(&parcel), rows.entry(&salary)],
-        "transfers": [rows.transfer(&transfer)],
-        "adjustments": [rows.adjustment(&adjustment)],
+        "entries": [rows.entry(&parcel, cycle_ids[1]), rows.entry(&salary, cycle_ids[0])],
+        "transfers": [rows.transfer(&transfer, cycle_ids[1])],
+        "adjustments": [rows.adjustment(&adjustment, cycle_ids[0])],
     }]);
 
     // The codec's order: accounts by name ("Cartão" before "Conta", as built), sections by
-    // position, records by date.
+    // position, records by cycle and date.
     let expected = LoadedYear {
         id: year_id,
         book,

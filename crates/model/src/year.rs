@@ -16,7 +16,7 @@ pub enum YearState {
     Operating,
     /// Reopened by the owner, until its last cycle ends, to adjust the
     /// configuration: entries wait until it resumes, and what the records already use keeps its
-    /// behaviour ([`crate::InUse`]). Cycles can only be added after the last one.
+    /// behaviour ([`crate::InUse`]). Open cycles change their dates; new ones go after the last.
     Reopened,
     Closed,
 }
@@ -79,24 +79,18 @@ impl FiscalYearBook {
     }
 
     /// Replaces the cycles while configuring. A reopened year keeps every cycle (the first
-    /// `cycles().len()` of `calendar` are the same cycles, perhaps with other dates) and may add
-    /// new ones after the last; it starts on the same day and does not end earlier, so every
-    /// record stays inside it (decided by the owner on 2026-12-06). The caller keeps closed
+    /// `cycles().len()` of `calendar` are the same cycles, perhaps with other dates, and keep
+    /// their records) and may add new ones after the last; it starts on the same day, the day
+    /// after the year before ends (decided by the owner on 2026-12-06). The caller keeps closed
     /// cycles as they are.
     pub fn set_calendar(&mut self, calendar: FiscalYear) -> Result<(), ModelError> {
         self.require_editable("change the cycles")?;
-        if self.state == YearState::Reopened {
-            let ends_earlier = match (calendar.end(), self.calendar.end()) {
-                (Some(new), Some(old)) => new < old,
-                (new, old) => new.is_none() && old.is_some(),
-            };
-            if calendar.label() != self.calendar.label()
+        if self.state == YearState::Reopened
+            && (calendar.label() != self.calendar.label()
                 || calendar.cycles().len() < self.calendar.cycles().len()
-                || calendar.start() != self.calendar.start()
-                || ends_earlier
-            {
-                return Err(ModelError::CyclesFrozen);
-            }
+                || calendar.start() != self.calendar.start())
+        {
+            return Err(ModelError::CyclesFrozen);
         }
         self.calendar = calendar;
         Ok(())
@@ -155,8 +149,8 @@ impl FiscalYearBook {
         ))
     }
 
-    /// Checks an entry against the configuration and calendar before it is recorded. Its date is
-    /// in the year, or for a card purchase also in the lead-in before it (paid in this year).
+    /// Checks an entry against the configuration and calendar before it is recorded: its cycle
+    /// is one of the year's (its date may be any day).
     pub fn check_entry(&self, entry: &Entry) -> Result<(), ModelError> {
         self.require(YearState::Operating, "record entries")?;
         let section = self
@@ -164,11 +158,7 @@ impl FiscalYearBook {
             .section(entry.section)
             .ok_or(ModelError::UnknownSection(entry.section))?;
         let card_section = section.settlement == Settlement::OnStatementPayment;
-        // A card purchase from the lead-in is paid, and so recorded, in this year.
-        let lead_in_card = card_section && self.calendar.in_lead_in(entry.date);
-        if !self.calendar.contains(entry.date) && !lead_in_card {
-            return Err(ModelError::DateOutsideYear(entry.date));
-        }
+        self.check_cycle(entry.cycle)?;
         if !section.direction.allows(entry.flow) {
             return Err(ModelError::FlowNotAllowed(section.id));
         }
@@ -185,15 +175,22 @@ impl FiscalYearBook {
     /// Checks a transfer against the configuration and calendar before it is recorded.
     pub fn check_transfer(&self, transfer: &Transfer) -> Result<(), ModelError> {
         self.require(YearState::Operating, "record transfers")?;
-        if !self.calendar.contains(transfer.date()) {
-            return Err(ModelError::DateOutsideYear(transfer.date()));
-        }
+        self.check_cycle(transfer.cycle())?;
         for account in [transfer.from(), transfer.to()] {
             self.config
                 .account(account)
                 .ok_or(ModelError::UnknownAccount(account))?;
         }
         self.config.same_currency(transfer.amount())
+    }
+
+    /// Refuses a cycle index the year does not have.
+    pub fn check_cycle(&self, cycle: usize) -> Result<(), ModelError> {
+        if cycle < self.calendar.cycles().len() {
+            Ok(())
+        } else {
+            Err(ModelError::UnknownCycle(cycle))
+        }
     }
 
     fn require_editable(&self, action: &'static str) -> Result<(), ModelError> {

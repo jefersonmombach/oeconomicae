@@ -300,9 +300,6 @@ pub struct FiscalYear {
 }
 
 impl FiscalYear {
-    /// How far before the first cycle the lead-in reaches, in months.
-    pub const LEAD_IN_MONTHS: u32 = 2;
-
     /// Accepts cycles in date order where each starts the day after the previous one ends.
     pub fn new(label: i32, cycles: Vec<Cycle>) -> Result<Self, TimeError> {
         if cycles.is_empty() {
@@ -349,21 +346,6 @@ impl FiscalYear {
 
     pub fn contains(&self, date: CivilDate) -> bool {
         self.cycle_index_of(date).is_some()
-    }
-
-    /// First day of the lead-in: the [`Self::LEAD_IN_MONTHS`] months before the first cycle.
-    /// A card purchase made then is paid, and so recorded, in this year: every monthly
-    /// statement due in the year collects purchases from at most that far back.
-    pub fn lead_in_start(&self) -> Option<CivilDate> {
-        self.start()?.checked_sub_months(Self::LEAD_IN_MONTHS).ok()
-    }
-
-    /// True when `date` falls in the lead-in, before the first cycle.
-    pub fn in_lead_in(&self, date: CivilDate) -> bool {
-        match (self.lead_in_start(), self.start()) {
-            (Some(from), Some(start)) => from <= date && date < start,
-            _ => false,
-        }
     }
 
     /// Index of the cycle that holds `date`, if the date is inside the fiscal year.
@@ -474,28 +456,6 @@ mod tests {
             Timestamp::from_unix_seconds(i64::MAX).local(0),
             Err(TimeError::OutOfRange)
         );
-    }
-
-    #[test]
-    fn the_lead_in_is_the_two_months_before_the_first_cycle() {
-        let year = FiscalYear::new(
-            2027,
-            vec![
-                c(d(2026, 12, 24), d(2027, 1, 27)),
-                c(d(2027, 1, 28), d(2027, 2, 24)),
-            ],
-        )
-        .unwrap();
-        assert_eq!(year.lead_in_start(), Some(d(2026, 10, 24)));
-        assert!(year.in_lead_in(d(2026, 10, 24)));
-        assert!(year.in_lead_in(d(2026, 12, 23)));
-        assert!(!year.in_lead_in(d(2026, 10, 23)));
-        assert!(!year.in_lead_in(d(2026, 12, 24)), "the year itself");
-        assert!(!year.in_lead_in(d(2027, 2, 25)), "after the year");
-
-        // Clamped to the month's last day, as PostgreSQL's `date - interval '2 months'` is.
-        let april = FiscalYear::new(2027, vec![c(d(2027, 4, 30), d(2027, 5, 29))]).unwrap();
-        assert_eq!(april.lead_in_start(), Some(d(2027, 2, 28)));
     }
 
     fn d(y: i32, m: u8, day: u8) -> CivilDate {

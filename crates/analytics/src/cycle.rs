@@ -3,9 +3,7 @@
 use oeconomicae_model::{AccountId, FiscalYearBook, Flow, SectionDisplay, SectionId};
 use oeconomicae_money::Money;
 
-use crate::{
-    Amount, AnalyticsError, Records, budget_status, entry_cycle, pick, section_net_outflow,
-};
+use crate::{Amount, AnalyticsError, Records, budget_status, pick, section_net_outflow};
 
 /// Inflows and outflows, both non-negative.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,11 +65,11 @@ pub struct CycleTotals {
     /// Principal-rows entries: planned column uses the settled amount once settled.
     pub principal_planned: Column,
     pub principal_actual: Column,
-    /// Transfers in and out of the account dated in the cycle; they count in both columns.
+    /// Transfers in and out of the account in the cycle; they count in both columns.
     pub transfers: Column,
     pub subsheets: Vec<SubsheetTotal>,
     pub reserves: Vec<Reserve>,
-    /// Adjustments dated in the cycle (actual column only).
+    /// Adjustments of the cycle (actual column only).
     pub adjustments: Money,
     pub closing_planned: Money,
     pub closing_actual: Money,
@@ -111,12 +109,6 @@ fn one_cycle(
 ) -> Result<CycleTotals, AnalyticsError> {
     let config = year.config();
     let currency = config.currency;
-    let range = year
-        .calendar()
-        .cycles()
-        .get(cycle)
-        .copied()
-        .ok_or(AnalyticsError::CycleOutOfRange(cycle))?;
 
     let mut principal_planned = Column::zero(currency);
     let mut principal_actual = Column::zero(currency);
@@ -131,7 +123,7 @@ fn one_cycle(
         match section.display {
             SectionDisplay::PrincipalRows => {
                 for entry in records.entries.iter().filter(|e| e.section == section.id) {
-                    if entry_cycle(year, records, entry)? != Some(cycle) {
+                    if entry.cycle != cycle {
                         continue;
                     }
                     if let Some(amount) = pick(entry, Amount::Effective) {
@@ -165,11 +157,7 @@ fn one_cycle(
     }
 
     let mut transfers = Column::zero(currency);
-    for transfer in records
-        .transfers
-        .iter()
-        .filter(|t| range.contains(t.date()))
-    {
+    for transfer in records.transfers.iter().filter(|t| t.cycle() == cycle) {
         if transfer.to() == account {
             transfers.add(Flow::In, transfer.amount())?;
         }
@@ -182,7 +170,7 @@ fn one_cycle(
     for adjustment in records
         .adjustments
         .iter()
-        .filter(|a| a.account() == account && range.contains(a.date()))
+        .filter(|a| a.account() == account && a.cycle() == cycle)
     {
         adjustments = adjustments.checked_add(adjustment.amount())?;
     }

@@ -132,7 +132,7 @@ fn the_default_cycle_outside_the_year_is_its_first_or_last() {
 
 #[test]
 fn an_item_form_adds_or_updates() {
-    let mut draft = EntryDraft::new_in(Some("s-1".to_string()), d(2027, 1, 10), Flow::Out);
+    let mut draft = EntryDraft::new_in(Some("s-1".to_string()), 1, d(2027, 1, 10), Flow::Out);
     assert_eq!(draft.date, "10/01/2027");
     draft.description = "Água".to_string();
     draft.planned = "95,40".to_string();
@@ -140,7 +140,7 @@ fn an_item_form_adds_or_updates() {
         draft.command(),
         Ok((
             "entry.add",
-            json!({"section": "s-1", "date": "2027-01-10", "description": "Água",
+            json!({"section": "s-1", "cycle": 1, "date": "2027-01-10", "description": "Água",
                    "flow": "out", "planned": "95.40"})
         ))
     );
@@ -158,17 +158,22 @@ fn an_item_form_adds_or_updates() {
         .clone();
     let mut edit = EntryDraft::from_entry(&light);
     assert_eq!(edit.planned, "400,00");
+    assert_eq!(edit.cycle, light.cycle);
     edit.planned = "342,00".to_string();
+    // Moved to the next cycle.
+    edit.cycle = light.cycle + 1;
     let (command, params) = edit.command().unwrap();
     assert_eq!(command, "entry.update");
     assert_eq!(params["id"], light.id.to_string());
     assert_eq!(params["planned"], "342.00");
+    assert_eq!(params["cycle"], light.cycle + 1);
     assert!(params.get("section").is_none());
 }
 
 #[test]
 fn transfer_and_close_forms_send_what_the_engine_takes() {
     let draft = TransferDraft {
+        cycle: 3,
         from: Some("a".to_string()),
         to: Some("b".to_string()),
         date: "02/01/2027".to_string(),
@@ -176,7 +181,10 @@ fn transfer_and_close_forms_send_what_the_engine_takes() {
     };
     assert_eq!(
         draft.params(),
-        Ok(json!({"date": "2027-01-02", "from": "a", "to": "b", "amount": "1000.00"}))
+        Ok(
+            json!({"cycle": 3, "date": "2027-01-02", "from": "a", "to": "b",
+                   "amount": "1000.00"})
+        )
     );
     assert!(TransferDraft::default().params().is_err());
 

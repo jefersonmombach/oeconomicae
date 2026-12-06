@@ -378,12 +378,11 @@ fn cycles_editor(ui: &mut egui::Ui, draft: &mut YearDraft, id: &str) {
         ui.end_row();
         for (index, cycle) in draft.cycles.iter_mut().enumerate() {
             ui.label((index + 1).to_string());
+            // A fixed size: a grid cell is only as wide as its column was, and a column under a
+            // short header ("Fim") would squeeze a date field down to a few digits.
+            let size = egui::vec2(100.0, ui.spacing().interact_size.y);
             for date in [&mut cycle.start, &mut cycle.end] {
-                ui.add(
-                    egui::TextEdit::singleline(date)
-                        .desired_width(100.0)
-                        .min_size(egui::vec2(100.0, 0.0)),
-                );
+                ui.add_sized(size, egui::TextEdit::singleline(date));
             }
             if ui.small_button("Remover").clicked() {
                 remove = Some(index);
@@ -966,4 +965,35 @@ fn templates(
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    use super::cycles_editor;
+    use crate::forms::{CycleDraft, YearDraft};
+
+    #[test]
+    fn a_cycles_end_date_field_is_as_wide_as_its_start() {
+        let mut draft = YearDraft {
+            label: "2027".to_string(),
+            cycles: vec![CycleDraft {
+                start: "24/12/2026".to_string(),
+                end: "23/01/2027".to_string(),
+            }],
+        };
+        let mut harness = Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles"));
+        harness.run();
+        let widths: Vec<f64> = harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .filter_map(|node| node.accesskit_node().raw_bounds())
+            .map(|rect| rect.width())
+            .collect();
+        let [start, end] = widths[..] else {
+            panic!("two date fields, got {widths:?}")
+        };
+        assert!(end >= start - 1.0, "start {start}, end {end}");
+    }
 }

@@ -285,8 +285,9 @@ local stack (dark and the largest size saved in `auth.users` and restored after 
 
 ## Revision history
 
-- 2026-12-06: records keep the cycle they were recorded in; dates only inform (0011, not on
-  the live project yet). G21 and G25 updated.
+- 2026-12-06: records keep the cycle they were recorded in; dates only inform (0011). G21 and
+  G25 updated.
+- 2026-12-06: migration 0011 applied to the live project.
 - 2026-12-06: migration 0010 applied to the live project.
 - 2026-12-06: G25: a reopened year's open cycles change their dates (0010).
 - 2026-12-05: G26: Grande and Muito grande 2× and 3×; Preferências scrolls, one size per line.

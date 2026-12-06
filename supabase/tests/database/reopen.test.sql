@@ -4,7 +4,7 @@
 -- date until 2031.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(28);
+select plan(35);
 
 insert into auth.users (id, email, aud, role, email_confirmed_at) values
   ('ffffffff-0000-4000-8000-000000000001', 'alice@example.test', 'authenticated', 'authenticated', now()),
@@ -95,26 +95,54 @@ select lives_ok($$ insert into public.recurring_templates (household_id, fiscal_
   values ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
           '4f000000-0000-4000-8000-000000000001', 'Água', 'out', 90.00) $$, 'templates change freely');
 
--- Cycles stay; new ones go after the last ----------------------------------------------------
+-- Cycles keep their ids and the year its first day; open cycles move (2026-12-06) -----------
 
-select throws_like($$ update public.cycles set end_date = '2031-01-30' where id = '2f000000-0000-4000-8000-000000000001' $$,
-  '%keeps its cycles%', 'an existing cycle does not move');
 select throws_like($$ delete from public.cycles where id = '2f000000-0000-4000-8000-000000000002' $$,
-  '%keeps its cycles%', 'nor is it removed');
+  '%keeps its cycles%', 'a cycle is not removed');
 select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
   '[{"id": "2f000000-0000-4000-8000-000000000009", "start_date": "2031-01-01", "end_date": "2031-02-28"}]') $$,
   '%keeps its cycles%', 'the cycles are not replaced');
 select throws_like($$ insert into public.cycles (household_id, fiscal_year_id, start_date, end_date)
   values ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001', '2030-12-01', '2030-12-31') $$,
   '%keeps its cycles%', 'no cycle goes before the others');
+select throws_like($$ update public.cycles set start_date = '2031-01-02' where id = '2f000000-0000-4000-8000-000000000001' $$,
+  '%starts on the same day%', 'the year starts on the same day');
+select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
+  '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-31"},
+    {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-02-01", "end_date": "2031-02-20"}]') $$,
+  '%does not end earlier%', 'nor does it end earlier');
+select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
+  '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-20"},
+    {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-01-25", "end_date": "2031-02-28"}]') $$,
+  '%leave a gap%', 'the cycles stay contiguous');
 select lives_ok($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
-  '[{"id": "2f000000-0000-4000-8000-000000000011", "start_date": "2031-01-01", "end_date": "2031-01-31"},
-    {"id": "2f000000-0000-4000-8000-000000000012", "start_date": "2031-02-01", "end_date": "2031-02-28"},
+  '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-04"},
+    {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-01-05", "end_date": "2031-02-28"},
     {"id": "2f000000-0000-4000-8000-000000000013", "start_date": "2031-03-01", "end_date": "2031-03-31"}]') $$,
-  'a cycle is added after the last');
-select is((select array_agg(id::text order by start_date) from public.cycles where fiscal_year_id = '1f000000-0000-4000-8000-000000000001'),
-  array['2f000000-0000-4000-8000-000000000001', '2f000000-0000-4000-8000-000000000002', '2f000000-0000-4000-8000-000000000013'],
-  'the existing cycles keep their ids; only the new one is inserted');
+  'the day between two cycles moves and a cycle is added after the last');
+select is((select array_agg(id::text || ' ' || start_date || ' ' || end_date order by start_date)
+    from public.cycles where fiscal_year_id = '1f000000-0000-4000-8000-000000000001'),
+  array['2f000000-0000-4000-8000-000000000001 2031-01-01 2031-01-04',
+        '2f000000-0000-4000-8000-000000000002 2031-01-05 2031-02-28',
+        '2f000000-0000-4000-8000-000000000013 2031-03-01 2031-03-31'],
+  'the existing cycles keep their ids with their new dates; only the new one is inserted');
+
+-- A closed cycle keeps its dates.
+reset role;
+update public.cycles set closed_at = now(), bank_account_id = '3f000000-0000-4000-8000-000000000001', bank_balance = 800.00
+where id = '2f000000-0000-4000-8000-000000000001';
+set local role authenticated;
+select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8000-000000000001',
+  '[{"id": "2f000000-0000-4000-8000-000000000001", "start_date": "2031-01-01", "end_date": "2031-01-10"},
+    {"id": "2f000000-0000-4000-8000-000000000002", "start_date": "2031-01-11", "end_date": "2031-02-28"},
+    {"id": "2f000000-0000-4000-8000-000000000013", "start_date": "2031-03-01", "end_date": "2031-03-31"}]') $$,
+  '%closed cycle keeps its dates%', 'a closed cycle does not move');
+select throws_like($$ update public.cycles set end_date = '2031-01-10' where id = '2f000000-0000-4000-8000-000000000001' $$,
+  '%is closed%', 'not even row by row');
+reset role;
+update public.cycles set closed_at = null, bank_account_id = null, bank_balance = null
+where id = '2f000000-0000-4000-8000-000000000001';
+set local role authenticated;
 
 -- Back in operation ---------------------------------------------------------------------------
 
@@ -130,6 +158,21 @@ select lives_ok($$ insert into public.entries (household_id, fiscal_year_id, sec
   values ('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000000001',
           '4f000000-0000-4000-8000-000000000002', '2031-03-06', 'Cinema', 'out', 50.00) $$,
   'entries are recorded again, in the new cycle too');
+
+-- Cycles changed row by row are checked when the year resumes ---------------------------------
+
+select public.reopen_fiscal_year('1f000000-0000-4000-8000-000000000001');
+update public.cycles set end_date = '2031-03-05' where id = '2f000000-0000-4000-8000-000000000013';
+select throws_like($$ select public.resume_fiscal_year('1f000000-0000-4000-8000-000000000001') $$,
+  '%records after its last cycle ends%', 'no record is left after the year ends');
+update public.cycles set end_date = '2031-03-31' where id = '2f000000-0000-4000-8000-000000000013';
+select public.create_fiscal_year('af000000-0000-4000-8000-000000000001', '1f000000-0000-4000-8000-000000002032', 2032,
+  '[{"id": "2f000000-0000-4000-8000-000000002032", "start_date": "2031-04-05", "end_date": "2031-05-31"}]');
+select throws_like($$ select public.resume_fiscal_year('1f000000-0000-4000-8000-000000000001') $$,
+  '%must end the day before the next one starts%', 'nor a gap before the next year');
+update public.cycles set end_date = '2031-04-04' where id = '2f000000-0000-4000-8000-000000000013';
+select lives_ok($$ select public.resume_fiscal_year('1f000000-0000-4000-8000-000000000001') $$,
+  'the year ends the day before the next one starts and resumes');
 
 select * from finish();
 rollback;

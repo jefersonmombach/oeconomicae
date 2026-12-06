@@ -78,14 +78,22 @@ impl FiscalYearBook {
         Ok(&mut self.config)
     }
 
-    /// Replaces the cycles while configuring. A reopened year keeps its cycles and may only add
-    /// new ones after the last.
+    /// Replaces the cycles while configuring. A reopened year keeps every cycle (the first
+    /// `cycles().len()` of `calendar` are the same cycles, perhaps with other dates) and may add
+    /// new ones after the last; it starts on the same day and does not end earlier, so every
+    /// record stays inside it (decided by the owner on 2026-12-06). The caller keeps closed
+    /// cycles as they are.
     pub fn set_calendar(&mut self, calendar: FiscalYear) -> Result<(), ModelError> {
         self.require_editable("change the cycles")?;
         if self.state == YearState::Reopened {
-            let kept = self.calendar.cycles();
+            let ends_earlier = match (calendar.end(), self.calendar.end()) {
+                (Some(new), Some(old)) => new < old,
+                (new, old) => new.is_none() && old.is_some(),
+            };
             if calendar.label() != self.calendar.label()
-                || calendar.cycles().get(..kept.len()) != Some(kept)
+                || calendar.cycles().len() < self.calendar.cycles().len()
+                || calendar.start() != self.calendar.start()
+                || ends_earlier
             {
                 return Err(ModelError::CyclesFrozen);
             }

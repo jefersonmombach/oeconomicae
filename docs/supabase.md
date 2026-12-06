@@ -29,7 +29,7 @@ model; the requirements are `docs/sheets/gemini.md` §2.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   Migrations 0001–0007 were applied to the live project on 2026-12-04 and 0008–0009 on 2026-12-05,
-  with the owner's approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
+  with the owner's approval (0010 is local only until the owner approves it); its schema matches the local stack's. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
   and the configuration commands (G19) write through it; record commands come with G10.
@@ -92,7 +92,8 @@ which the Data API does not expose.
   change only while their year is `configuring` (trigger), or within limits while it is
   `reopened`: an account the records use (`private.account_in_use`) keeps everything but its
   name, a section they use (`private.section_in_use`) everything but its name, position and
-  display, and neither is deleted; existing cycles stay and new ones go after the last. A year is
+  display, and neither is deleted; cycles are not deleted, a closed one keeps its dates, the
+  first keeps its start, and new ones go after the last (0010). A year is
   deleted only while configuring.
 - **Records** (`entries`, `transfers`, `adjustments`, `budgets`, `statements`,
   `installment_plans`) change only while their year is `operating`, and never in a closed cycle,
@@ -153,13 +154,17 @@ state or touch several rows; each runs in one transaction.
   resumes. Owner only (the `fiscal_years_access` trigger); security definer, checks membership.
 - `resume_fiscal_year(year)`: checks the reopened year's configuration again
   (`private.check_year_configuration`, the same checks as `start_fiscal_year` makes of the year
-  itself) and moves it back to `operating`. Nothing is carried from the previous year again.
+  itself), that no record is dated after its last cycle and that a later year starts the day
+  after it ends (0010), and moves it back to `operating`. Nothing is carried from the previous
+  year again.
 - `create_fiscal_year(household, year, label, cycles)`: a new year in `configuring` with its
   cycles (`[{id, start_date, end_date}]`, at least one), in one transaction. Ids come from the
   client.
 - `set_fiscal_year_cycles(year, cycles)`: replaces the cycles of a configuring year. For a
-  reopened year every existing cycle must be in `cycles` with the same dates (it keeps its id);
-  only the others, after the last, are inserted.
+  reopened year (0010) every existing cycle must be in `cycles` by id; an open one may take other
+  dates, a closed one keeps its own; the year starts on the same day and does not end earlier;
+  the others, after the last, are inserted. The overlap constraint waits for the end of the
+  update (`deferrable`), and the cycles must leave no gap.
 - `copy_fiscal_year(from, year, label, cycles)`: the next year in `configuring`, with its cycles
   and a copy of the money accounts, sections and templates (new ids, same references; each copied
   account and section records its origin in `copied_from`, checked to be in the year copied
@@ -204,6 +209,7 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-06: 0010: a reopened year's open cycles change their dates; local only.
 - 2026-12-05: the font size in the Auth profile (`user_metadata.font_size`); no migration.
 - 2026-12-05: 0009: a year reopens until its last cycle ends; applied to the live project.
 - 2026-12-05: 0008: reopening an operating year to adjust it (`reopened` state,

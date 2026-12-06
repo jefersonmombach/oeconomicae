@@ -291,8 +291,31 @@ fn set_cycles(session: &mut Session, params: &Value) -> Result<Value, EngineErro
         .ok_or(EngineError::NoFiscalYear)?;
     let calendar = params::calendar(map, book.calendar().label(), "cycles")?;
     check_against_other_years(session, &calendar, Some(id))?;
+    // A closed cycle's records are locked, and so are its dates.
+    for (index, cycle) in book.calendar().cycles().iter().enumerate() {
+        if session.is_cycle_closed(index) && calendar.cycles().get(index) != Some(cycle) {
+            return Err(EngineError::InvalidParams(format!(
+                "o ciclo {} está fechado; suas datas não mudam",
+                index.saturating_add(1)
+            )));
+        }
+    }
     book.set_calendar(calendar.clone())?;
-    let cycles = cycles_arg(session, &calendar)?;
+    // The cycles the year has keep their ids (their budgets and closing stay with them); the
+    // others are new.
+    let mut cycles = Vec::with_capacity(calendar.cycles().len());
+    for (index, cycle) in calendar.cycles().iter().enumerate() {
+        let cycle_id = match session.cycle_id(index) {
+            Some(existing) => existing.to_string(),
+            None => session.new_id()?.to_string(),
+        };
+        cycles.push(json!({
+            "id": cycle_id,
+            "start_date": cycle.start().to_string(),
+            "end_date": cycle.end().to_string(),
+        }));
+    }
+    let cycles = Value::Array(cycles);
     session.begin_write(
         Write::Rpc {
             function: "set_fiscal_year_cycles",

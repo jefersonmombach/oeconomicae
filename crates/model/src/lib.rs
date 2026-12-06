@@ -72,7 +72,8 @@ pub enum ModelError {
     YearsNotContiguous,
     /// A year reopens only until its last cycle ends.
     YearOver(CivilDate),
-    /// A reopened year keeps its cycles; new ones go after the last.
+    /// A reopened year keeps every cycle, its first day and at least its last; new cycles go
+    /// after the last.
     CyclesFrozen,
     /// A reopened year's records use this account: only its name may change.
     AccountInUse(AccountId),
@@ -197,8 +198,8 @@ impl fmt::Display for ModelError {
             ),
             Self::CyclesFrozen => write!(
                 f,
-                "com o exercício reaberto, os ciclos existentes não mudam; só é possível acrescentar \
-                 ciclos depois do último"
+                "com o exercício reaberto, nenhum ciclo é removido, o primeiro começa no mesmo dia \
+                 e o último não termina antes; ciclos novos vão depois do último"
             ),
             Self::AccountInUse(id) => write!(
                 f,

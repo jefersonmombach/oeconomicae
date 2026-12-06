@@ -58,7 +58,7 @@ fn a_reopened_year_resumes_only_with_a_complete_configuration() {
 }
 
 #[test]
-fn a_reopened_year_keeps_its_cycles_and_only_adds_after_the_last() {
+fn a_reopened_year_moves_its_cycles_dates_and_adds_after_the_last() {
     let mut year = operating_year();
     year.reopen(d(2027, 1, 10)).unwrap();
     let mut cycles = calendar_2027().cycles().to_vec();
@@ -67,19 +67,33 @@ fn a_reopened_year_keeps_its_cycles_and_only_adds_after_the_last() {
         .unwrap();
     assert_eq!(year.calendar().cycles().len(), 4);
 
-    // Moving the end of an existing cycle is refused.
-    let mut moved = cycles;
+    // The day between two cycles moves.
+    let mut moved = cycles.clone();
     moved[0] = Cycle::new(d(2026, 12, 24), d(2027, 1, 26)).unwrap();
     moved[1] = Cycle::new(d(2027, 1, 27), d(2027, 2, 24)).unwrap();
-    assert_eq!(
-        year.set_calendar(FiscalYear::new(2027, moved).unwrap()),
-        Err(ModelError::CyclesFrozen)
-    );
-    // So is dropping one.
-    assert_eq!(
-        year.set_calendar(calendar_2027()),
-        Err(ModelError::CyclesFrozen)
-    );
+    year.set_calendar(FiscalYear::new(2027, moved.clone()).unwrap())
+        .unwrap();
+    assert_eq!(year.calendar().cycles(), &moved[..]);
+    // So does the end of the last, later.
+    moved[3] = Cycle::new(d(2027, 3, 27), d(2027, 4, 30)).unwrap();
+    year.set_calendar(FiscalYear::new(2027, moved.clone()).unwrap())
+        .unwrap();
+
+    // The year does not start on another day, end earlier or lose a cycle: a record would fall
+    // outside it.
+    let mut later_start = moved.clone();
+    later_start[0] = Cycle::new(d(2026, 12, 25), d(2027, 1, 26)).unwrap();
+    let mut earlier_end = moved.clone();
+    earlier_end[3] = Cycle::new(d(2027, 3, 27), d(2027, 4, 20)).unwrap();
+    let mut fewer = moved;
+    fewer[2] = Cycle::new(d(2027, 2, 25), d(2027, 4, 30)).unwrap();
+    fewer.pop();
+    for cycles in [later_start, earlier_end, fewer] {
+        assert_eq!(
+            year.set_calendar(FiscalYear::new(2027, cycles).unwrap()),
+            Err(ModelError::CyclesFrozen)
+        );
+    }
 }
 
 fn in_use_by_one_debit_entry() -> InUse {

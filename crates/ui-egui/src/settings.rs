@@ -352,7 +352,7 @@ fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, to
                     ui.label("Ano");
                     ui.add(egui::TextEdit::singleline(&mut draft.label).desired_width(60.0));
                 });
-                cycles_editor(ui, &mut draft, "new_year_cycles");
+                cycles_editor(ui, &mut draft, "new_year_cycles", 0, &[]);
                 ui.horizontal(|ui| {
                     if ui.button("Criar exercício").clicked() {
                         send(session, state, "year.create", draft.year_params());
@@ -368,8 +368,9 @@ fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, to
     }
 }
 
-/// Rows of start and end dates, with buttons to add and remove cycles.
-fn cycles_editor(ui: &mut egui::Ui, draft: &mut YearDraft, id: &str) {
+/// Rows of start and end dates, with buttons to add and remove cycles. The first `kept` cycles
+/// are not removed (a reopened year keeps them) and those `closed` keep their dates.
+fn cycles_editor(ui: &mut egui::Ui, draft: &mut YearDraft, id: &str, kept: usize, closed: &[bool]) {
     let mut remove = None;
     egui::Grid::new(id).show(ui, |ui| {
         ui.label("Ciclo");
@@ -381,10 +382,15 @@ fn cycles_editor(ui: &mut egui::Ui, draft: &mut YearDraft, id: &str) {
             // A fixed size: a grid cell is only as wide as its column was, and a column under a
             // short header ("Fim") would squeeze a date field down to a few digits.
             let size = egui::vec2(100.0, ui.spacing().interact_size.y);
+            let open = !closed.get(index).copied().unwrap_or(false);
             for date in [&mut cycle.start, &mut cycle.end] {
-                ui.add_sized(size, egui::TextEdit::singleline(date));
+                ui.add_enabled_ui(open, |ui| {
+                    ui.add_sized(size, egui::TextEdit::singleline(date))
+                });
             }
-            if ui.small_button("Remover").clicked() {
+            if !open {
+                ui.label("fechado");
+            } else if index >= kept && ui.small_button("Remover").clicked() {
                 remove = Some(index);
             }
             ui.end_row();
@@ -484,7 +490,7 @@ fn year(
                     ui.label("Ano");
                     ui.add(egui::TextEdit::singleline(&mut draft.label).desired_width(60.0));
                 });
-                cycles_editor(ui, &mut draft, "copy_cycles");
+                cycles_editor(ui, &mut draft, "copy_cycles", 0, &[]);
                 ui.horizontal(|ui| {
                     if ui.button("Copiar").clicked() {
                         send(session, state, "year.copyToNext", draft.year_params());
@@ -527,7 +533,8 @@ fn reopened(
     ui.colored_label(
         tokens.text_muted,
         "Contas e seções que já têm lançamentos só mudam de nome (seções também de ordem e \
-         exibição). Os ciclos existentes ficam; novos só depois do último. Modelos recorrentes e o \
+         exibição). Ciclos abertos mudam de datas, mas o exercício começa no mesmo dia e não termina \
+         antes; ciclos fechados não mudam e novos vão depois do último. Modelos recorrentes e o \
          que ainda não foi usado mudam à vontade.",
     );
     match book.config().validate() {
@@ -557,7 +564,17 @@ fn cycles(
         .show(ui, |ui| {
             if let Some(mut draft) = state.cycles.take() {
                 let mut keep = true;
-                cycles_editor(ui, &mut draft, "edit_cycles");
+                // A reopened year keeps its cycles; the closed ones keep their dates too.
+                let (kept, closed) = if book.state() == YearState::Reopened {
+                    let count = calendar.cycles().len();
+                    (
+                        count,
+                        (0..count).map(|i| session.is_cycle_closed(i)).collect(),
+                    )
+                } else {
+                    (0, Vec::new())
+                };
+                cycles_editor(ui, &mut draft, "edit_cycles", kept, &closed);
                 ui.horizontal(|ui| {
                     if ui.button("Salvar ciclos").clicked() {
                         send(session, state, "year.setCycles", draft.set_cycles_params());
@@ -984,7 +1001,7 @@ mod tests {
                 end: "23/01/2027".to_string(),
             }],
         };
-        let mut harness = Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles"));
+        let mut harness = Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles", 0, &[]));
         harness.run();
         let widths: Vec<f64> = harness
             .query_all_by_role(egui::accesskit::Role::TextInput)
@@ -995,5 +1012,32 @@ mod tests {
             panic!("two date fields, got {widths:?}")
         };
         assert!(end >= start - 1.0, "start {start}, end {end}");
+    }
+
+    #[test]
+    fn a_reopened_years_closed_cycle_is_locked_and_none_is_removed() {
+        let cycle = |start: &str, end: &str| CycleDraft {
+            start: start.to_string(),
+            end: end.to_string(),
+        };
+        let mut draft = YearDraft {
+            label: "2027".to_string(),
+            cycles: vec![
+                cycle("24/12/2026", "27/01/2027"),
+                cycle("28/01/2027", "24/02/2027"),
+                cycle("25/02/2027", ""),
+            ],
+        };
+        let mut harness =
+            Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles", 2, &[true, false]));
+        harness.run();
+        let disabled: Vec<bool> = harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .map(|node| node.accesskit_node().is_disabled())
+            .collect();
+        assert_eq!(disabled, [true, true, false, false, false, false]);
+        assert!(harness.query_by_label("fechado").is_some());
+        // Only the cycle added after the last may go.
+        assert_eq!(harness.query_all_by_label("Remover").count(), 1);
     }
 }

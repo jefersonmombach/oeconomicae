@@ -85,6 +85,60 @@ fn a_reopened_year_records_nothing_and_resumes_with_its_own_function() {
 }
 
 #[test]
+fn a_reopened_years_open_cycles_change_their_dates_and_keep_their_ids() {
+    let (mut session, transport) = with_year("reopened", &year_with_an_entry("reopened"));
+    session
+        .dispatch(
+            "year.setCycles",
+            &json!({"cycles": [
+                {"start": "2026-12-24", "end": "2027-01-25"},
+                {"start": "2027-01-26", "end": "2027-02-24"},
+                {"start": "2027-02-25", "end": "2027-03-26"},
+            ]}),
+        )
+        .unwrap();
+    let request = &sent(&transport)[0];
+    assert!(request.url.ends_with("/rest/v1/rpc/set_fiscal_year_cycles"));
+    let cycles = &body(request)["p_cycles"];
+    assert_eq!(cycles[0]["id"], "00000000-0000-0000-0000-000000000002");
+    assert_eq!(cycles[0]["end_date"], "2027-01-25");
+    assert_eq!(cycles[1]["id"], "00000000-0000-0000-0000-000000000003");
+    assert_eq!(cycles[1]["start_date"], "2027-01-26");
+    assert_eq!(cycles[2]["start_date"], "2027-02-25");
+    assert_ne!(cycles[2]["id"], cycles[1]["id"]);
+}
+
+#[test]
+fn a_closed_cycle_keeps_its_dates_while_the_year_is_reopened() {
+    let mut year: Value = serde_json::from_str(&year_with_an_entry("reopened")).unwrap();
+    year[0]["cycles"][0]["closed_at"] = json!("2027-01-28T10:00:00Z");
+    let (mut session, transport) = with_year("reopened", &year.to_string());
+    assert_eq!(
+        session.dispatch(
+            "year.setCycles",
+            &json!({"cycles": [
+                {"start": "2026-12-24", "end": "2027-01-25"},
+                {"start": "2027-01-26", "end": "2027-02-24"},
+            ]}),
+        ),
+        Err(EngineError::InvalidParams(
+            "o ciclo 1 está fechado; suas datas não mudam".to_string()
+        ))
+    );
+    assert!(sent(&transport).is_empty());
+    // The open one after it still moves its end.
+    session
+        .dispatch(
+            "year.setCycles",
+            &json!({"cycles": [
+                {"start": "2026-12-24", "end": "2027-01-27"},
+                {"start": "2027-01-28", "end": "2027-02-26"},
+            ]}),
+        )
+        .unwrap();
+}
+
+#[test]
 fn what_the_records_use_keeps_its_behaviour_while_reopened() {
     let (mut session, transport) = with_year("reopened", &year_with_an_entry("reopened"));
     let principal = |budget: Value, name: &str| {

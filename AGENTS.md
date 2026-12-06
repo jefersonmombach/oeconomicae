@@ -136,8 +136,8 @@ apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop
                      `--demo`); the only place that reads the clock (`LocalClock`) and
                      randomness (`RandomIds`)
 xtask/               cargo xtask layers | ci | wasm | version
-supabase/            migrations (schema, RLS, triggers, RPC) and pgTAP tests; 0001–0009 also on the
-                     live project, 0010 not yet (new ones need the owner's approval)
+supabase/            migrations (schema, RLS, triggers, RPC) and pgTAP tests; 0001–0010 also on the
+                     live project (new ones need the owner's approval)
 ```
 
 Checks:

@@ -261,7 +261,7 @@ year until its last cycle ends ("Reabrir para ajustes" in Configurações; migra
 until "Retomar operação", which validates the configuration again. Accounts and sections the
 records use keep their behaviour (`InUse` in the model; `private.account_in_use` and
 `private.section_in_use` in the configuration guard). Cycles: at first they stayed as they were;
-since 2026-12-06 (migration `0010_move_reopened_cycles`, not yet on the live project) the open
+since 2026-12-06 (migration `0010_move_reopened_cycles`, applied to the live project the same day) the open
 ones change their dates in "Editar ciclos" while a closed one keeps its own, the year keeps its
 first day and does not end earlier, and new ones go after the last. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests in
 `crates/engine/tests/it/reopen.rs`. Applied to the live project on 2026-12-05.
@@ -284,6 +284,7 @@ local stack (dark and the largest size saved in `auth.users` and restored after 
 
 ## Revision history
 
+- 2026-12-06: migration 0010 applied to the live project.
 - 2026-12-06: G25: a reopened year's open cycles change their dates (0010).
 - 2026-12-05: G26: Grande and Muito grande 2× and 3×; Preferências scrolls, one size per line.
 - 2026-12-05: G26 (user preferences: theme and font size) added and done.

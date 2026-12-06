@@ -28,8 +28,8 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   it into the profile), and come back with each sign-in and refresh.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
-  Migrations 0001–0007 were applied to the live project on 2026-12-04 and 0008–0009 on 2026-12-05,
-  with the owner's approval (0010 is local only until the owner approves it); its schema matches the local stack's. After sign-in the app reads the fiscal year that
+  Migrations 0001–0007 were applied to the live project on 2026-12-04, 0008–0009 on 2026-12-05
+  and 0010 on 2026-12-06, with the owner's approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
   and the configuration commands (G19) write through it; record commands come with G10.
@@ -209,7 +209,8 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
-- 2026-12-06: 0010: a reopened year's open cycles change their dates; local only.
+- 2026-12-06: 0010 applied to the live project.
+- 2026-12-06: 0010: a reopened year's open cycles change their dates.
 - 2026-12-05: the font size in the Auth profile (`user_metadata.font_size`); no migration.
 - 2026-12-05: 0009: a year reopens until its last cycle ends; applied to the live project.
 - 2026-12-05: 0008: reopening an operating year to adjust it (`reopened` state,

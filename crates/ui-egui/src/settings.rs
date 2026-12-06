@@ -485,7 +485,7 @@ fn year(
         egui::Frame::group(ui.style())
             .fill(tokens.bg_card)
             .show(ui, |ui| {
-                ui.label("Próximo exercício: cópia das contas, seções e modelos, para ajustar.");
+                ui.label("Próximo exercício: cópia das contas, seções e lançamentos recorrentes, para ajustar.");
                 ui.horizontal(|ui| {
                     ui.label("Ano");
                     ui.add(egui::TextEdit::singleline(&mut draft.label).desired_width(60.0));
@@ -535,7 +535,7 @@ fn reopened(
         "Contas e seções que já têm lançamentos só mudam de nome (seções também de ordem e \
          exibição). Ciclos abertos mudam de datas (os lançamentos ficam nos seus ciclos), mas o \
          exercício começa no mesmo dia; ciclos fechados não mudam e novos vão depois do último. \
-         Modelos recorrentes e o que ainda não foi usado mudam à vontade.",
+         Lançamentos recorrentes e o que ainda não foi usado mudam à vontade.",
     );
     match book.config().validate() {
         Ok(()) => {
@@ -904,7 +904,8 @@ fn templates(
         id.and_then(|id| config.sections.iter().find(|s| s.id.to_string() == id))
             .map_or_else(|| "(escolha)".to_string(), |s| s.name.clone())
     };
-    egui::CollapsingHeader::new(format!("Modelos recorrentes ({})", config.templates.len()))
+    let title = format!("Lançamentos recorrentes ({})", config.templates.len());
+    egui::CollapsingHeader::new(title)
         .default_open(true)
         .show(ui, |ui| {
             egui::Grid::new("templates").striped(true).show(ui, |ui| {
@@ -930,7 +931,7 @@ fn templates(
             if !editable {
                 return;
             }
-            if state.template.is_none() && ui.button("Novo modelo").clicked() {
+            if state.template.is_none() && ui.button("Novo lançamento recorrente").clicked() {
                 state.template = Some(TemplateDraft::new_template());
             }
             if let Some(mut draft) = state.template.take() {
@@ -969,7 +970,7 @@ fn templates(
                             ui.end_row();
                         });
                         ui.horizontal(|ui| {
-                            if ui.button("Salvar modelo").clicked() {
+                            if ui.button("Salvar lançamento recorrente").clicked() {
                                 send(session, state, "template.save", draft.params());
                             }
                             if ui.button("Cancelar").clicked() {

@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "template.save",
-            label: "Salvar modelo recorrente",
+            label: "Salvar lançamento recorrente",
             menu: &[],
             shortcut: None,
             params: r#"{"id"?:uuid,"section":uuid,"description":string,"flow":"in"|"out","estimated":decimal}"#,
@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "template.remove",
-            label: "Remover modelo recorrente",
+            label: "Remover lançamento recorrente",
             menu: &[],
             shortcut: None,
             params: r#"{"id":uuid}"#,

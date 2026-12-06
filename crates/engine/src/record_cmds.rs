@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         spec(
             "cycle.addRecurring",
-            "Gerar itens recorrentes",
+            "Gerar lançamentos recorrentes",
             r#"{"cycle":usize}"#,
             add_recurring,
         ),

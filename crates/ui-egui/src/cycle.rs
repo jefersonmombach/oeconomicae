@@ -557,7 +557,7 @@ fn header(
                 tokens.status_online,
                 "Ciclo fechado (conferido com o banco)",
             );
-        } else if ui.button("Gerar itens recorrentes").clicked() {
+        } else if ui.button("Gerar lançamentos recorrentes").clicked() {
             send(
                 session,
                 state,

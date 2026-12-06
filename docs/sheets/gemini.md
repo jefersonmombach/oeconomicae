@@ -23,7 +23,7 @@ Quero desenvolver uma aplicação completa de finanças pessoais/familiares base
 - **Lançamentos:** ciclo, seção, data, descrição, valor previsto, valor realizado, executado (sim/não), conta de dinheiro, fatura (quando é do cartão) e parcela `n/m` (quando parcelado).
 - **Transferências:** movimento entre duas contas de dinheiro próprias (ex.: resgate do Fundo de Reserva para a conta corrente). É **um único registro com origem e destino**, nunca dois lançamentos soltos; não conta como receita nem despesa.
 - **Ciclos e faturas:** como nas seções 3.1 e 3.3.
-- **Modelos recorrentes:** itens que se repetem a cada ciclo (salário, contas fixas, assinaturas) e geram um lançamento previsto por ciclo, editável naquele ciclo.
+- **Lançamentos recorrentes** (chamados de modelos até 2026-12-06): itens que se repetem a cada ciclo (salário, contas fixas, assinaturas) e geram um lançamento previsto por ciclo, editável naquele ciclo.
 
 ### 2.2 Atributos de uma seção (lista fechada)
 Os atributos são opções que o sistema conhece e testa; não existem fórmulas livres.
@@ -50,7 +50,7 @@ Configuração da planilha atual, como exemplo:
 
 ### 2.3 Configuração por exercício
 - O **exercício é o conjunto dos ciclos do ano**, não o ano civil: o exercício 2027 começa no primeiro ciclo (24-Dez-2026) e termina no último. Um lançamento de 26-Dez-2026 pertence ao exercício 2027.
-- **Todas as seções, contas de dinheiro, ciclos e modelos recorrentes são configurados antes do início da operação** do exercício. Sem configuração completa, o exercício não começa.
+- **Todas as seções, contas de dinheiro, ciclos e lançamentos recorrentes são configurados antes do início da operação** do exercício. Sem configuração completa, o exercício não começa.
 - Durante o exercício a configuração fica **congelada**: o comportamento das seções não muda no meio do ano. Os valores do dia a dia continuam editáveis (previsto de um item, orçamento de uma seção num ciclo, itens que entram e saem de um ciclo).
 - O dono pode **reabrir** o exercício para ajustes até o fim do seu último ciclo (decisão de 2026-12-05, seção 5). Ajustar nunca reescreve o que já foi lançado.
 - A configuração **pode ser ajustada anualmente**: o exercício seguinte nasce de uma cópia da configuração anterior, que pode ser alterada antes de começar. Mudar a configuração nunca reescreve exercícios passados.
@@ -80,7 +80,7 @@ O sistema **precisa oferecer uma visão operacional equivalente à minha planilh
    - Cada item tem: `Descrição`, `Executado (check true/false)`, `Entrada/Saída Prevista` e `Entrada/Saída Realizada`.
    - **Fluxo de ajuste:** Itens variáveis (ex.: Luz) nascem com valor estimado (ex.: R$ 400). Quando a conta chega (ex.: R$ 342), atualizo o previsto para R$ 342 e, ao pagar, marco como `Executado` (efetivando o movimento na conta bancária). Isso garante que o saldo previsto e o realizado convirjam para o saldo bancário real na virada do ciclo.
    - O **Realizado não é digitado à parte**: é o valor efetivado ao marcar `Executado` (na planilha, `Realizado = se(Executado; Previsto)`).
-   - Os itens mudam de um ciclo para outro (entram e saem linhas). Itens recorrentes vêm de **modelos** que geram uma instância por ciclo, editável naquele ciclo.
+   - Os itens mudam de um ciclo para outro (entram e saem linhas). Itens recorrentes vêm de **lançamentos recorrentes** que geram uma instância por ciclo, editável naquele ciclo.
    - Todos os itens efetivados entram no Realizado, inclusive a Prestação (na planilha as linhas da Prestação e do Fundo de Reserva não tinham a fórmula do Realizado, o que era um erro). O resgate do Fundo de Reserva é uma transferência da conta Fundo de Reserva para a conta corrente.
 
 2. **Seções com controle de saldo (orçamento):**
@@ -100,7 +100,7 @@ O sistema **precisa oferecer uma visão operacional equivalente à minha planilh
    - **Não possui controle de saldo**; soma diretamente no total previsto/realizado da fatura do cartão na tabela Principal.
    - **Parcelamento automático:** Ao cadastrar uma compra parcelada (ex.: R$ 700,00 em 10x), o sistema deve gerar automaticamente as 10 parcelas futuras nos ciclos correspondentes, identificando `1/10`, `2/10`, ..., `10/10`. A diferença de centavos fica na primeira parcela.
    - Cada parcela (e cada assinatura) é efetivada **no pagamento da fatura**, quando o valor sai da conta bancária. A conferência da fatura vem antes e só corrige os valores previstos. O total da compra e as parcelas futuras ficam no planejamento.
-   - Assinaturas (ex.: `Amazon Prime`) são modelos recorrentes no cartão, sem número de parcelas.
+   - Assinaturas (ex.: `Amazon Prime`) são lançamentos recorrentes no cartão, sem número de parcelas.
 
 ### 3.3 Ciclo de Vida do Cartão de Crédito e Conciliação de Fatura
 - Compras no cartão feitas durante o ciclo atual entram no **Previsto** da fatura do ciclo de destino (normalmente o próximo ciclo), tanto em `Gastos Dia-a-Dia - Crédito` quanto em `Despesas Parceladas`.
@@ -120,7 +120,7 @@ O sistema **precisa oferecer uma visão operacional equivalente à minha planilh
 Antes de sair escrevendo código, quero que você:
 1. Analise a planilha anexada (se disponível) e esta especificação, apontando qualquer lacuna ou risco de modelagem.
 2. Proponha a **arquitetura detalhada do repositório** (workspace Rust, estrutura do frontend egui para Web e Android, e estrutura de migrations/RPCs no Supabase).
-3. Desenhe o **Schema do Banco de Dados (PostgreSQL/Supabase)** cobrindo: famílias/usuários (RLS), configuração por exercício (seções, contas de dinheiro, ciclos, modelos recorrentes), lançamentos, transferências, orçamentos, parcelamentos e conciliação de faturas.
+3. Desenhe o **Schema do Banco de Dados (PostgreSQL/Supabase)** cobrindo: famílias/usuários (RLS), configuração por exercício (seções, contas de dinheiro, ciclos, lançamentos recorrentes), lançamentos, transferências, orçamentos, parcelamentos e conciliação de faturas.
 4. Sugira um **plano de implementação em fases (MVP → completo)** para executarmos passo a passo.
 
 Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
@@ -141,19 +141,19 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - Contas iniciais: conta corrente Bradesco, um cartão e a conta Fundo de Reserva.
   - Ciclos contíguos, sem sobreposição; todo lançamento tem data (só informativa desde 2026-12-06).
   - **Sem partidas dobradas:** o sistema não usa plano de contas, contas contábeis, razão, balancete nem DRE formal. No lugar: contas de dinheiro, seções configuráveis, lançamentos, transferências atômicas e as regras de segurança da seção 2.4. Isto substitui o pedido de partidas dobradas do `original.txt`.
-  - **Seções configuráveis:** todas as seções (com contas de dinheiro, ciclos e modelos recorrentes) são configuradas antes do início da operação do exercício, ficam congeladas durante o exercício e podem ser ajustadas anualmente, sem alterar exercícios passados.
+  - **Seções configuráveis:** todas as seções (com contas de dinheiro, ciclos e lançamentos recorrentes) são configuradas antes do início da operação do exercício, ficam congeladas durante o exercício e podem ser ajustadas anualmente, sem alterar exercícios passados.
 - 2026-12-04 (virada do exercício):
   - Uma compra no cartão pertence ao exercício em que é paga. Uma compra feita no fim do exercício N e paga numa fatura do N+1 é lançada no N+1, com a data da compra (anterior ao primeiro ciclo do N+1).
   - As parcelas de uma compra parcelada que caem depois do fim do N passam automaticamente para o N+1 quando ele começa.
   - O saldo inicial das contas do N+1 é sempre o saldo final calculado do N, sem digitação. Por isso o N+1 só começa com todos os ciclos do N fechados (e as faturas do N pagas).
 - 2026-12-04 (membros da família):
   - O dono convida por e-mail. Quem entra com esse e-mail, confirmado, vê o convite e aceita. O app tem "Criar conta" na tela de entrada.
-  - Membros fazem o dia a dia: lançamentos, transferências, orçamentos, faturas, parcelamentos e itens recorrentes. Só o dono configura os exercícios (criar, copiar, ciclos, iniciar; contas, seções e modelos), fecha ciclos e cuida dos membros (convidar, cancelar convite, remover).
+  - Membros fazem o dia a dia: lançamentos, transferências, orçamentos, faturas, parcelamentos e itens recorrentes. Só o dono configura os exercícios (criar, copiar, ciclos, iniciar; contas, seções e lançamentos recorrentes), fecha ciclos e cuida dos membros (convidar, cancelar convite, remover).
   - Quem criou e quem alterou por último cada lançamento aparece ao passar o mouse sobre a linha.
 - 2026-12-05 (reabrir o exercício):
   - O dono pode reabrir um exercício em operação para ajustar a configuração até o fim do último ciclo dele, inclusive antes do primeiro ciclo começar (o exercício 2027 pode ser ajustado em dezembro de 2026). Na primeira versão desta decisão, só durante o ano civil do rótulo; mudado no mesmo dia pelo dono.
   - Enquanto está reaberto, ninguém lança (lançamentos, transferências, orçamentos, faturas). O dono retoma a operação, e a configuração é validada de novo, como no início.
-  - Só muda o que não reescreve o passado: contas e seções que já têm lançamentos (ou orçamentos, parcelamentos, faturas, transferências, ajustes, ciclos fechados) só mudam de nome, e as seções também de ordem e exibição; elas não são removidas. Os ciclos existentes ficam como estão; novos ciclos só depois do último (mudado em 2026-12-06, abaixo). Modelos recorrentes, contas e seções novas, e o que ainda não foi usado mudam à vontade.
+  - Só muda o que não reescreve o passado: contas e seções que já têm lançamentos (ou orçamentos, parcelamentos, faturas, transferências, ajustes, ciclos fechados) só mudam de nome, e as seções também de ordem e exibição; elas não são removidas. Os ciclos existentes ficam como estão; novos ciclos só depois do último (mudado em 2026-12-06, abaixo). Lançamentos recorrentes, contas e seções novas, e o que ainda não foi usado mudam à vontade.
 - 2026-12-06 (datas dos ciclos no exercício reaberto):
   - Com o exercício reaberto, o dono muda as datas de início e fim dos ciclos ainda abertos. Cada ciclo continua o mesmo (o orçamento definido para ele fica com ele, e os lançamentos também, pela decisão abaixo).
   - Ciclo fechado não muda. O exercício começa no mesmo dia; os ciclos continuam contíguos, nenhum é removido e os novos vão depois do último. Na primeira versão desta decisão o exercício também não terminava antes, porque o lançamento seguia a data; mudado no mesmo dia pelo dono (abaixo).
@@ -163,3 +163,5 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - A fatura tem ciclo próprio, escolhido ao abri-la (o padrão é o ciclo do vencimento); um cartão tem uma fatura por ciclo. As parcelas de uma compra parcelada vão uma por ciclo a partir do ciclo da primeira, todas com a data da compra.
   - O saldo de um ciclo soma os registros efetivados dele e dos anteriores. Ciclo fechado trava os registros que estão nele.
   - Com o exercício reaberto, ele pode terminar antes: nenhum registro fica fora dos seus ciclos.
+- 2026-12-06 (nome dos recorrentes):
+  - Os "modelos recorrentes" passam a se chamar **lançamentos recorrentes**: o nome que aparece na configuração e no botão que os gera no ciclo. O comportamento não muda.

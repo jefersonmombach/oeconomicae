@@ -110,7 +110,7 @@ fn pt(term: &str) -> &str {
         "planned amount" => "o valor previsto",
         "section name" => "o nome da seção",
         "settled amount" => "o valor realizado",
-        "template description" => "a descrição do modelo",
+        "template description" => "a descrição do lançamento recorrente",
         "transfer amount" => "o valor da transferência",
         "change the configuration" => "alterar a configuração",
         "change the cycles" => "alterar os ciclos",

@@ -68,7 +68,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut harness = app(true)?;
     click(&mut harness, "Preferências")?;
     click(&mut harness, "Muito grande")?;
-    // Nothing is clicked after: the test harness places its clicks without the zoom.
     save(&mut harness, &out, "preferencias-fonte-muito-grande")?;
     Ok(())
 }
@@ -123,7 +122,8 @@ fn click(harness: &mut Harness<'_, OeconomicaeApp>, label: &str) -> Result<(), B
             )
         })
         .ok_or_else(|| format!("no button labelled {label:?}"))?;
-    button.click();
+    // Through accesskit: a pointer click lands where the node would be without the UI's zoom.
+    button.click_accesskit();
     harness.try_run().map_err(|err| err.to_string())?;
     Ok(())
 }

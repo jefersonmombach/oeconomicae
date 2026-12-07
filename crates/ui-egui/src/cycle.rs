@@ -357,6 +357,24 @@ impl CloseDraft {
     }
 }
 
+/// A field of the Ciclo screen that takes the keyboard focus.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CycleFocus {
+    /// Principal's Descrição.
+    Description,
+    /// The date of a sub-sheet's new line (section id).
+    SpendingDate(String),
+}
+
+/// What the screen does once the change it sent is saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AfterSave {
+    /// Principal's form stays open with this next item, the cursor in its Descrição.
+    NextEntry(EntryDraft),
+    /// The cursor goes back to this sub-sheet's date (section id).
+    Spending(String),
+}
+
 /// The Ciclo screen's choices, forms and last error.
 #[derive(Debug, Clone, Default)]
 pub struct CycleState {
@@ -374,21 +392,54 @@ pub struct CycleState {
     pub transfer: Option<TransferDraft>,
     pub close: Option<CloseDraft>,
     pub error: Option<String>,
+    /// The field that takes the focus on the next frame.
+    pub focus: Option<CycleFocus>,
+    /// What follows when the change being sent is saved.
+    pub after_save: Option<AfterSave>,
 }
 
 impl CycleState {
-    /// A change was saved: the forms close; the cycle and account stay.
+    /// A change was saved: the forms close; the cycle and account stay. A new Principal item
+    /// opens the next one with the cursor in its Descrição; a sub-sheet's line puts the cursor
+    /// back in its date.
     pub fn on_saved(&mut self) {
+        let after = self.after_save.take();
         *self = Self {
             year: self.year,
             cycle: self.cycle,
             account: self.account,
             ..Self::default()
         };
+        match after {
+            Some(AfterSave::NextEntry(draft)) => {
+                self.entry = Some(draft);
+                self.focus = Some(CycleFocus::Description);
+            }
+            Some(AfterSave::Spending(section)) => {
+                self.focus = Some(CycleFocus::SpendingDate(section));
+            }
+            None => {}
+        }
     }
 
     pub fn on_failed(&mut self, reason: String) {
+        self.after_save = None;
         self.error = Some(reason);
+    }
+
+    /// Whether `field` takes the focus now (it then stops waiting for it). Not in a frame with
+    /// a click: the text field would give the focus up at once to the click elsewhere (the
+    /// button that opened the form), so it waits for the next frame.
+    fn take_focus(&mut self, ui: &egui::Ui, field: &CycleFocus) -> bool {
+        if self.focus.as_ref() != Some(field) {
+            return false;
+        }
+        if ui.input(|i| i.pointer.any_click()) {
+            ui.ctx().request_repaint();
+            return false;
+        }
+        self.focus = None;
+        true
     }
 
     /// Fiscal year `label` was loaded: a different year starts from its own default cycle and
@@ -410,6 +461,10 @@ fn send(session: &mut Session, state: &mut CycleState, id: &str, params: Result<
             .map_err(|err| session.explain(&err))
     });
     state.error = result.err();
+    if state.error.is_some() {
+        // Nothing went out: nothing to follow a save.
+        state.after_save = None;
+    }
 }
 
 /// Picks one of the year's open cycles into `cycle` (a record moves only between open cycles).
@@ -551,14 +606,12 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
             }
         }
         if editable {
-            principal_form(
-                ui, session, state, tokens, &book, account, cycle, range, today,
-            );
+            principal_form(ui, session, state, tokens, &book, account, cycle, today);
             transfer_form(ui, session, state, tokens, &book, cycle, range, today);
         }
         ui.add_space(10.0);
         subsheets(
-            ui, session, state, tokens, &book, account, cycle, range, today, editable,
+            ui, session, state, tokens, &book, account, cycle, today, editable,
         );
         ui.add_space(10.0);
         close_form(ui, session, state, tokens, account, cycle, range, closed);
@@ -745,7 +798,6 @@ fn principal_form(
     book: &FiscalYearBook,
     account: AccountId,
     cycle: usize,
-    range: Cycle,
     today: CivilDate,
 ) {
     let config = book.config();
@@ -760,9 +812,10 @@ fn principal_form(
         state.entry = Some(EntryDraft::new_in(
             principal.first().map(|s| s.id.to_string()),
             cycle,
-            execute_date(range, today),
+            today,
             Flow::Out,
         ));
+        state.focus = Some(CycleFocus::Description);
     }
     let Some(mut draft) = state.entry.take() else {
         return;
@@ -793,7 +846,10 @@ fn principal_form(
                     ui.end_row();
                 }
                 ui.label("Descrição");
-                ui.text_edit_singleline(&mut draft.description);
+                let description = ui.text_edit_singleline(&mut draft.description);
+                if state.take_focus(ui, &CycleFocus::Description) {
+                    description.request_focus();
+                }
                 ui.end_row();
                 ui.label("Ciclo");
                 cycle_choice(ui, session, book, &mut draft.cycle, "entry_cycle");
@@ -817,7 +873,17 @@ fn principal_form(
                 if ui.button("Salvar item").clicked() {
                     let command = draft.command();
                     match command {
-                        Ok((id, params)) => send(session, state, id, Ok(params)),
+                        Ok((id, params)) => {
+                            state.after_save = draft.id.is_none().then(|| {
+                                AfterSave::NextEntry(EntryDraft::new_in(
+                                    draft.section.clone(),
+                                    cycle,
+                                    today,
+                                    draft.flow,
+                                ))
+                            });
+                            send(session, state, id, Ok(params));
+                        }
                         Err(err) => state.error = Some(err),
                     }
                 }
@@ -931,7 +997,6 @@ fn subsheets(
     book: &FiscalYearBook,
     account: AccountId,
     cycle: usize,
-    range: Cycle,
     today: CivilDate,
     editable: bool,
 ) {
@@ -957,7 +1022,13 @@ fn subsheets(
                 format::amount(status.remaining)
             ));
         }
-        egui::CollapsingHeader::new(title)
+        let was_open = egui::collapsing_header::CollapsingState::load_with_default_open(
+            ui.ctx(),
+            ui.make_persistent_id(&id),
+            false,
+        )
+        .is_open();
+        let shown = egui::CollapsingHeader::new(title)
             .id_salt(&id)
             .default_open(false)
             .show(ui, |ui| {
@@ -995,11 +1066,18 @@ fn subsheets(
                 if !editable {
                     return;
                 }
-                spending_form(ui, session, state, &id, cycle, range, today);
+                spending_form(ui, session, state, &id, cycle, today);
                 if status.is_some() {
                     budget_form(ui, session, state, &id, cycle);
                 }
             });
+        // Clicked open: its new line starts on today's date, with the cursor there.
+        if shown.header_response.clicked() && !was_open {
+            if let Some(draft) = state.spending.get_mut(&id) {
+                draft.date = format::date(today);
+            }
+            state.focus = Some(CycleFocus::SpendingDate(id));
+        }
     }
 }
 
@@ -1009,19 +1087,15 @@ fn spending_form(
     state: &mut CycleState,
     section: &str,
     cycle: usize,
-    range: Cycle,
     today: CivilDate,
 ) {
-    let mut draft = state.spending.remove(section).unwrap_or_else(|| {
-        EntryDraft::new_in(
-            Some(section.to_string()),
-            cycle,
-            execute_date(range, today),
-            Flow::Out,
-        )
-    });
+    let mut draft = state
+        .spending
+        .remove(section)
+        .unwrap_or_else(|| EntryDraft::new_in(Some(section.to_string()), cycle, today, Flow::Out));
+    let focus = state.take_focus(ui, &CycleFocus::SpendingDate(section.to_string()));
     ui.horizontal(|ui| {
-        date_field(ui, &mut draft.date, 90.0, false);
+        date_field(ui, &mut draft.date, 90.0, focus);
         ui.add(
             egui::TextEdit::singleline(&mut draft.description)
                 .hint_text("descrição")
@@ -1034,7 +1108,10 @@ fn spending_form(
         );
         if ui.button("Lançar").clicked() {
             match draft.command() {
-                Ok((id, params)) => send(session, state, id, Ok(params)),
+                Ok((id, params)) => {
+                    state.after_save = Some(AfterSave::Spending(section.to_string()));
+                    send(session, state, id, Ok(params));
+                }
                 Err(err) => state.error = Some(err),
             }
         }

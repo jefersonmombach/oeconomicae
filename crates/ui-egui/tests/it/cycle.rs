@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use oeconomicae_engine::{FixedClock, SequentialIds, Session, json};
 use oeconomicae_model::{AccountId, Flow};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::{CivilDate, Cycle};
 use oeconomicae_ui_egui::cycle::*;
+use oeconomicae_ui_egui::theme::Tokens;
 
 fn d(y: i32, m: u8, day: u8) -> CivilDate {
     CivilDate::new(y, m, day).unwrap()
@@ -219,4 +222,106 @@ fn a_reloaded_year_keeps_the_chosen_cycle_and_another_year_resets_it() {
     assert_eq!(state.cycle, Some(3));
     state.on_year_loaded(2028);
     assert_eq!(state.cycle, None);
+}
+
+/// The text in the field that has the keyboard focus, if any.
+fn focused(harness: &Harness<'_, CycleState>) -> Vec<Option<String>> {
+    harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .filter(|node| node.accesskit_node().is_focused())
+        .map(|node| node.accesskit_node().value())
+        .collect()
+}
+
+fn type_in_focus(harness: &Harness<'_, CycleState>, text: &str) {
+    harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.accesskit_node().is_focused())
+        .unwrap()
+        .type_text(text);
+}
+
+/// The Ciclo screen on cycle 2 (24/Jan a 23/Fev), which does not hold today (10/01/2027).
+fn cycle_two() -> Harness<'static, CycleState> {
+    let mut session = demo();
+    let mut harness = Harness::builder()
+        .with_size((1200.0, 2400.0))
+        .build_ui_state(
+            move |ui, state: &mut CycleState| {
+                show(ui, &mut session, state, Tokens::light());
+            },
+            CycleState::default(),
+        );
+    harness.run();
+    harness.state_mut().cycle = Some(1);
+    harness.run();
+    harness
+}
+
+#[test]
+fn a_new_principal_item_is_dated_today_and_the_next_one_opens_on_its_description() {
+    let mut harness = cycle_two();
+    harness.get_by_label("Novo item no Principal").click();
+    harness.run();
+    let draft = harness.state().entry.clone().unwrap();
+    assert_eq!((draft.cycle, draft.date.as_str()), (1, "10/01/2027"));
+    type_in_focus(&harness, "Água");
+    harness.run();
+    // The demo has no Supabase: the save fails at once, and nothing waits for it.
+    harness.state_mut().entry.as_mut().unwrap().planned = "95,40".to_string();
+    harness.run();
+    harness.get_by_label("Salvar item").click();
+    harness.run();
+    assert!(harness.state().error.is_some());
+    assert_eq!(harness.state().after_save, None);
+
+    // Sent, then saved: the next item opens, dated today, the cursor in its Descrição.
+    let next = EntryDraft::new_in(Some("s".to_string()), 1, d(2027, 1, 10), Flow::Out);
+    harness.state_mut().after_save = Some(AfterSave::NextEntry(next));
+    harness.state_mut().on_saved();
+    harness.run();
+    let next = harness.state().entry.clone().unwrap();
+    assert_eq!(
+        (next.cycle, next.date.as_str(), next.description.as_str()),
+        (1, "10/01/2027", "")
+    );
+    assert_eq!(focused(&harness), [Some(String::new())]);
+    type_in_focus(&harness, "Gás");
+    harness.run();
+    assert_eq!(harness.state().entry.as_ref().unwrap().description, "Gás");
+}
+
+#[test]
+fn a_subsheets_new_line_starts_on_today_in_its_date_and_goes_back_there_after_a_launch() {
+    let mut harness = cycle_two();
+    harness
+        .query_all_by_label_contains("Gastos Dia-a-Dia - Débito ·")
+        .find(|node| node.accesskit_node().label().is_some())
+        .unwrap()
+        .click();
+    harness.run();
+    assert_eq!(focused(&harness), [Some("10/01/2027".to_string())]);
+
+    type_in_focus(&harness, "12022027");
+    harness.run();
+    let section = {
+        let state = harness.state_mut();
+        let (section, draft) = state.spending.iter_mut().next().unwrap();
+        assert_eq!(draft.date, "12/02/2027");
+        draft.description = "Feira".to_string();
+        draft.planned = "80,00".to_string();
+        section.clone()
+    };
+    harness.run();
+    harness.get_by_label("Lançar").click();
+    harness.run();
+    assert!(harness.state().error.is_some());
+    assert_eq!(harness.state().after_save, None);
+
+    // Sent, then saved: a new line dated today, the cursor back in its date.
+    harness.state_mut().after_save = Some(AfterSave::Spending(section.clone()));
+    harness.state_mut().on_saved();
+    harness.run();
+    assert_eq!(focused(&harness), [Some("10/01/2027".to_string())]);
+    assert_eq!(harness.state().spending[&section].date, "10/01/2027");
 }

@@ -44,6 +44,7 @@ pub enum AuthScreenState {
 }
 
 use crate::accounts::AccountsState;
+use crate::budgets::BudgetsState;
 use crate::card::CardState;
 use crate::cycle::CycleState;
 use crate::quick_entry::QuickEntryState;
@@ -83,6 +84,8 @@ pub struct UiState {
     pub quick_entry: QuickEntryState,
     /// The Contas screen's account and period.
     pub accounts: AccountsState,
+    /// The Orçamentos screen's cycle to communicate.
+    pub budgets: BudgetsState,
 }
 
 impl Default for UiState {
@@ -104,6 +107,7 @@ impl Default for UiState {
             reports: ReportsState::default(),
             quick_entry: QuickEntryState::default(),
             accounts: AccountsState::default(),
+            budgets: BudgetsState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             config_hint: String::new(),
         }

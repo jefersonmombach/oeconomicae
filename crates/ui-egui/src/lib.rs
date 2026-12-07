@@ -216,6 +216,7 @@ impl OeconomicaeApp {
                     self.ui_state.reports.on_year_loaded(label);
                     self.ui_state.quick_entry.on_year_loaded(label);
                     self.ui_state.accounts.on_year_loaded(label);
+                    self.ui_state.budgets.on_year_loaded(label);
                 }
                 // Nothing to show yet: setting up comes first.
                 SessionEvent::NoFiscalYear | SessionEvent::NoHousehold => {
@@ -477,7 +478,9 @@ impl OeconomicaeApp {
                 Screen::Accounts => {
                     accounts::show(ui, &self.session, &mut self.ui_state.accounts, tokens);
                 }
-                Screen::Budgets => budgets::show(ui, &self.session, tokens),
+                Screen::Budgets => {
+                    budgets::show(ui, &self.session, &mut self.ui_state.budgets, tokens)
+                }
                 Screen::Preferences => {
                     preferences::show(ui, &mut self.session, &mut self.ui_state, tokens);
                 }

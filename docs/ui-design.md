@@ -59,7 +59,7 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 | Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (settles everything on it) | §3.2.3, §3.3 |
 | Lançar | quick entry: amount, description, section, date (defaults to today). A card purchase goes to the open statement's budget and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
 | Contas | each account's opening balance and balance today (a card: statement days, who pays it); a money account's movements in a cycle or the year, each with the balance after it, to compare with the bank | §2.1, §2.4 |
-| Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo); Comunicar Situação opens the user's e-mail program with the cycle's situation for the rest of the family | §3.2.2, §5 |
+| Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo); at the top, a cycle and Comunicar Situação, which opens the user's e-mail program with that cycle's situation for the rest of the family | §3.2.2, §5 |
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
 | Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
 | Preferências | the user's own settings, kept in their profile: Tela (theme Claro/Escuro; font size Pequena, Normal, Grande, Muito grande) | asked by the owner on 2026-12-05 |
@@ -99,6 +99,8 @@ description.
 
 ## Revision history
 
+- 2026-12-07: Orçamentos: one Comunicar Situação at the top, with a cycle picker (it was
+  beside each cycle row).
 - 2026-12-07: Orçamentos: Comunicar Situação beside each cycle, a `mailto:` link to the other
   members with each section's budget, spent and left in that cycle.
 - 2026-12-07: Ciclo dates new items today and places the cursor: Descrição for the next

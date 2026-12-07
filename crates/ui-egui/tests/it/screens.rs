@@ -11,7 +11,7 @@ use oeconomicae_model::{AccountId, Entry, EntryId, Flow, SectionId};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::accounts::{MovementLine, card_terms, movement_lines};
-use oeconomicae_ui_egui::budgets::{self, budget_tables, situation_mail};
+use oeconomicae_ui_egui::budgets::{self, BudgetsState, budget_tables, situation_mail};
 use oeconomicae_ui_egui::quick_entry::{self, QuickEntryState, budget_hint, launched_in};
 use oeconomicae_ui_egui::theme::Tokens;
 
@@ -303,11 +303,37 @@ fn a_cycles_situation_mail_lists_each_budget_spent_and_left() {
 }
 
 #[test]
-fn with_nobody_else_in_the_family_comunicar_situacao_is_disabled() {
+fn orcamentos_communicates_one_chosen_cycle_from_the_top() {
     // The demo has no household: there is nobody to write to.
     let session = demo();
-    let harness = Harness::new_ui(move |ui| budgets::show(ui, &session, Tokens::light()));
-    let buttons: Vec<_> = harness.query_all_by_label("Comunicar Situação").collect();
-    assert!(!buttons.is_empty());
-    assert!(buttons.iter().all(|b| b.accesskit_node().is_disabled()));
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut BudgetsState| budgets::show(ui, &session, state, Tokens::light()),
+        BudgetsState {
+            year: Some(2027),
+            cycle: None,
+        },
+    );
+    harness.run();
+    // One button for the page, not one per cycle row; it starts on today's cycle.
+    let button = harness.get_by_label("Comunicar Situação");
+    assert!(button.accesskit_node().is_disabled());
+    assert_eq!(harness.state().cycle, Some(2));
+
+    harness.get_by_value("Ciclo 3 · 24/Fev a 23/Mar").click();
+    harness.run();
+    // The option in the open list (the table's rows say the same).
+    harness
+        .query_all_by_label("Ciclo 5 · 24/Abr a 23/Mai")
+        .find(|node| node.accesskit_node().role() != egui::accesskit::Role::Label)
+        .unwrap()
+        .click();
+    harness.run();
+    assert_eq!(harness.state().cycle, Some(4));
+
+    // A reload of the same year keeps the choice; another year starts over.
+    let state = harness.state_mut();
+    state.on_year_loaded(2027);
+    assert_eq!(state.cycle, Some(4));
+    state.on_year_loaded(2028);
+    assert_eq!(state.cycle, None);
 }

@@ -166,4 +166,4 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
 - 2026-12-06 (nome dos recorrentes):
   - Os "modelos recorrentes" passam a se chamar **lançamentos recorrentes**: o nome que aparece na configuração e no botão que os gera no ciclo. O comportamento não muda.
 - 2026-12-07 (comunicar a situação dos orçamentos):
-  - Em Orçamentos, cada ciclo tem o botão **Comunicar Situação**: ele abre o programa de e-mail do usuário com uma mensagem para os demais integrantes da família, com o orçamento, o gasto e o restante de cada seção com orçamento nesse ciclo. O usuário envia a mensagem de lá; o app não envia e-mail sozinho (não há serviço de e-mail no projeto).
+  - Em Orçamentos, no início da página, o usuário escolhe um ciclo numa lista e clica em **Comunicar Situação**: o botão abre o programa de e-mail do usuário com uma mensagem para os demais integrantes da família, com o orçamento, o gasto e o restante de cada seção com orçamento nesse ciclo. O usuário envia a mensagem de lá; o app não envia e-mail sozinho (não há serviço de e-mail no projeto).

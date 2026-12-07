@@ -45,7 +45,8 @@ chosen in Preferências and kept in the user's profile. Until a theme is chosen 
 the system's; the font size scales the whole UI (egui's zoom: text, fields, buttons and gaps
 alike), so screens keep their proportions at every size. After sign-in, a user with no household or no
 fiscal year lands on Configurações. Forms take amounts as `1.234,56` (also `1234,56` or `12.50`)
-and dates as `dd/mm/aaaa`; `format.rs` turns them into the engine's forms. The target set, from
+and dates as `dd/mm/aaaa`, masked as they are typed (`06122027` shows `06/12/2027`); `format.rs`
+turns them into the engine's forms. After Lançar saves, the cursor goes back to its date. The target set, from
 `docs/sheets/gemini.md`:
 
 | Screen | Content | Requirement |
@@ -96,6 +97,8 @@ description.
 
 ## Revision history
 
+- 2026-12-06: date fields masked to `dd/mm/aaaa` as they are typed; Lançar puts the cursor
+  back in the date after a save.
 - 2026-12-05: Preferências: theme and font size (the whole UI scales), kept in the user's
   profile; the theme left the top bar.
 - 2026-12-04: Lançar, Contas and Orçamentos; Conciliação left the sidebar; the theme on the login

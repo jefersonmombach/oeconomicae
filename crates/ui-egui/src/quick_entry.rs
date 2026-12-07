@@ -8,7 +8,7 @@ use oeconomicae_model::{
 };
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{EntryDraft, cycle_choice, money_cell};
+use crate::cycle::{EntryDraft, cycle_choice, date_field, money_cell};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -23,11 +23,13 @@ pub struct QuickEntryState {
     pub error: Option<String>,
     /// What was recorded last.
     pub notice: Option<String>,
+    /// The Data field takes the focus on the next frame (after a save, for the next entry).
+    pub focus_date: bool,
 }
 
 impl QuickEntryState {
     /// A change was saved: when it was this form's, the form keeps its section, date and
-    /// direction for the next one.
+    /// direction for the next one, and the cursor goes back to the date.
     pub fn on_saved(&mut self) {
         if !std::mem::take(&mut self.sending) {
             return;
@@ -41,6 +43,7 @@ impl QuickEntryState {
             ));
             draft.description.clear();
             draft.planned.clear();
+            self.focus_date = true;
         }
     }
 
@@ -165,7 +168,12 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryStat
             }
 
             ui.label("Data");
-            ui.add(egui::TextEdit::singleline(&mut draft.date).desired_width(110.0));
+            date_field(
+                ui,
+                &mut draft.date,
+                110.0,
+                std::mem::take(&mut state.focus_date),
+            );
             ui.end_row();
             ui.label("Descrição");
             ui.add(egui::TextEdit::singleline(&mut draft.description).desired_width(260.0));

@@ -437,6 +437,45 @@ pub(crate) fn cycle_choice(
 
 /// An amount right-aligned in a table cell, in the over-budget colour when negative (it also
 /// has its minus sign); empty for `None`.
+/// A date field masked to `dd/mm/aaaa` as it is typed ([`format::mask_date`]), `width` wide
+/// (a grid cell under a short header would squeeze it). With `focus`, it takes the
+/// keyboard focus with its text selected, so typing replaces it.
+pub(crate) fn date_field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    width: f32,
+    focus: bool,
+) -> egui::Response {
+    let size = egui::vec2(width, ui.spacing().interact_size.y);
+    let layout = egui::Layout::centered_and_justified(ui.layout().main_dir());
+    let mut output = ui
+        .allocate_ui_with_layout(size, layout, |ui| {
+            egui::TextEdit::singleline(text)
+                .hint_text("dd/mm/aaaa")
+                .show(ui)
+        })
+        .inner;
+    let masked = format::mask_date(text);
+    let place = if masked != *text {
+        *text = masked;
+        let end = egui::text::CCursor::new(text.chars().count());
+        Some(egui::text::CCursorRange::one(end))
+    } else if focus {
+        output.response.response.request_focus();
+        Some(egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(text.chars().count()),
+        ))
+    } else {
+        None
+    };
+    if let Some(range) = place {
+        output.state.cursor.set_char_range(Some(range));
+        output.state.store(ui.ctx(), output.response.response.id);
+    }
+    output.response.response
+}
+
 pub(crate) fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Tokens) {
     ui.with_layout(
         egui::Layout::right_to_left(egui::Align::Center),
@@ -760,9 +799,7 @@ fn principal_form(
                 cycle_choice(ui, session, book, &mut draft.cycle, "entry_cycle");
                 ui.end_row();
                 ui.label("Data");
-                ui.add(
-                    egui::TextEdit::singleline(&mut draft.date).min_size(egui::vec2(100.0, 0.0)),
-                );
+                date_field(ui, &mut draft.date, 100.0, false);
                 ui.end_row();
                 ui.label("Movimento");
                 ui.horizontal(|ui| {
@@ -860,9 +897,7 @@ fn transfer_form(
                     ui.end_row();
                 }
                 ui.label("Data");
-                ui.add(
-                    egui::TextEdit::singleline(&mut draft.date).min_size(egui::vec2(100.0, 0.0)),
-                );
+                date_field(ui, &mut draft.date, 100.0, false);
                 ui.end_row();
                 ui.label("Valor (R$)");
                 ui.add(
@@ -986,7 +1021,7 @@ fn spending_form(
         )
     });
     ui.horizontal(|ui| {
-        ui.add(egui::TextEdit::singleline(&mut draft.date).desired_width(90.0));
+        date_field(ui, &mut draft.date, 90.0, false);
         ui.add(
             egui::TextEdit::singleline(&mut draft.description)
                 .hint_text("descrição")

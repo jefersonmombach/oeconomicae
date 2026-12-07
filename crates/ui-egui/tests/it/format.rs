@@ -140,3 +140,27 @@ fn a_cycle_in_a_picker_reads_like_the_spreadsheet() {
     let first = oeconomicae_time::Cycle::new(date(2026, 12, 24), date(2027, 1, 23)).unwrap();
     assert_eq!(cycle(0, first), "Ciclo 1 · 24/Dez a 23/Jan");
 }
+
+#[test]
+fn a_date_is_masked_to_dd_mm_aaaa_as_it_is_typed() {
+    for (typed, shown) in [
+        ("06122027", "06/12/2027"),
+        ("0612", "06/12"),
+        ("061", "06/1"),
+        ("06", "06"),
+        ("06/", "06/"),
+        ("4/1/2027", "04/01/2027"),
+        ("06/12/2027", "06/12/2027"),
+        ("06/12/20279", "06/12/2027"),
+        ("0a6-12", "06/12"),
+        ("/", ""),
+        ("", ""),
+    ] {
+        assert_eq!(mask_date(typed), shown, "{typed:?}");
+    }
+    // What it shows is what the date reads.
+    assert_eq!(
+        parse_date(&mask_date("06122027")).as_deref(),
+        Ok("2027-12-06")
+    );
+}

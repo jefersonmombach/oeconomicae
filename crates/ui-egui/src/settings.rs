@@ -10,6 +10,7 @@ use oeconomicae_model::{
 };
 use oeconomicae_money::Money;
 
+use crate::cycle::date_field;
 use crate::format;
 use crate::forms::{AccountDraft, SectionDraft, TemplateDraft, YearDraft};
 use crate::theme::Tokens;
@@ -384,9 +385,7 @@ fn cycles_editor(ui: &mut egui::Ui, draft: &mut YearDraft, id: &str, kept: usize
             let size = egui::vec2(100.0, ui.spacing().interact_size.y);
             let open = !closed.get(index).copied().unwrap_or(false);
             for date in [&mut cycle.start, &mut cycle.end] {
-                ui.add_enabled_ui(open, |ui| {
-                    ui.add_sized(size, egui::TextEdit::singleline(date))
-                });
+                ui.add_enabled_ui(open, |ui| date_field(ui, date, size.x, false));
             }
             if !open {
                 ui.label("fechado");

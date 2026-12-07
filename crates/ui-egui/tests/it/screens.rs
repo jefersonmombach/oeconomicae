@@ -4,13 +4,16 @@
 
 use std::sync::Arc;
 
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use oeconomicae_engine::{FixedClock, Period, SequentialIds, Session};
 use oeconomicae_model::{AccountId, SectionId};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::accounts::{MovementLine, card_terms, movement_lines};
 use oeconomicae_ui_egui::budgets::budget_tables;
-use oeconomicae_ui_egui::quick_entry::{QuickEntryState, budget_hint};
+use oeconomicae_ui_egui::quick_entry::{self, QuickEntryState, budget_hint};
+use oeconomicae_ui_egui::theme::Tokens;
 
 const CHECKING: AccountId = AccountId::from_u128(1);
 const CARD: AccountId = AccountId::from_u128(2);
@@ -155,6 +158,7 @@ fn the_launch_form_keeps_its_section_and_date_and_says_what_was_recorded() {
         state.notice.as_deref(),
         Some("Lançado: Padaria (R$ 12,50).")
     );
+    assert!(state.focus_date);
     let draft = state.draft.as_ref().unwrap();
     assert_eq!(draft.section.as_deref(), Some(DEBIT.to_string().as_str()));
     assert_eq!(draft.date, "10/03/2027");
@@ -165,4 +169,47 @@ fn the_launch_form_keeps_its_section_and_date_and_says_what_was_recorded() {
     state.sending = true;
     state.on_failed("sem rede".to_string());
     assert_eq!(state.error.as_deref(), Some("sem rede"));
+}
+
+#[test]
+fn after_a_launch_the_cursor_is_back_in_the_date_which_takes_digits_as_dd_mm_aaaa() {
+    let state = QuickEntryState {
+        draft: Some(oeconomicae_ui_egui::cycle::EntryDraft {
+            id: None,
+            section: Some(DEBIT.to_string()),
+            cycle: 2,
+            date: "10/03/2027".to_string(),
+            description: String::new(),
+            flow: oeconomicae_model::Flow::Out,
+            planned: String::new(),
+        }),
+        focus_date: true,
+        ..QuickEntryState::default()
+    };
+    let mut session = demo();
+    let mut harness = Harness::new_ui_state(
+        move |ui, state: &mut QuickEntryState| {
+            quick_entry::show(ui, &mut session, state, Tokens::light());
+        },
+        state,
+    );
+    harness.run();
+    let focused = || {
+        harness
+            .query_all_by_role(egui::accesskit::Role::TextInput)
+            .filter(|node| node.accesskit_node().is_focused())
+            .map(|node| node.accesskit_node().value())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(focused(), [Some("10/03/2027".to_string())]);
+    assert!(!harness.state().focus_date);
+
+    // The whole date is selected: typing replaces it, and the digits get their slashes.
+    harness
+        .query_all_by_role(egui::accesskit::Role::TextInput)
+        .find(|node| node.accesskit_node().is_focused())
+        .unwrap()
+        .type_text("06122027");
+    harness.run();
+    assert_eq!(harness.state().draft.as_ref().unwrap().date, "06/12/2027");
 }

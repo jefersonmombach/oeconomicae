@@ -81,6 +81,32 @@ pub fn cycle(index: usize, cycle: Cycle) -> String {
     )
 }
 
+/// Date text as it is typed, masked to `dd/mm/aaaa`: `06122027` becomes `06/12/2027`. A slash
+/// goes in before the third and fifth digit; a slash typed after one digit pads it (`4/` is
+/// `04/`); anything else, and digits past the year's four, are dropped.
+pub fn mask_date(text: &str) -> String {
+    let mut fields: Vec<String> = vec![String::new()];
+    for c in text.chars() {
+        let last = fields.len();
+        let Some(field) = fields.last_mut() else {
+            break;
+        };
+        if c.is_ascii_digit() {
+            if last < 3 && field.len() == 2 {
+                fields.push(c.to_string());
+            } else if last < 3 || field.len() < 4 {
+                field.push(c);
+            }
+        } else if c == '/' && last < 3 && !field.is_empty() {
+            if field.len() == 1 {
+                field.insert(0, '0');
+            }
+            fields.push(String::new());
+        }
+    }
+    fields.join("/")
+}
+
 /// Typed date text (`24/12/2026`, `4/1/2027`, or `2026-12-24`) to `YYYY-MM-DD`.
 pub fn parse_date(text: &str) -> Result<String, String> {
     let trimmed = text.trim();

@@ -9,7 +9,7 @@ use oeconomicae_model::{AccountId, Entry, Flow, Settlement, Statement, YearState
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{default_cycle, execute_date, hover_authorship};
+use crate::cycle::{date_field, default_cycle, execute_date, hover_authorship};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -381,9 +381,9 @@ fn statement_header(
                 .unwrap_or_else(|| OpenDraft::from_dates(view.default_dates));
             ui.horizontal(|ui| {
                 ui.label("Fechamento");
-                ui.add(egui::TextEdit::singleline(&mut draft.closing).desired_width(90.0));
+                date_field(ui, &mut draft.closing, 90.0, false);
                 ui.label("Vencimento");
-                ui.add(egui::TextEdit::singleline(&mut draft.due).desired_width(90.0));
+                date_field(ui, &mut draft.due, 90.0, false);
                 let label = match view.waiting() {
                     0 => "Abrir fatura".to_string(),
                     1 => "Abrir fatura (com 1 item)".to_string(),
@@ -516,7 +516,7 @@ fn pay(
         .unwrap_or_else(|| format::date(statement.due()));
     ui.horizontal(|ui| {
         ui.label("Pagar em");
-        ui.add(egui::TextEdit::singleline(&mut date).desired_width(90.0));
+        date_field(ui, &mut date, 90.0, false);
         let label = format!("Pagar fatura (R$ {})", format::amount(view.total));
         if ui.button(label).clicked() {
             let params = format::parse_date(&date)
@@ -587,7 +587,7 @@ fn installments(
                 ui.text_edit_singleline(&mut draft.description);
                 ui.end_row();
                 ui.label("Data da compra");
-                ui.add(egui::TextEdit::singleline(&mut draft.date).desired_width(100.0));
+                date_field(ui, &mut draft.date, 100.0, false);
                 ui.end_row();
                 ui.label("Total (R$)");
                 ui.add(egui::TextEdit::singleline(&mut draft.total).desired_width(100.0));

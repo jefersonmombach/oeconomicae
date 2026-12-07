@@ -42,8 +42,8 @@ fn the_table_follows_the_spreadsheet() {
         labels,
         [
             "Saldo transferido do ciclo anterior",
-            "Salário",
             "Luz",
+            "Salário",
             "Transferência de Fundo de Reserva",
             "Total gasto — Gastos Dia-a-Dia - Débito",
             "Total gasto — Gastos Dia-a-Dia - Crédito",
@@ -60,9 +60,9 @@ fn the_table_follows_the_spreadsheet() {
         (rows[0].planned_in, rows[0].actual_in),
         (brl(150_000), brl(150_000))
     );
-    // The salary is executed: it shows in both columns, with a ticked box.
+    // A section's entries go in alphabetical order. The salary is executed: it shows in both columns, with a ticked box.
     assert!(matches!(
-        rows[1].kind,
+        rows[2].kind,
         RowKind::Entry {
             executable: true,
             executed: true,
@@ -70,19 +70,19 @@ fn the_table_follows_the_spreadsheet() {
         }
     ));
     assert_eq!(
-        (rows[1].planned_in, rows[1].actual_in),
+        (rows[2].planned_in, rows[2].actual_in),
         (brl(500_000), brl(500_000))
     );
     // Luz is only planned.
     assert!(matches!(
-        rows[2].kind,
+        rows[1].kind,
         RowKind::Entry {
             executed: false,
             ..
         }
     ));
     assert_eq!(
-        (rows[2].planned_out, rows[2].actual_out),
+        (rows[1].planned_out, rows[1].actual_out),
         (brl(40_000), None)
     );
     assert_eq!(rows[3].planned_in, brl(100_000));

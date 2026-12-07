@@ -103,7 +103,8 @@ pub fn execute_date(cycle: Cycle, today: CivilDate) -> CivilDate {
     today.clamp(cycle.start(), cycle.end())
 }
 
-/// The rows of cycle `cycle` for `account`, in the spreadsheet's order.
+/// The rows of cycle `cycle` for `account`, in the spreadsheet's order; a section's entries
+/// in alphabetical order.
 pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<Row>, EngineError> {
     let book = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     let config = book.config();
@@ -128,7 +129,9 @@ pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<R
         .collect();
     sections.sort_by_key(|s| s.order);
     for section in sections {
-        for entry in session.entries_in(section.id, cycle) {
+        let mut entries = session.entries_in(section.id, cycle);
+        entries.sort_by_cached_key(|e| (sort_key(&e.description), e.date, e.id));
+        for entry in entries {
             rows.push(entry_row(
                 &entry,
                 section.settlement == Settlement::OnExecute,
@@ -198,6 +201,24 @@ pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<R
     balance.actual_in = Some(totals.closing_actual);
     rows.push(balance);
     Ok(rows)
+}
+
+/// `text` for alphabetical order: lower case, without accents (`Água` sorts with `agua`).
+fn sort_key(text: &str) -> String {
+    text.trim()
+        .chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
 }
 
 fn entry_row(entry: &Entry, executable: bool) -> Row {
@@ -1099,5 +1120,20 @@ fn close_form(
         });
     if keep {
         state.close = Some(draft);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sort_key;
+
+    #[test]
+    fn names_sort_alphabetically_ignoring_case_and_accents() {
+        let mut names = ["Salário", "luz", "Água", "Escola", "aluguel", "Ônibus"];
+        names.sort_by_cached_key(|n| sort_key(n));
+        assert_eq!(
+            names,
+            ["Água", "aluguel", "Escola", "luz", "Ônibus", "Salário"]
+        );
     }
 }

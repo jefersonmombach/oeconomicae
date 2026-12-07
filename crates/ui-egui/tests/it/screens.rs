@@ -11,7 +11,7 @@ use oeconomicae_model::{AccountId, Entry, EntryId, Flow, SectionId};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::accounts::{MovementLine, card_terms, movement_lines};
-use oeconomicae_ui_egui::budgets::budget_tables;
+use oeconomicae_ui_egui::budgets::{self, budget_tables, situation_mail};
 use oeconomicae_ui_egui::quick_entry::{self, QuickEntryState, budget_hint, launched_in};
 use oeconomicae_ui_egui::theme::Tokens;
 
@@ -276,4 +276,38 @@ fn the_launch_screen_lists_its_section_and_cycle_the_latest_date_first() {
     assert_eq!(names(DEBIT, 1), ["Outro ciclo"]);
     // The same date: the one recorded last first.
     assert_eq!(names(PRINCIPAL, 2), ["Luz", "Salário"]);
+}
+
+#[test]
+fn a_cycles_situation_mail_lists_each_budget_spent_and_left() {
+    let session = demo();
+    let book = session.fiscal_year().unwrap();
+    let tables = budget_tables(&session, book).unwrap();
+    let (subject, body) = situation_mail(&tables, book, 2).unwrap();
+    assert_eq!(
+        subject,
+        "Situação dos orçamentos — Ciclo 3 · 24/Fev a 23/Mar"
+    );
+    assert_eq!(
+        body,
+        "Situação dos orçamentos no Ciclo 3 · 24/Fev a 23/Mar:\n\
+         \nGastos Dia-a-Dia - Débito\n  Orçamento: R$ 800,00\n  Gasto: R$ 234,50\n  \
+         Resta: R$ 565,50\n\
+         \nGastos Dia-a-Dia - Crédito\n  Orçamento: R$ 1.200,00\n  Gasto: R$ 0,00\n  \
+         Resta: R$ 1.200,00\n\
+         \nGastos Combustível\n  Orçamento: R$ 600,00\n  Gasto: R$ 0,00\n  \
+         Resta: R$ 600,00\n"
+    );
+    // A cycle outside the year has nothing to tell.
+    assert_eq!(situation_mail(&tables, book, 99), None);
+}
+
+#[test]
+fn with_nobody_else_in_the_family_comunicar_situacao_is_disabled() {
+    // The demo has no household: there is nobody to write to.
+    let session = demo();
+    let harness = Harness::new_ui(move |ui| budgets::show(ui, &session, Tokens::light()));
+    let buttons: Vec<_> = harness.query_all_by_label("Comunicar Situação").collect();
+    assert!(!buttons.is_empty());
+    assert!(buttons.iter().all(|b| b.accesskit_node().is_disabled()));
 }

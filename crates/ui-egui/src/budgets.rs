@@ -1,5 +1,7 @@
 //! The Orçamentos screen: each section with a budget, cycle by cycle, with what was spent and
 //! what is left (`docs/sheets/gemini.md` §3.2.2). Budgets are changed in Ciclo, cycle by cycle.
+//! "Comunicar Situação" opens the user's e-mail program with a cycle's situation addressed to
+//! the rest of the family; the user sends it from there (the app sends no e-mail itself).
 
 use oeconomicae_engine::{BudgetStatus, EngineError, Session};
 use oeconomicae_model::{FiscalYearBook, Settlement};
@@ -44,6 +46,36 @@ pub fn budget_tables(
     Ok(tables)
 }
 
+/// The e-mail telling cycle `cycle`'s situation (subject, body): each section's budget, spent
+/// and left, in the tables' order; `None` when no section has a budget in that cycle.
+pub fn situation_mail(
+    tables: &[BudgetTable],
+    book: &FiscalYearBook,
+    cycle: usize,
+) -> Option<(String, String)> {
+    let range = book.calendar().cycles().get(cycle)?;
+    let name = format::cycle(cycle, *range);
+    let mut body = format!("Situação dos orçamentos no {name}:\n");
+    let mut any = false;
+    for table in tables {
+        let Some((_, status)) = table.cycles.iter().find(|(index, _)| *index == cycle) else {
+            continue;
+        };
+        any = true;
+        body.push_str(&format!(
+            "\n{}\n  Orçamento: R$ {}\n  Gasto: R$ {}\n  Resta: R$ {}\n",
+            table.section,
+            format::amount(status.budget),
+            format::amount(status.spent),
+            format::amount(status.remaining)
+        ));
+        if status.remaining.minor() < 0 {
+            body.push_str("  Acima do orçamento.\n");
+        }
+    }
+    any.then(|| (format!("Situação dos orçamentos — {name}"), body))
+}
+
 pub fn show(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
     let Some(book) = session.fiscal_year().cloned() else {
         ui.colored_label(
@@ -72,6 +104,7 @@ pub fn show(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
          um ciclo, use a sub-planilha da seção em Ciclo.",
     );
     let today = session.current_cycle().map(|(index, _)| index);
+    let recipients = session.other_members_emails();
     egui::ScrollArea::both().show(ui, |ui| {
         for table in &tables {
             ui.add_space(10.0);
@@ -91,6 +124,7 @@ pub fn show(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
                     ui.strong("Orçamento");
                     ui.strong("Gasto");
                     ui.strong("Resta");
+                    ui.label("");
                     ui.end_row();
                     for (index, status) in &table.cycles {
                         let Some(cycle) = book.calendar().cycles().get(*index) else {
@@ -104,6 +138,22 @@ pub fn show(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
                         money_cell(ui, Some(status.budget), tokens);
                         money_cell(ui, Some(status.spent), tokens);
                         money_cell(ui, Some(status.remaining), tokens);
+                        let button = ui
+                            .add_enabled(
+                                !recipients.is_empty(),
+                                egui::Button::new("Comunicar Situação"),
+                            )
+                            .on_hover_text(
+                                "Abre o seu programa de e-mail com a situação deste ciclo para \
+                                 os demais integrantes da família.",
+                            )
+                            .on_disabled_hover_text("Não há outros integrantes na família.");
+                        if button.clicked()
+                            && let Some((subject, body)) = situation_mail(&tables, &book, *index)
+                        {
+                            let url = format::mailto(&recipients, &subject, &body);
+                            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+                        }
                         if status.remaining.minor() < 0 {
                             ui.colored_label(tokens.over_budget, "acima do orçamento");
                         }

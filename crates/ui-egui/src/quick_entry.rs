@@ -90,6 +90,11 @@ pub fn budget_hint(
 }
 
 pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState, tokens: Tokens) {
+    // The day's list grows with every launch: the screen scrolls to keep it within reach.
+    egui::ScrollArea::both().show(ui, |ui| screen(ui, session, state, tokens));
+}
+
+fn screen(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState, tokens: Tokens) {
     let Some(book) = session.fiscal_year().cloned() else {
         ui.colored_label(
             tokens.text_muted,

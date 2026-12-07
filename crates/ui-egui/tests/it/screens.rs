@@ -213,3 +213,29 @@ fn after_a_launch_the_cursor_is_back_in_the_date_which_takes_digits_as_dd_mm_aaa
     harness.run();
     assert_eq!(harness.state().draft.as_ref().unwrap().date, "06/12/2027");
 }
+
+#[test]
+fn the_launch_screen_scrolls_when_it_is_taller_than_the_window() {
+    let mut session = demo();
+    let mut harness = Harness::builder().with_size((600.0, 200.0)).build_ui_state(
+        move |ui, state: &mut QuickEntryState| {
+            quick_entry::show(ui, &mut session, state, Tokens::light());
+        },
+        QuickEntryState::default(),
+    );
+    harness.run();
+    let top = |harness: &Harness<'_, QuickEntryState>| {
+        harness
+            .get_by_label("Lançamentos de 10/03/2027")
+            .accesskit_node()
+            .raw_bounds()
+            .map(|rect| rect.y0)
+    };
+    let before = top(&harness).unwrap();
+    harness
+        .get_by_label("Lançamentos de 10/03/2027")
+        .scroll_down();
+    harness.run();
+    let after = top(&harness).unwrap();
+    assert!(after < before, "the list moved from {before} to {after}");
+}

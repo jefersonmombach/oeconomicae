@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
-use oeconomicae_engine::{FixedClock, Period, SequentialIds, Session};
-use oeconomicae_model::{AccountId, SectionId};
+use oeconomicae_engine::{FixedClock, Period, SequentialIds, Session, YearData};
+use oeconomicae_model::{AccountId, Entry, EntryId, Flow, SectionId};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::accounts::{MovementLine, card_terms, movement_lines};
 use oeconomicae_ui_egui::budgets::budget_tables;
-use oeconomicae_ui_egui::quick_entry::{self, QuickEntryState, budget_hint};
+use oeconomicae_ui_egui::quick_entry::{self, QuickEntryState, budget_hint, launched_in};
 use oeconomicae_ui_egui::theme::Tokens;
 
 const CHECKING: AccountId = AccountId::from_u128(1);
@@ -226,16 +226,54 @@ fn the_launch_screen_scrolls_when_it_is_taller_than_the_window() {
     harness.run();
     let top = |harness: &Harness<'_, QuickEntryState>| {
         harness
-            .get_by_label("Lançamentos de 10/03/2027")
+            .get_by_label_contains("Lançamentos de ")
             .accesskit_node()
             .raw_bounds()
             .map(|rect| rect.y0)
     };
     let before = top(&harness).unwrap();
     harness
-        .get_by_label("Lançamentos de 10/03/2027")
+        .get_by_label_contains("Lançamentos de ")
         .scroll_down();
     harness.run();
     let after = top(&harness).unwrap();
     assert!(after < before, "the list moved from {before} to {after}");
+}
+
+#[test]
+fn the_launch_screen_lists_its_section_and_cycle_the_latest_date_first() {
+    let mut session = demo();
+    let book = session.fiscal_year().unwrap().clone();
+    let mut data: YearData = session.year_data().unwrap().clone();
+    // Cycle 3 (index 2) already has Mercado on debit, dated 24/02.
+    let entry = |id, section, cycle, date, description: &str| {
+        Entry::planned(
+            EntryId::from_u128(id),
+            section,
+            cycle,
+            date,
+            description,
+            Flow::Out,
+            reais(1_000),
+        )
+        .unwrap()
+    };
+    data.entries.extend([
+        entry(50, DEBIT, 2, d(2027, 3, 1), "Feira"),
+        entry(51, DEBIT, 2, d(2027, 3, 5), "Padaria"),
+        // Dated in another cycle's days, recorded in this one.
+        entry(52, DEBIT, 2, d(2027, 1, 2), "Farmácia"),
+        entry(53, DEBIT, 1, d(2027, 3, 8), "Outro ciclo"),
+    ]);
+    session.show_year(book, data);
+    let names = |section, cycle| {
+        launched_in(&session, section, cycle)
+            .into_iter()
+            .map(|e| e.description)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(DEBIT, 2), ["Padaria", "Feira", "Mercado", "Farmácia"]);
+    assert_eq!(names(DEBIT, 1), ["Outro ciclo"]);
+    // The same date: the one recorded last first.
+    assert_eq!(names(PRINCIPAL, 2), ["Luz", "Salário"]);
 }

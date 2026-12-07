@@ -97,6 +97,8 @@ description.
 
 ## Revision history
 
+- 2026-12-07: Lançar lists the entries of its section and cycle, whatever their dates, the
+  latest first (it listed the ones dated today).
 - 2026-12-06: date fields masked to `dd/mm/aaaa` as they are typed; Lançar puts the cursor
   back in the date after a save.
 - 2026-12-05: Preferências: theme and font size (the whole UI scales), kept in the user's

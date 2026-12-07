@@ -1,12 +1,13 @@
 //! The Lançar screen (`docs/ui-design.md` › Lançar): a spending or income recorded in a few
 //! fields, in today's cycle (for a card, the next one: the open statement) and dated today unless
-//! changed. Before sending, it shows what is left of the budget of the cycle it goes in.
+//! changed. Before sending, it shows what is left of the budget of the cycle it goes in; below,
+//! the entries already in that section and cycle.
 
 use oeconomicae_engine::Session;
 use oeconomicae_model::{
-    Direction, FiscalYearBook, Flow, SectionDisplay, SectionId, Settlement, YearState,
+    Direction, Entry, FiscalYearBook, Flow, Section, SectionDisplay, SectionId, Settlement,
+    YearState,
 };
-use oeconomicae_time::CivilDate;
 
 use crate::cycle::{EntryDraft, cycle_choice, date_field, money_cell};
 use crate::format;
@@ -227,39 +228,48 @@ fn screen(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState,
     if let Some(notice) = &state.notice {
         ui.colored_label(tokens.status_online, notice);
     }
+    let cycle = draft.cycle;
     state.draft = Some(draft);
 
     ui.add_space(14.0);
-    dated_today(ui, session, &book, today, tokens);
+    if let Some(section) = section {
+        launched(ui, session, &book, section, cycle, tokens);
+    }
 }
 
-/// The entries dated today, so a launch shows up where it landed.
-fn dated_today(
+/// `section`'s entries in cycle `cycle`, whatever their dates, the latest date first.
+pub fn launched_in(session: &Session, section: SectionId, cycle: usize) -> Vec<Entry> {
+    let mut entries = session.entries_in(section, cycle);
+    entries.reverse();
+    entries
+}
+
+/// The entries of the section and cycle the form is on, so a launch shows up where it landed.
+fn launched(
     ui: &mut egui::Ui,
     session: &Session,
     book: &FiscalYearBook,
-    today: CivilDate,
+    section: &Section,
+    cycle: usize,
     tokens: Tokens,
 ) {
-    ui.heading(format!("Lançamentos de {}", format::date(today)));
-    let entries: Vec<_> = session
-        .year_data()
-        .map(|data| data.entries.iter().filter(|e| e.date == today).collect())
-        .unwrap_or_default();
+    let place = book
+        .calendar()
+        .cycles()
+        .get(cycle)
+        .map_or_else(String::new, |range| format::cycle(cycle, *range));
+    ui.heading(format!("Lançamentos de {} — {place}", section.name));
+    let entries = launched_in(session, section.id, cycle);
     if entries.is_empty() {
-        ui.colored_label(tokens.text_muted, "Nenhum lançamento com a data de hoje.");
+        ui.colored_label(tokens.text_muted, "Nenhum lançamento nesta seção e ciclo.");
         return;
     }
-    egui::Grid::new("dated_today")
+    egui::Grid::new("launched")
         .striped(true)
         .min_col_width(90.0)
         .show(ui, |ui| {
             for entry in entries {
-                let section = book
-                    .config()
-                    .section(entry.section)
-                    .map_or("?", |s| s.name.as_str());
-                ui.colored_label(tokens.text_muted, section);
+                ui.colored_label(tokens.text_muted, format::date(entry.date));
                 ui.label(&entry.description);
                 let amount = match entry.flow {
                     Flow::In => Some(entry.planned),

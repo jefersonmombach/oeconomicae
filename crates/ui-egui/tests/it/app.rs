@@ -76,7 +76,10 @@ fn every_screen_in_the_sidebar_draws_something_of_its_own() {
     let mut harness = demo_app();
     assert!(harness.query_by_label("Conciliação").is_none());
     for (screen, shows) in [
-        ("Lançar", "Gastos Dia-a-Dia - Débito — Ciclo 3"),
+        (
+            "Lançar",
+            "Gastos Dia-a-Dia - Débito — Ciclo 3 · 24/Fev a 23/Mar: restam",
+        ),
         ("Contas", "Movimentos"),
         ("Orçamentos", "Gastos Combustível"),
     ] {

@@ -43,6 +43,8 @@ Linux needs a few system packages first; see [docs/development.md](docs/developm
 | [AGENTS.md](AGENTS.md) | rules for coding agents |
 | [SECURITY.md](SECURITY.md) | reporting a vulnerability |
 
+The specification was inspired by [storytold](https://github.com/storytold).
+
 ## Licence
 
 [Apache-2.0](LICENSE). Third-party assets are listed in [ATTRIBUTION.md](ATTRIBUTION.md).

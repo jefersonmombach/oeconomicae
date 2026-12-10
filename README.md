@@ -31,6 +31,7 @@ Linux needs a few system packages first; see [docs/development.md](docs/developm
 
 | Read | For |
 |---|---|
+| [MANUAL.md](MANUAL.md) | how to use the app, in Portuguese: setup, entries, card, results |
 | [docs/sheets/gemini.md](docs/sheets/gemini.md), [original.txt](docs/sheets/original.txt) | what the app must do (source of truth) |
 | [ROADMAP.md](ROADMAP.md) | stage, milestones, current focus |
 | [docs/architecture.md](docs/architecture.md) | what is built today and the target design |

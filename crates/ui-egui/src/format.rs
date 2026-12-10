@@ -161,28 +161,3 @@ pub fn authorship(authorship: &Authorship) -> String {
     }
     text
 }
-
-/// A `mailto:` link (RFC 6068) to `to`, with `subject` and `body` filled in: what an e-mail
-/// program opens as a message ready to send. Everything but letters, digits, `-._~` (and `@`
-/// in the addresses) is percent-encoded as UTF-8, line breaks as `%0D%0A`.
-pub fn mailto(to: &[&str], subject: &str, body: &str) -> String {
-    fn encode(text: &str, keep: &[u8]) -> String {
-        let mut out = String::with_capacity(text.len());
-        for byte in text.bytes() {
-            if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) || keep.contains(&byte) {
-                out.push(char::from(byte));
-            } else {
-                out.push_str(&format!("%{byte:02X}"));
-            }
-        }
-        out
-    }
-    let to: Vec<String> = to.iter().map(|address| encode(address, b"@")).collect();
-    let body = body.replace("\r\n", "\n").replace('\n', "\r\n");
-    format!(
-        "mailto:{}?subject={}&body={}",
-        to.join(","),
-        encode(subject, b""),
-        encode(&body, b"")
-    )
-}

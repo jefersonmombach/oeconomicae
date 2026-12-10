@@ -159,8 +159,6 @@ fn the_owner_invites_withdraws_and_removes() {
     let (mut session, transport) =
         with_year_as("owner", "operating", &year_2027("operating", true));
     assert!(session.is_owner());
-    // The others in the family: not the signed-in user, nor who was only invited.
-    assert_eq!(session.other_members_emails(), ["bia@example.test"]);
     let household = session.household().unwrap();
     assert_eq!(household.members.len(), 2);
     assert_eq!(household.invites.len(), 1);

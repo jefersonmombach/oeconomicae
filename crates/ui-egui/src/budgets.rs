@@ -1,33 +1,39 @@
 //! The Orçamentos screen: each section with a budget, cycle by cycle, with what was spent and
 //! what is left (`docs/sheets/gemini.md` §3.2.2). Budgets are changed in Ciclo, cycle by cycle.
-//! At the top, a cycle and "Comunicar Situação": it opens the user's e-mail program with that
-//! cycle's situation addressed to the rest of the family; the user sends it from there (the app
-//! sends no e-mail itself).
+//! At the top, a cycle, the sections to tell about and "Comunicar Situação": it copies their
+//! situation as text, for the user to paste wherever they talk with the family. A card section's
+//! situation is the next cycle's, the one whose statement today's purchases go to.
+
+use std::collections::BTreeSet;
 
 use oeconomicae_engine::{BudgetStatus, EngineError, Session};
-use oeconomicae_model::{FiscalYearBook, Settlement};
+use oeconomicae_model::{FiscalYearBook, SectionId, Settlement};
 
 use crate::cycle::{default_cycle, money_cell};
 use crate::format;
 use crate::theme::Tokens;
 
-/// The Orçamentos screen's choice: the cycle whose situation is communicated.
+/// The Orçamentos screen's choices: the cycle and sections whose situation is communicated.
 #[derive(Debug, Clone, Default)]
 pub struct BudgetsState {
-    /// The fiscal year the choice belongs to (its label).
+    /// The fiscal year the choices belong to (its label).
     pub year: Option<i32>,
     /// `None` until a year is loaded (then the cycle holding today).
     pub cycle: Option<usize>,
+    /// The sections unchecked for the message (every section with a budget starts checked).
+    pub left_out: BTreeSet<SectionId>,
+    /// The message was just copied (until the choices change).
+    pub copied: bool,
 }
 
 impl BudgetsState {
-    /// Fiscal year `label` was loaded: a different year starts from today's cycle; the same year
-    /// (reloaded after a change) keeps the choice.
+    /// Fiscal year `label` was loaded: a different year starts from today's cycle, every section
+    /// checked; the same year (reloaded after a change) keeps the choices.
     pub fn on_year_loaded(&mut self, label: i32) {
         if self.year != Some(label) {
             *self = Self {
                 year: Some(label),
-                cycle: None,
+                ..Self::default()
             };
         }
     }
@@ -36,6 +42,7 @@ impl BudgetsState {
 /// One section's budget in every cycle of the year.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetTable {
+    pub id: SectionId,
     pub section: String,
     /// A card section: its purchases count in the cycle their statement is paid in.
     pub card: bool,
@@ -60,6 +67,7 @@ pub fn budget_tables(
         }
         if !cycles.is_empty() {
             tables.push(BudgetTable {
+                id: section.id,
                 section: section.name.clone(),
                 card: section.settlement == Settlement::OnStatementPayment,
                 cycles,
@@ -69,34 +77,44 @@ pub fn budget_tables(
     Ok(tables)
 }
 
-/// The e-mail telling cycle `cycle`'s situation (subject, body): each section's budget, spent
-/// and left, in the tables' order; `None` when no section has a budget in that cycle.
-pub fn situation_mail(
-    tables: &[BudgetTable],
+/// The text telling the situation of `tables` as seen from cycle `cycle`: each section's
+/// budget, spent and left, in the tables' order, a card section's in the next cycle (the open
+/// statement's) and the others' in `cycle`; a section without a budget in its cycle is left out.
+/// `None` when nothing is left to tell.
+pub fn situation_text(
+    tables: &[&BudgetTable],
     book: &FiscalYearBook,
     cycle: usize,
-) -> Option<(String, String)> {
-    let range = book.calendar().cycles().get(cycle)?;
-    let name = format::cycle(cycle, *range);
-    let mut body = format!("Situação dos orçamentos no {name}:\n");
+) -> Option<String> {
+    let cycles = book.calendar().cycles();
+    let mut text = String::from("Situação dos orçamentos:\n");
     let mut any = false;
     for table in tables {
-        let Some((_, status)) = table.cycles.iter().find(|(index, _)| *index == cycle) else {
+        let index = if table.card {
+            cycle.checked_add(1)?
+        } else {
+            cycle
+        };
+        let Some(range) = cycles.get(index) else {
+            continue;
+        };
+        let Some((_, status)) = table.cycles.iter().find(|(i, _)| *i == index) else {
             continue;
         };
         any = true;
-        body.push_str(&format!(
-            "\n{}\n  Orçamento: R$ {}\n  Gasto: R$ {}\n  Resta: R$ {}\n",
+        text.push_str(&format!(
+            "\n{} ({})\n  Orçamento: R$ {}\n  Gasto: R$ {}\n  Resta: R$ {}\n",
             table.section,
+            format::cycle(index, *range),
             format::amount(status.budget),
             format::amount(status.spent),
             format::amount(status.remaining)
         ));
         if status.remaining.minor() < 0 {
-            body.push_str("  Acima do orçamento.\n");
+            text.push_str("  Acima do orçamento.\n");
         }
     }
-    any.then(|| (format!("Situação dos orçamentos — {name}"), body))
+    any.then_some(text)
 }
 
 pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut BudgetsState, tokens: Tokens) {
@@ -171,8 +189,8 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut BudgetsState, toke
     });
 }
 
-/// The cycle to communicate and "Comunicar Situação", which opens the user's e-mail program
-/// with that cycle's situation for the other members (disabled when there are none).
+/// The cycle and sections to communicate and "Comunicar Situação", which copies their
+/// situation as text (disabled when there is nothing to tell).
 fn communicate(
     ui: &mut egui::Ui,
     session: &Session,
@@ -184,12 +202,11 @@ fn communicate(
     let chosen = *state
         .cycle
         .get_or_insert_with(|| default_cycle(book, session.today()));
-    let recipients = session.other_members_emails();
-    ui.horizontal(|ui| {
+    let mut picked = chosen;
+    ui.horizontal_wrapped(|ui| {
         let shown = cycles
             .get(chosen)
             .map_or_else(String::new, |range| format::cycle(chosen, *range));
-        let mut picked = chosen;
         egui::ComboBox::from_id_salt("budgets_cycle")
             .selected_text(shown)
             .show_ui(ui, |ui| {
@@ -197,22 +214,48 @@ fn communicate(
                     ui.selectable_value(&mut picked, index, format::cycle(index, *range));
                 }
             });
-        state.cycle = Some(picked);
+        for table in tables {
+            let mut checked = !state.left_out.contains(&table.id);
+            let label = if table.card {
+                format!("{} (próximo ciclo)", table.section)
+            } else {
+                table.section.clone()
+            };
+            if ui.checkbox(&mut checked, label).changed() {
+                state.copied = false;
+                if checked {
+                    state.left_out.remove(&table.id);
+                } else {
+                    state.left_out.insert(table.id);
+                }
+            }
+        }
+    });
+    if picked != chosen {
+        state.copied = false;
+    }
+    state.cycle = Some(picked);
+    let included: Vec<&BudgetTable> = tables
+        .iter()
+        .filter(|t| !state.left_out.contains(&t.id))
+        .collect();
+    let text = situation_text(&included, book, picked);
+    ui.horizontal(|ui| {
         let button = ui
-            .add_enabled(
-                !recipients.is_empty(),
-                egui::Button::new("Comunicar Situação"),
-            )
+            .add_enabled(text.is_some(), egui::Button::new("Comunicar Situação"))
             .on_hover_text(
-                "Abre o seu programa de e-mail com o orçamento, o gasto e o restante de cada \
-                 seção neste ciclo, para os demais integrantes da família.",
+                "Copia o orçamento, o gasto e o restante das seções marcadas: as de cartão no \
+                 ciclo seguinte (fatura aberta), as outras neste ciclo. Cole onde quiser.",
             )
-            .on_disabled_hover_text("Não há outros integrantes na família.");
+            .on_disabled_hover_text("Nenhuma seção marcada tem orçamento nesse ciclo.");
         if button.clicked()
-            && let Some((subject, body)) = situation_mail(tables, book, picked)
+            && let Some(text) = text
         {
-            let url = format::mailto(&recipients, &subject, &body);
-            ui.ctx().open_url(egui::OpenUrl::same_tab(url));
+            ui.ctx().copy_text(text);
+            state.copied = true;
+        }
+        if state.copied {
+            ui.label("Texto copiado. Cole onde quiser.");
         }
     });
 }

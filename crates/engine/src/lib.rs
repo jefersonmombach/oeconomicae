@@ -1005,20 +1005,6 @@ impl Session {
         self.supabase_session.as_ref().map(|s| s.user_id.as_str())
     }
 
-    /// The e-mails of the household's members other than the signed-in user, in the household's
-    /// order (owner first); empty with no household.
-    pub fn other_members_emails(&self) -> Vec<&str> {
-        let (Some(household), Some(user)) = (&self.household, self.user_id()) else {
-            return Vec::new();
-        };
-        household
-            .members
-            .iter()
-            .filter(|m| m.user_id != user)
-            .map(|m| m.email.as_str())
-            .collect()
-    }
-
     /// True when the signed-in user owns their household: they configure fiscal years, close
     /// cycles and manage members.
     pub fn is_owner(&self) -> bool {

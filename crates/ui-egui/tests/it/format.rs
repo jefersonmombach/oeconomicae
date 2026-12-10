@@ -164,17 +164,3 @@ fn a_date_is_masked_to_dd_mm_aaaa_as_it_is_typed() {
         Ok("2027-12-06")
     );
 }
-
-#[test]
-fn a_mailto_link_carries_the_recipients_subject_and_body_encoded() {
-    assert_eq!(
-        mailto(
-            &["ana@example.test", "bia+casa@example.test"],
-            "Situação — Ciclo 3",
-            "Linha 1\nR$ 1.234,56 & mais",
-        ),
-        "mailto:ana@example.test,bia%2Bcasa@example.test\
-         ?subject=Situa%C3%A7%C3%A3o%20%E2%80%94%20Ciclo%203\
-         &body=Linha%201%0D%0AR%24%201.234%2C56%20%26%20mais"
-    );
-}

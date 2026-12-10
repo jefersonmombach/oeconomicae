@@ -11,7 +11,7 @@ use oeconomicae_model::{AccountId, Entry, EntryId, Flow, SectionId};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::accounts::{MovementLine, card_terms, movement_lines};
-use oeconomicae_ui_egui::budgets::{self, BudgetsState, budget_tables, situation_mail};
+use oeconomicae_ui_egui::budgets::{self, BudgetsState, budget_tables, situation_text};
 use oeconomicae_ui_egui::quick_entry::{self, QuickEntryState, budget_hint, launched_in};
 use oeconomicae_ui_egui::theme::Tokens;
 
@@ -279,45 +279,52 @@ fn the_launch_screen_lists_its_section_and_cycle_the_latest_date_first() {
 }
 
 #[test]
-fn a_cycles_situation_mail_lists_each_budget_spent_and_left() {
+fn the_situation_tells_debit_sections_in_the_cycle_and_card_ones_in_the_next() {
     let session = demo();
     let book = session.fiscal_year().unwrap();
     let tables = budget_tables(&session, book).unwrap();
-    let (subject, body) = situation_mail(&tables, book, 2).unwrap();
+    let all: Vec<_> = tables.iter().collect();
+    let text = situation_text(&all, book, 2).unwrap();
     assert_eq!(
-        subject,
-        "Situação dos orçamentos — Ciclo 3 · 24/Fev a 23/Mar"
+        text,
+        "Situação dos orçamentos:\n\
+         \nGastos Dia-a-Dia - Débito (Ciclo 3 · 24/Fev a 23/Mar)\n  Orçamento: R$ 800,00\n  \
+         Gasto: R$ 234,50\n  Resta: R$ 565,50\n\
+         \nGastos Dia-a-Dia - Crédito (Ciclo 4 · 24/Mar a 23/Abr)\n  Orçamento: R$ 1.200,00\n  \
+         Gasto: R$ 0,00\n  Resta: R$ 1.200,00\n\
+         \nGastos Combustível (Ciclo 3 · 24/Fev a 23/Mar)\n  Orçamento: R$ 600,00\n  \
+         Gasto: R$ 0,00\n  Resta: R$ 600,00\n"
     );
+    // Only the checked sections.
+    let debit: Vec<_> = tables.iter().filter(|t| !t.card).take(1).collect();
     assert_eq!(
-        body,
-        "Situação dos orçamentos no Ciclo 3 · 24/Fev a 23/Mar:\n\
-         \nGastos Dia-a-Dia - Débito\n  Orçamento: R$ 800,00\n  Gasto: R$ 234,50\n  \
-         Resta: R$ 565,50\n\
-         \nGastos Dia-a-Dia - Crédito\n  Orçamento: R$ 1.200,00\n  Gasto: R$ 0,00\n  \
-         Resta: R$ 1.200,00\n\
-         \nGastos Combustível\n  Orçamento: R$ 600,00\n  Gasto: R$ 0,00\n  \
-         Resta: R$ 600,00\n"
+        situation_text(&debit, book, 2).unwrap(),
+        "Situação dos orçamentos:\n\
+         \nGastos Dia-a-Dia - Débito (Ciclo 3 · 24/Fev a 23/Mar)\n  Orçamento: R$ 800,00\n  \
+         Gasto: R$ 234,50\n  Resta: R$ 565,50\n"
     );
-    // A cycle outside the year has nothing to tell.
-    assert_eq!(situation_mail(&tables, book, 99), None);
+    // Nothing checked, or a cycle outside the year: nothing to tell.
+    assert_eq!(situation_text(&[], book, 2), None);
+    assert_eq!(situation_text(&all, book, 99), None);
 }
 
 #[test]
-fn orcamentos_communicates_one_chosen_cycle_from_the_top() {
-    // The demo has no household: there is nobody to write to.
+fn orcamentos_copies_the_chosen_cycles_situation_from_the_top() {
     let session = demo();
     let mut harness = Harness::new_ui_state(
         move |ui, state: &mut BudgetsState| budgets::show(ui, &session, state, Tokens::light()),
         BudgetsState {
             year: Some(2027),
-            cycle: None,
+            ..BudgetsState::default()
         },
     );
     harness.run();
     // One button for the page, not one per cycle row; it starts on today's cycle.
-    let button = harness.get_by_label("Comunicar Situação");
-    assert!(button.accesskit_node().is_disabled());
     assert_eq!(harness.state().cycle, Some(2));
+    harness.get_by_label("Comunicar Situação").click();
+    harness.run();
+    assert!(harness.state().copied);
+    harness.get_by_label("Texto copiado. Cole onde quiser.");
 
     harness.get_by_value("Ciclo 3 · 24/Fev a 23/Mar").click();
     harness.run();
@@ -329,11 +336,36 @@ fn orcamentos_communicates_one_chosen_cycle_from_the_top() {
         .click();
     harness.run();
     assert_eq!(harness.state().cycle, Some(4));
+    assert!(!harness.state().copied);
 
-    // A reload of the same year keeps the choice; another year starts over.
+    // Unchecking every section leaves nothing to tell.
+    for label in [
+        "Gastos Dia-a-Dia - Débito",
+        "Gastos Dia-a-Dia - Crédito (próximo ciclo)",
+        "Gastos Combustível",
+    ] {
+        // The checkbox (the tables' headings say the same).
+        harness
+            .query_all_by_label(label)
+            .find(|node| node.accesskit_node().role() == egui::accesskit::Role::CheckBox)
+            .unwrap()
+            .click();
+        harness.run();
+    }
+    assert_eq!(harness.state().left_out.len(), 3);
+    assert!(
+        harness
+            .get_by_label("Comunicar Situação")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    // A reload of the same year keeps the choices; another year starts over.
     let state = harness.state_mut();
     state.on_year_loaded(2027);
     assert_eq!(state.cycle, Some(4));
+    assert_eq!(state.left_out.len(), 3);
     state.on_year_loaded(2028);
     assert_eq!(state.cycle, None);
+    assert!(state.left_out.is_empty());
 }

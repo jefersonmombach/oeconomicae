@@ -144,6 +144,10 @@ cartão.
   Enquanto o exercício está reaberto, ninguém lança. Depois, use **Retomar operação**.
 - O que já tem lançamentos só muda de nome (e, nas seções, de ordem e de exibição). Nada é
   apagado.
+- A exceção é o **saldo inicial** de uma conta: enquanto o primeiro ciclo estiver aberto, ele
+  pode ser corrigido mesmo com lançamentos, e o previsto e o realizado de todos os ciclos se
+  acertam. Depois que o primeiro ciclo fecha, uma diferença vira ajuste no **Fechar ciclo**. A
+  conta copiada do exercício anterior não muda: o saldo inicial dela é o saldo final do anterior.
 
 ## 4. O dia a dia no ciclo
 

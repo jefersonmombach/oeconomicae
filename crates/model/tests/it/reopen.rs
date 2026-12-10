@@ -126,7 +126,7 @@ fn what_records_use_keeps_its_behaviour() {
     let change = |edit: fn(&mut Configuration)| {
         let mut after = before.clone();
         edit(&mut after);
-        used.check_change(&before, &after)
+        used.check_change(&before, &after, |_| false)
     };
     // Names, order and display are free.
     assert_eq!(
@@ -163,6 +163,29 @@ fn what_records_use_keeps_its_behaviour() {
             c.templates.clear();
         }),
         Ok(())
+    );
+}
+
+#[test]
+fn an_account_in_use_changes_its_opening_balance_only_where_it_is_free() {
+    let used = in_use_by_one_debit_entry();
+    let before = spreadsheet_config();
+    let mut after = before.clone();
+    after.accounts[0].opening_balance = reais(1);
+    assert_eq!(
+        used.check_change(&before, &after, |id| id == CHECKING),
+        Ok(())
+    );
+    assert_eq!(
+        used.check_change(&before, &after, |id| id != CHECKING),
+        Err(ModelError::AccountInUse(CHECKING))
+    );
+    // Free opening balance or not, its kind stays.
+    after.accounts[0].kind = before.accounts[1].kind;
+    assert!(after.accounts[0].kind != before.accounts[0].kind);
+    assert_eq!(
+        used.check_change(&before, &after, |_| true),
+        Err(ModelError::AccountInUse(CHECKING))
     );
 }
 

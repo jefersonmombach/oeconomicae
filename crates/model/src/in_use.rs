@@ -63,15 +63,19 @@ impl InUse {
     }
 
     /// Checks that `after` keeps every account and section in use as `before` has it, apart
-    /// from an account's name and a section's name, order and display.
+    /// from an account's name and a section's name, order and display. The opening balance of
+    /// an account for which `opening_free` is true changes too: the owner corrects it while the
+    /// year's first cycle is open (decided on 2026-12-10, `docs/sheets/gemini.md` §5).
     pub fn check_change(
         &self,
         before: &Configuration,
         after: &Configuration,
+        opening_free: impl Fn(AccountId) -> bool,
     ) -> Result<(), ModelError> {
         for old in before.accounts.iter().filter(|a| self.account(a.id)) {
             let kept = after.account(old.id).is_some_and(|new| {
-                new.kind == old.kind && new.opening_balance == old.opening_balance
+                new.kind == old.kind
+                    && (new.opening_balance == old.opening_balance || opening_free(old.id))
             });
             if !kept {
                 return Err(ModelError::AccountInUse(old.id));

@@ -111,7 +111,13 @@ fn check(session: &Session, after: &Configuration) -> Result<(), EngineError> {
             &data.installment_plans,
         )
     });
-    used.check_change(before, after)?;
+    // Balances are computed, so a typed opening balance is corrected until the first cycle
+    // closes (its close checks the balance against the bank). One carried from the previous
+    // year is that year's closing, not typed.
+    let first_open = !session.is_cycle_closed(0);
+    used.check_change(before, after, |account| {
+        first_open && !session.is_carried(account)
+    })?;
     Ok(())
 }
 

@@ -91,7 +91,8 @@ which the Data API does not expose.
 - **Frozen configuration.** `cycles`, `money_accounts`, `sections` and `recurring_templates`
   change only while their year is `configuring` (trigger), or within limits while it is
   `reopened`: an account the records use (`private.account_in_use`) keeps everything but its
-  name, a section they use (`private.section_in_use`) everything but its name, position and
+  name and, while the year's first cycle is open, its opening balance unless it was copied
+  from the previous year (0012), a section they use (`private.section_in_use`) everything but its name, position and
   display, and neither is deleted; cycles are not deleted, a closed one keeps its dates, the
   first keeps its start, and new ones go after the last (0010); the year may end earlier (0011).
   A year is deleted only while configuring.
@@ -207,6 +208,9 @@ password protection off in Auth (an Auth setting, the owner's choice), and, for 
 composite foreign keys without a covering index and indexes not used yet (an empty database).
 
 ## Revision history
+
+- 2026-12-10: 0012: a reopened year's account in use corrects its typed opening balance while
+  the first cycle is open (not yet on the live project).
 
 - 2026-12-06: 0011: records keep the cycle they were recorded in (`cycle_id` on entries,
   transfers, adjustments and statements, filled from the old date rule); locks and balances by

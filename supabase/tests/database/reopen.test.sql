@@ -4,7 +4,7 @@
 -- date until 2031.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(35);
+select plan(37);
 
 insert into auth.users (id, email, aud, role, email_confirmed_at) values
   ('ffffffff-0000-4000-8000-000000000001', 'alice@example.test', 'authenticated', 'authenticated', now()),
@@ -73,8 +73,11 @@ select is((select count(*) from public.fiscal_years where id = '1f000000-0000-40
 
 select lives_ok($$ update public.money_accounts set name = 'Banco' where id = '3f000000-0000-4000-8000-000000000001' $$,
   'an account in use is renamed');
-select throws_like($$ update public.money_accounts set opening_balance = 1.00 where id = '3f000000-0000-4000-8000-000000000001' $$,
-  '%is in use%', 'its opening balance does not change');
+select lives_ok($$ update public.money_accounts set opening_balance = 1200.00 where id = '3f000000-0000-4000-8000-000000000001' $$,
+  'its typed opening balance changes while the first cycle is open (2026-12-10)');
+select throws_like($$ update public.money_accounts set kind = 'card', closing_day = 20, due_day = 28,
+  paid_from_account_id = '3f000000-0000-4000-8000-000000000002' where id = '3f000000-0000-4000-8000-000000000001' $$,
+  '%is in use%', 'its kind does not change');
 select throws_like($$ delete from public.money_accounts where id = '3f000000-0000-4000-8000-000000000001' $$,
   '%is in use%', 'nor is it removed');
 select lives_ok($$ update public.money_accounts set opening_balance = 700.00 where id = '3f000000-0000-4000-8000-000000000002' $$,
@@ -140,6 +143,8 @@ select throws_like($$ select public.set_fiscal_year_cycles('1f000000-0000-4000-8
   '%closed cycle keeps its dates%', 'a closed cycle does not move');
 select throws_like($$ update public.cycles set end_date = '2031-01-10' where id = '2f000000-0000-4000-8000-000000000001' $$,
   '%is closed%', 'not even row by row');
+select throws_like($$ update public.money_accounts set opening_balance = 1000.00 where id = '3f000000-0000-4000-8000-000000000001' $$,
+  '%is in use%', 'once the first cycle is closed, the opening balance of an account in use does not change');
 reset role;
 update public.cycles set closed_at = null, bank_account_id = null, bank_balance = null
 where id = '2f000000-0000-4000-8000-000000000001';

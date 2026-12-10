@@ -139,6 +139,45 @@ fn a_closed_cycle_keeps_its_dates_while_the_year_is_reopened() {
         .unwrap();
 }
 
+/// The checking account in use, its opening balance typed as `opening`.
+fn checking_opening(opening: &str) -> Value {
+    json!({"id": CHECKING, "name": "Conta", "kind": "checking", "openingBalance": opening})
+}
+
+#[test]
+fn an_account_in_use_corrects_its_opening_balance_until_the_first_cycle_closes() {
+    // First cycle open: the typed opening balance changes (2026-12-10).
+    let (mut session, transport) = with_year("reopened", &year_with_an_entry("reopened"));
+    session
+        .dispatch("account.save", &checking_opening("1.00"))
+        .unwrap();
+    assert_eq!(body(&sent(&transport)[0])["opening_balance"], "1.00");
+
+    // First cycle closed: its close checked the balance against the bank.
+    let mut year: Value = serde_json::from_str(&year_with_an_entry("reopened")).unwrap();
+    year[0]["cycles"][0]["closed_at"] = json!("2027-01-28T09:00:00+00:00");
+    let (mut session, transport) = with_year("reopened", &year.to_string());
+    assert_eq!(
+        session.dispatch("account.save", &checking_opening("1.00")),
+        Err(EngineError::Model(ModelError::AccountInUse(
+            oeconomicae_model::AccountId::new(CHECKING.parse().unwrap())
+        )))
+    );
+    assert!(sent(&transport).is_empty());
+
+    // Copied from the previous year: it opens with that year's closing, not a typed value.
+    let mut year: Value = serde_json::from_str(&year_with_an_entry("reopened")).unwrap();
+    year[0]["money_accounts"][0]["copied_from"] = json!("00000000-0000-0000-0000-000000000077");
+    let (mut session, transport) = with_year("reopened", &year.to_string());
+    assert_eq!(
+        session.dispatch("account.save", &checking_opening("1.00")),
+        Err(EngineError::Model(ModelError::AccountInUse(
+            oeconomicae_model::AccountId::new(CHECKING.parse().unwrap())
+        )))
+    );
+    assert!(sent(&transport).is_empty());
+}
+
 #[test]
 fn what_the_records_use_keeps_its_behaviour_while_reopened() {
     let (mut session, transport) = with_year("reopened", &year_with_an_entry("reopened"));
@@ -148,11 +187,6 @@ fn what_the_records_use_keeps_its_behaviour_while_reopened() {
                "budget": budget, "installmentsAllowed": false})
     };
     for (id, params, error) in [
-        (
-            "account.save",
-            json!({"id": CHECKING, "name": "Conta", "kind": "checking", "openingBalance": "1.00"}),
-            ModelError::AccountInUse(oeconomicae_model::AccountId::new(CHECKING.parse().unwrap())),
-        ),
         (
             "section.save",
             principal(json!("100.00"), "Principal"),

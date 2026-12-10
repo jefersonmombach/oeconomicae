@@ -204,7 +204,7 @@ impl fmt::Display for ModelError {
             Self::AccountInUse(id) => write!(
                 f,
                 "a conta {id} já tem movimentos neste exercício: com ele reaberto, só o nome dela \
-                 pode mudar"
+                 pode mudar, e o saldo inicial digitado enquanto o primeiro ciclo estiver aberto"
             ),
             Self::SectionInUse(id) => write!(
                 f,

@@ -47,4 +47,4 @@ The specification was inspired by [storytold](https://github.com/storytold).
 
 ## Licence
 
-[Apache-2.0](LICENSE). Third-party assets are listed in [ATTRIBUTION.md](ATTRIBUTION.md).
+[MIT](LICENSE). Third-party assets are listed in [ATTRIBUTION.md](ATTRIBUTION.md).

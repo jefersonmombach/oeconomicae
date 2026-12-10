@@ -29,7 +29,7 @@ model; the requirements are `docs/sheets/gemini.md` §2.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   Migrations 0001–0007 were applied to the live project on 2026-12-04, 0008–0009 on 2026-12-05
-  and 0010–0011 on 2026-12-06, with the owner's approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
+  0010–0011 on 2026-12-06 and 0012 on 2026-12-10, with the owner's approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
   and the configuration commands (G19) write through it; record commands come with G10.
@@ -209,8 +209,9 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-10: 0012 applied to the live project (through the SQL Editor).
 - 2026-12-10: 0012: a reopened year's account in use corrects its typed opening balance while
-  the first cycle is open (not yet on the live project).
+  the first cycle is open.
 
 - 2026-12-06: 0011: records keep the cycle they were recorded in (`cycle_id` on entries,
   transfers, adjustments and statements, filled from the old date rule); locks and balances by

@@ -1412,6 +1412,30 @@ impl Session {
         )?)
     }
 
+    /// The names of the cards with purchases of cycle `cycle` not paid yet, on a statement or
+    /// waiting for one. The cycle closes only without them: they could not be paid afterwards.
+    pub fn cards_to_pay(&self, cycle: usize) -> Vec<&str> {
+        let Some((year, data)) = self.year.as_ref() else {
+            return Vec::new();
+        };
+        let config = year.config();
+        config
+            .accounts
+            .iter()
+            .filter(|account| {
+                account.is_card()
+                    && data.entries.iter().any(|entry| {
+                        entry.cycle == cycle
+                            && !entry.is_settled()
+                            && config
+                                .section(entry.section)
+                                .is_some_and(|section| section.means == account.id)
+                    })
+            })
+            .map(|account| account.name.as_str())
+            .collect()
+    }
+
     /// Makes `session` current, as a successful sign-in does (without an event).
     pub fn set_supabase_session(&mut self, session: SupabaseSession) -> Result<(), EngineError> {
         self.accept_session(session)

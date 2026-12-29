@@ -7,10 +7,11 @@ use egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use oeconomicae_engine::{
-    FixedClock, HttpTransport, SequentialIds, SupabaseConfig, TokenStore, json,
+    FixedClock, HttpTransport, SequentialIds, SupabaseConfig, TokenStore, Value, json,
 };
 use oeconomicae_storage::{HttpRequest, HttpResponse, OnDone, StorageError};
 use oeconomicae_time::CivilDate;
+use oeconomicae_ui_egui::cycle::unpaid_cards_note;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
 const URL: &str = "https://demo.supabase.test";
@@ -346,4 +347,31 @@ fn a_preference_and_the_saved_sign_in_lock_the_app_too() {
     assert_eq!(app.waiting(), Some("Salvando..."));
     app.answer(200, "{}");
     assert_eq!(app.waiting(), None);
+}
+
+#[test]
+fn a_cycle_offers_its_closing_once_the_card_is_paid() {
+    let mut app = App::on("Ciclo");
+    let offered = |app: &App| {
+        app.harness
+            .query_all_by_label("Fechar ciclo")
+            .any(|node| node.accesskit_node().role() == Role::Button)
+    };
+    assert!(!offered(&app));
+    assert!(app.shows(&unpaid_cards_note(&["Visa"])));
+
+    // Paid in Cartão: the year comes back with Mercado settled.
+    app.click(Role::Button, Some("Cartão"));
+    app.click(Role::Button, Some("Pagar fatura (R$ 120,00)"));
+    app.answer(200, "120.00");
+    let mut paid: Value = year(true).parse().unwrap();
+    paid[0]["statements"][0]["paid_amount"] = json!("120.00");
+    paid[0]["statements"][0]["paid_at"] = json!("2027-01-27");
+    paid[0]["entries"][0]["settled_amount"] = json!("120.00");
+    paid[0]["entries"][0]["settled_at"] = json!("2027-01-27");
+    app.answer(200, &years());
+    app.answer(200, &paid.to_string());
+    app.click(Role::Button, Some("Ciclo"));
+    assert!(offered(&app));
+    assert!(!app.shows("Para fechar este ciclo"));
 }

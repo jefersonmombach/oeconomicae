@@ -1280,6 +1280,14 @@ fn budget_form(
     }
 }
 
+/// What closing a cycle waits for while `cards` have purchases of it to pay.
+pub fn unpaid_cards_note(cards: &[&str]) -> String {
+    format!(
+        "Para fechar este ciclo, pague antes a fatura em Cartão ({}).",
+        cards.join(", ")
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
 fn close_form(
     ui: &mut egui::Ui,
@@ -1300,6 +1308,11 @@ fn close_form(
             tokens.text_muted,
             "Para fechar este ciclo, feche antes os anteriores.",
         );
+        return;
+    }
+    let cards = session.cards_to_pay(cycle);
+    if !cards.is_empty() {
+        ui.colored_label(tokens.text_muted, unpaid_cards_note(&cards));
         return;
     }
     let computed = session.balance(account, cycle);

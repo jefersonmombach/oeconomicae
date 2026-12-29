@@ -132,7 +132,8 @@ columns. Each sub-sheet opens with its budget (spent, remaining, an overspending
 spendings, a quick entry and a per-cycle budget change; a card sub-sheet also shows the open
 statement's budget (the next cycle's), which purchases made now count against. Items are added,
 edited and removed, transfers added and removed, recurring items generated, and the cycle closed
-against the bank balance (the difference and its reason shown before sending). A closed cycle is
+against the bank balance (the difference and its reason shown before sending), only with its card
+purchases paid (since 2026-12-29; before, they were left unpayable). A closed cycle is
 read-only. The engine commands behind it check every change with the model and against closed
 cycles. The table's rows are built by a pure, tested function. Checked in the app against the
 local stack (recurring items, Executado ticked and unticked, sub-sheet forms, validation);
@@ -307,6 +308,7 @@ Applied to the live project on 2026-12-29.
 ## Revision history
 
 - 2026-12-29: G28 (closing a fiscal year) added and done.
+- 2026-12-29: G10: a cycle closes only with its card purchases paid.
 - 2026-12-29: G14: the layout for narrow screens done; the Android app and quick entry remain.
 - 2026-12-29: G27 (the app's health) added and done.
 - 2026-12-29: G26: font size Média (1,5×), between Normal and Grande.

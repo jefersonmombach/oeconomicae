@@ -310,8 +310,12 @@ flowchart TD
     D --> G[O saldo passa para o próximo ciclo]
 ```
 
-Antes de fechar, confira se os itens pagos estão marcados como Executado e se a fatura do ciclo
-está paga. Assim a diferença fica pequena ou zera.
+Antes de fechar, confira se os itens pagos estão marcados como Executado. Assim a diferença fica
+pequena ou zera.
+
+O ciclo só fecha com as compras no cartão pagas: enquanto houver uma compra não paga nele, a tela
+diz qual cartão falta pagar no lugar do botão **Fechar ciclo**. Em **Cartão**, abra e pague a fatura
+do ciclo, ou mova ou exclua os itens que não são dela.
 
 ## 7. Resultados
 

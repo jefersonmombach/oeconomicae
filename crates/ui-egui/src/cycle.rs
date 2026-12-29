@@ -13,7 +13,9 @@ use oeconomicae_model::{
 use oeconomicae_money::Money;
 use oeconomicae_time::{CivilDate, Cycle};
 
+use crate::cycle_list;
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 use crate::waiting;
 
@@ -406,6 +408,10 @@ pub struct CycleState {
     pub focus: Option<CycleFocus>,
     /// What follows when the change being sent is saved.
     pub after_save: Option<AfterSave>,
+    /// The row of the phone's list whose details are open (its id or label).
+    pub open_row: Option<String>,
+    /// The Principal item's form scrolls into sight on the next frame it is drawn.
+    pub reveal_entry: bool,
 }
 
 impl CycleState {
@@ -465,7 +471,12 @@ impl CycleState {
     }
 }
 
-fn send(session: &mut Session, state: &mut CycleState, id: &str, params: Result<Value, String>) {
+pub(crate) fn send(
+    session: &mut Session,
+    state: &mut CycleState,
+    id: &str,
+    params: Result<Value, String>,
+) {
     let result = params.and_then(|params| {
         session
             .dispatch(id, &params)
@@ -475,6 +486,40 @@ fn send(session: &mut Session, state: &mut CycleState, id: &str, params: Result<
     if state.error.is_some() {
         // Nothing went out: nothing to follow a save.
         state.after_save = None;
+    }
+}
+
+/// The entry whose id is written `id`.
+pub(crate) fn entry_of<'a>(session: &'a Session, id: &str) -> Option<&'a Entry> {
+    session
+        .year_data()
+        .and_then(|d| d.entries.iter().find(|e| e.id.to_string() == *id))
+}
+
+/// Opens the form on entry `id`.
+pub(crate) fn edit_entry(session: &Session, state: &mut CycleState, id: &str) {
+    state.entry = entry_of(session, id).map(EntryDraft::from_entry);
+}
+
+/// Marks entry `id` as executed or not ("Executado").
+pub(crate) fn set_executed(
+    session: &mut Session,
+    state: &mut CycleState,
+    id: &str,
+    executed: bool,
+    range: Cycle,
+    today: CivilDate,
+) {
+    if executed {
+        let date = execute_date(range, today).to_string();
+        send(
+            session,
+            state,
+            "entry.execute",
+            Ok(json!({"id": id, "date": date})),
+        );
+    } else {
+        send(session, state, "entry.unexecute", Ok(json!({"id": id})));
     }
 }
 
@@ -559,6 +604,18 @@ pub(crate) fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Token
     );
 }
 
+/// How wide a form's text field is on a phone.
+const NARROW_FIELD_WIDTH: f32 = 180.0;
+
+/// Lays `add` out in a row, which on a phone wraps to the next line when it does not fit.
+fn row(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui)) {
+    if narrow {
+        ui.horizontal_wrapped(add);
+    } else {
+        ui.horizontal(add);
+    }
+}
+
 pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, tokens: Tokens) {
     let Some(book) = session.fiscal_year().cloned() else {
         ui.colored_label(
@@ -597,7 +654,20 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     let closed = session.is_cycle_closed(cycle);
     let editable = !closed && book.state() == YearState::Operating;
 
-    header(ui, session, state, tokens, &book, cycle, range, closed);
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+
+    let width = ui.available_width();
+    if narrow {
+        // One control per line, wrapped: with a large font each is about as wide as the phone.
+        ui.scope(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            header(ui, session, state, tokens, &book, cycle, range, closed);
+        });
+    } else {
+        ui.horizontal(|ui| {
+            header(ui, session, state, tokens, &book, cycle, range, closed);
+        });
+    }
     // Another cycle or account was picked: what follows would still be drawn for the old one,
     // and its forms would keep the old dates. Draw it next frame instead.
     if state.cycle != Some(cycle) || state.account != Some(account) {
@@ -610,7 +680,15 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     ui.add_space(6.0);
 
     egui::ScrollArea::both().show(ui, |ui| {
+        if narrow {
+            // The forms' fields leave room for their labels.
+            ui.spacing_mut().text_edit_width = NARROW_FIELD_WIDTH;
+            ui.set_max_width(width);
+        }
         match rows(session, account, cycle) {
+            Ok(rows) if narrow => {
+                cycle_list::show(ui, session, state, tokens, &rows, range, today, editable);
+            }
             Ok(rows) => table(ui, session, state, tokens, &rows, range, today, editable),
             Err(err) => {
                 ui.colored_label(tokens.status_offline, session.explain(&err));
@@ -622,7 +700,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
         }
         ui.add_space(10.0);
         subsheets(
-            ui, session, state, tokens, &book, account, cycle, today, editable,
+            ui, session, state, tokens, &book, account, cycle, today, editable, narrow,
         );
         ui.add_space(10.0);
         close_form(ui, session, state, tokens, account, cycle, range, closed);
@@ -640,56 +718,54 @@ fn header(
     range: Cycle,
     closed: bool,
 ) {
-    ui.horizontal(|ui| {
-        egui::ComboBox::from_id_salt("cycle_picker")
-            .selected_text(format::cycle(cycle, range))
+    egui::ComboBox::from_id_salt("cycle_picker")
+        .selected_text(format::cycle(cycle, range))
+        .show_ui(ui, |ui| {
+            for (index, c) in book.calendar().cycles().iter().enumerate() {
+                let mut text = format::cycle(index, *c);
+                if session.is_cycle_closed(index) {
+                    text.push_str(" · fechado");
+                }
+                if ui.selectable_label(index == cycle, text).clicked() {
+                    state.on_saved();
+                    state.cycle = Some(index);
+                }
+            }
+        });
+    let checking: Vec<_> = book
+        .config()
+        .accounts
+        .iter()
+        .filter(|a| !a.is_card())
+        .collect();
+    if checking.len() > 1 {
+        let current = state.account;
+        egui::ComboBox::from_id_salt("account_picker")
+            .selected_text(
+                checking
+                    .iter()
+                    .find(|a| Some(a.id) == current)
+                    .map_or("", |a| a.name.as_str()),
+            )
             .show_ui(ui, |ui| {
-                for (index, c) in book.calendar().cycles().iter().enumerate() {
-                    let mut text = format::cycle(index, *c);
-                    if session.is_cycle_closed(index) {
-                        text.push_str(" · fechado");
-                    }
-                    if ui.selectable_label(index == cycle, text).clicked() {
-                        state.on_saved();
-                        state.cycle = Some(index);
-                    }
+                for account in &checking {
+                    ui.selectable_value(&mut state.account, Some(account.id), &account.name);
                 }
             });
-        let checking: Vec<_> = book
-            .config()
-            .accounts
-            .iter()
-            .filter(|a| !a.is_card())
-            .collect();
-        if checking.len() > 1 {
-            let current = state.account;
-            egui::ComboBox::from_id_salt("account_picker")
-                .selected_text(
-                    checking
-                        .iter()
-                        .find(|a| Some(a.id) == current)
-                        .map_or("", |a| a.name.as_str()),
-                )
-                .show_ui(ui, |ui| {
-                    for account in &checking {
-                        ui.selectable_value(&mut state.account, Some(account.id), &account.name);
-                    }
-                });
-        }
-        if closed {
-            ui.colored_label(
-                tokens.status_online,
-                "Ciclo fechado (conferido com o banco)",
-            );
-        } else if ui.button("Gerar lançamentos recorrentes").clicked() {
-            send(
-                session,
-                state,
-                "cycle.addRecurring",
-                Ok(json!({"cycle": cycle})),
-            );
-        }
-    });
+    }
+    if closed {
+        ui.colored_label(
+            tokens.status_online,
+            "Ciclo fechado (conferido com o banco)",
+        );
+    } else if ui.button("Gerar lançamentos recorrentes").clicked() {
+        send(
+            session,
+            state,
+            "cycle.addRecurring",
+            Ok(json!({"cycle": cycle})),
+        );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -730,17 +806,7 @@ fn table(
                         let response =
                             ui.add_enabled(editable, egui::Checkbox::new(&mut checked, ""));
                         if response.changed() {
-                            if checked {
-                                let date = execute_date(range, today).to_string();
-                                send(
-                                    session,
-                                    state,
-                                    "entry.execute",
-                                    Ok(json!({"id": id, "date": date})),
-                                );
-                            } else {
-                                send(session, state, "entry.unexecute", Ok(json!({"id": id})));
-                            }
+                            set_executed(session, state, id, checked, range, today);
                         }
                     }
                     _ => {
@@ -756,11 +822,7 @@ fn table(
                     }
                     RowKind::Entry { ref id, .. } => {
                         let response = ui.label(&row.label);
-                        let entry = session
-                            .year_data()
-                            .and_then(|d| d.entries.iter().find(|e| e.id.to_string() == *id))
-                            .map(|e| e.id);
-                        if let Some(entry) = entry {
+                        if let Some(entry) = entry_of(session, id).map(|e| e.id) {
                             hover_authorship(response, session, entry);
                         }
                     }
@@ -779,11 +841,7 @@ fn table(
                 match &row.kind {
                     RowKind::Entry { id, .. } if editable => {
                         if ui.small_button("Editar").clicked() {
-                            let entry = session
-                                .year_data()
-                                .and_then(|d| d.entries.iter().find(|e| e.id.to_string() == *id))
-                                .map(EntryDraft::from_entry);
-                            state.entry = entry;
+                            edit_entry(session, state, id);
                         }
                     }
                     RowKind::Transfer { id } if editable => {
@@ -832,7 +890,7 @@ fn principal_form(
         return;
     };
     let mut keep = true;
-    egui::Frame::group(ui.style())
+    let form = egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
             egui::Grid::new("entry_form").show(ui, |ui| {
@@ -908,6 +966,9 @@ fn principal_form(
                 }
             });
         });
+    if std::mem::take(&mut state.reveal_entry) {
+        form.response.scroll_to_me(Some(egui::Align::Center));
+    }
     if keep {
         state.entry = Some(draft);
     }
@@ -1010,6 +1071,7 @@ fn subsheets(
     cycle: usize,
     today: CivilDate,
     editable: bool,
+    narrow: bool,
 ) {
     let config = book.config();
     let mut sections: Vec<_> = config
@@ -1026,8 +1088,14 @@ fn subsheets(
         let status = session.budget_status(section.id, cycle).ok().flatten();
         let mut title = section.name.clone();
         if let Some(status) = status {
+            // Too long for one line on a phone.
+            let (before_budget, before_spent) = if narrow {
+                ("\n", "\n")
+            } else {
+                (" · ", " · ")
+            };
             title.push_str(&format!(
-                " · orçamento R$ {} · gasto R$ {} · resta R$ {}",
+                "{before_budget}orçamento R$ {}{before_spent}gasto R$ {} · resta R$ {}",
                 format::amount(status.budget),
                 format::amount(status.spent),
                 format::amount(status.remaining)
@@ -1054,32 +1122,37 @@ fn subsheets(
                         "Compras pagas na fatura deste ciclo; as lançadas aqui entram nela.",
                     );
                 }
-                egui::Grid::new(format!("entries_{id}"))
-                    .striped(true)
-                    .show(ui, |ui| {
-                        for entry in &entries {
-                            ui.label(format::date(entry.date));
-                            let response = ui.label(&entry.description);
-                            hover_authorship(response, session, entry.id);
-                            let amount = match entry.flow {
-                                Flow::Out => entry.planned,
-                                Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),
-                            };
-                            money_cell(ui, Some(amount), tokens);
-                            let removable = editable && !(card && entry.is_settled());
-                            if removable && ui.small_button("Remover").clicked() {
-                                let entry_id = entry.id.to_string();
-                                send(session, state, "entry.remove", Ok(json!({"id": entry_id})));
+                if narrow {
+                    spendings(ui, session, state, tokens, &entries, card, editable);
+                } else {
+                    egui::Grid::new(format!("entries_{id}"))
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for entry in &entries {
+                                ui.label(format::date(entry.date));
+                                let response = ui.label(&entry.description);
+                                hover_authorship(response, session, entry.id);
+                                money_cell(ui, Some(spent(entry)), tokens);
+                                let removable = editable && !(card && entry.is_settled());
+                                if removable && ui.small_button("Remover").clicked() {
+                                    let entry_id = entry.id.to_string();
+                                    send(
+                                        session,
+                                        state,
+                                        "entry.remove",
+                                        Ok(json!({"id": entry_id})),
+                                    );
+                                }
+                                ui.end_row();
                             }
-                            ui.end_row();
-                        }
-                    });
+                        });
+                }
                 if !editable {
                     return;
                 }
-                spending_form(ui, session, state, &id, cycle, today);
+                spending_form(ui, session, state, &id, cycle, today, narrow);
                 if status.is_some() {
-                    budget_form(ui, session, state, &id, cycle);
+                    budget_form(ui, session, state, &id, cycle, narrow);
                 }
             });
         // Clicked open: its new line starts on today's date, with the cursor there.
@@ -1092,6 +1165,45 @@ fn subsheets(
     }
 }
 
+/// What `entry` adds to its sub-sheet's spending: an inflow (a refund) takes from it.
+fn spent(entry: &Entry) -> Money {
+    match entry.flow {
+        Flow::Out => entry.planned,
+        Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),
+    }
+}
+
+/// A sub-sheet's spendings on a phone: a list, with who entered each and Remover on tap.
+fn spendings(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    tokens: Tokens,
+    entries: &[Entry],
+    card: bool,
+    editable: bool,
+) {
+    for entry in entries {
+        let id = entry.id.to_string();
+        ui.push_id(&id, |ui| {
+            let label = egui::RichText::new(&entry.description);
+            let date = format::date(entry.date);
+            let tapped = cycle_list::tap_row(ui, tokens, label, Some(spent(entry)), &date);
+            if tapped.clicked() {
+                cycle_list::toggle(&mut state.open_row, &id);
+            }
+            if state.open_row.as_deref() == Some(id.as_str()) {
+                cycle_list::authorship(ui, session, entry.id, tokens);
+                let removable = editable && !(card && entry.is_settled());
+                if removable && ui.button("Remover").clicked() {
+                    send(session, state, "entry.remove", Ok(json!({"id": id})));
+                }
+            }
+            ui.separator();
+        });
+    }
+}
+
 fn spending_form(
     ui: &mut egui::Ui,
     session: &mut Session,
@@ -1099,13 +1211,14 @@ fn spending_form(
     section: &str,
     cycle: usize,
     today: CivilDate,
+    narrow: bool,
 ) {
     let mut draft = state
         .spending
         .remove(section)
         .unwrap_or_else(|| EntryDraft::new_in(Some(section.to_string()), cycle, today, Flow::Out));
     let focus = state.take_focus(ui, &CycleFocus::SpendingDate(section.to_string()));
-    ui.horizontal(|ui| {
+    row(ui, narrow, |ui| {
         date_field(ui, &mut draft.date, 90.0, focus);
         ui.add(
             egui::TextEdit::singleline(&mut draft.description)
@@ -1136,11 +1249,12 @@ fn budget_form(
     state: &mut CycleState,
     section: &str,
     cycle: usize,
+    narrow: bool,
 ) {
     match state.budget.take() {
         Some((id, mut amount)) if id == section => {
             let mut keep = true;
-            ui.horizontal(|ui| {
+            row(ui, narrow, |ui| {
                 ui.label("Orçamento deste ciclo (R$)");
                 ui.add(egui::TextEdit::singleline(&mut amount).desired_width(90.0));
                 if ui.button("Salvar orçamento").clicked() {

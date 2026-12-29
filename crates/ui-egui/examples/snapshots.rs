@@ -1,6 +1,6 @@
 //! The visual check (gaps G16): draws the app offscreen and saves the login screen and every
 //! screen of the sidebar with the synthetic demo household, in the light and the dark theme, as
-//! PNG, and Preferências with the largest font size. (Configurações shows only the demo year,
+//! PNG, at a laptop's and at a phone's size, and Preferências with the largest font size. (Configurações shows only the demo year,
 //! read-only: the demo has no signed-in household.)
 //!
 //! ```sh
@@ -21,9 +21,9 @@ use oeconomicae_engine::{FixedClock, SequentialIds};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
-/// The window size the pictures are drawn at (a laptop browser window), in points.
-const WIDTH: u32 = 1280;
-const HEIGHT: u32 = 800;
+/// The window sizes the pictures are drawn at, in points: what is added to the file name, width
+/// and height of a laptop's browser window and of a phone.
+const SIZES: [(&str, u32, u32); 2] = [("", 1280, 800), ("-celular", 360, 740)];
 
 /// The empty border the test harness draws around the app, cut from the pictures.
 const HARNESS_MARGIN: u32 = 8;
@@ -48,29 +48,41 @@ fn main() -> Result<(), Box<dyn Error>> {
         .nth(1)
         .map_or_else(|| PathBuf::from("target/snapshots"), PathBuf::from);
     std::fs::create_dir_all(&out)?;
-    for dark in [false, true] {
-        let theme = if dark { "escuro" } else { "claro" };
-        for (name, label) in SCREENS {
-            let mut harness = app(label.is_some())?;
-            if dark {
-                if label.is_some() {
-                    click(&mut harness, "Preferências")?;
-                    click(&mut harness, "Escuro")?;
-                } else {
-                    click(&mut harness, "Tema: Claro")?;
+    for (suffix, width, height) in SIZES {
+        for dark in [false, true] {
+            let theme = if dark { "escuro" } else { "claro" };
+            for (name, label) in SCREENS {
+                let mut harness = app(label.is_some(), width, height)?;
+                if dark {
+                    if label.is_some() {
+                        open(&mut harness, "Preferências")?;
+                        click(&mut harness, "Escuro")?;
+                    } else {
+                        click(&mut harness, "Tema: Claro")?;
+                    }
                 }
+                if let Some(label) = label {
+                    open(&mut harness, label)?;
+                }
+                save(&mut harness, &out, &format!("{name}-{theme}{suffix}"))?;
             }
-            if let Some(label) = label {
-                click(&mut harness, label)?;
-            }
-            save(&mut harness, &out, &format!("{name}-{theme}"))?;
         }
+        let mut harness = app(true, width, height)?;
+        open(&mut harness, "Preferências")?;
+        click(&mut harness, "Muito grande")?;
+        let name = format!("preferencias-fonte-muito-grande{suffix}");
+        save(&mut harness, &out, &name)?;
     }
-    let mut harness = app(true)?;
-    click(&mut harness, "Preferências")?;
-    click(&mut harness, "Muito grande")?;
-    save(&mut harness, &out, "preferencias-fonte-muito-grande")?;
     Ok(())
+}
+
+/// Opens a screen from the sidebar or, on a phone, from the bottom navigation or Mais.
+fn open(harness: &mut Harness<'_, OeconomicaeApp>, screen: &str) -> Result<(), Box<dyn Error>> {
+    if click(harness, screen).is_ok() {
+        return Ok(());
+    }
+    click(harness, "Mais")?;
+    click(harness, screen)
 }
 
 /// Saves the app as drawn now in `out`, as `name`.png.
@@ -83,8 +95,14 @@ fn save(
     harness.event(egui::Event::PointerGone);
     harness.try_run().map_err(|err| err.to_string())?;
     let image = harness.render()?;
-    let picture =
-        image::imageops::crop_imm(&image, HARNESS_MARGIN, HARNESS_MARGIN, WIDTH, HEIGHT).to_image();
+    let picture = image::imageops::crop_imm(
+        &image,
+        HARNESS_MARGIN,
+        HARNESS_MARGIN,
+        image.width().saturating_sub(2 * HARNESS_MARGIN),
+        image.height().saturating_sub(2 * HARNESS_MARGIN),
+    )
+    .to_image();
     let path = out.join(format!("{name}.png"));
     picture.save(&path)?;
     println!("{}", path.display());
@@ -92,7 +110,11 @@ fn save(
 }
 
 /// The app on a fixed day, with the demo household or at the login screen, drawn once.
-fn app(demo: bool) -> Result<Harness<'static, OeconomicaeApp>, Box<dyn Error>> {
+fn app(
+    demo: bool,
+    width: u32,
+    height: u32,
+) -> Result<Harness<'static, OeconomicaeApp>, Box<dyn Error>> {
     let today = CivilDate::new(2027, 3, 10)?;
     let mut launch = AppLaunchConfig::new(
         Arc::new(FixedClock(today)),
@@ -102,8 +124,8 @@ fn app(demo: bool) -> Result<Harness<'static, OeconomicaeApp>, Box<dyn Error>> {
     launch.demo = demo;
     Ok(Harness::builder()
         .with_size(egui::vec2(
-            (WIDTH + 2 * HARNESS_MARGIN) as f32,
-            (HEIGHT + 2 * HARNESS_MARGIN) as f32,
+            (width + 2 * HARNESS_MARGIN) as f32,
+            (height + 2 * HARNESS_MARGIN) as f32,
         ))
         .wgpu()
         .build_ui_state(

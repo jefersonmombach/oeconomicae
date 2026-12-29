@@ -5,9 +5,8 @@ view, with sections configured each year.
 
 > **Status: pre-alpha.** The web app covers the spreadsheet's yearly routine: it sets up a fiscal
 > year, records entries, transfers, budgets and card purchases in Supabase, pays card statements
-> and closes cycles against the bank balance. Still missing: the Android app and the layout for
-> narrow screens. See [ROADMAP.md](ROADMAP.md) and the
-> [spreadsheet parity](docs/target-app-parity.md).
+> and closes cycles against the bank balance. Still missing: the Android app. See
+> [ROADMAP.md](ROADMAP.md) and the [spreadsheet parity](docs/target-app-parity.md).
 
 - **The spreadsheet, made safe:** each pay cycle shows planned and actual amounts, budgets and
   card statements; balances are computed, transfers are atomic and closed cycles are locked.

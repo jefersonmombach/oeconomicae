@@ -175,6 +175,12 @@ flowchart TD
     T --> F
 ```
 
+No celular (telas com menos de 600 dp de largura), o ciclo aparece em lista, em vez de tabela. Cada
+linha mostra a descrição, a situação (previsto, executado ou realizado) e o valor, com as saídas em
+negativo. Toque na linha para ver o previsto, o realizado e quem lançou, e para **Editar** ou
+**Remover**. As telas **Ciclo**, **Lançar** e **Cartão** ficam na barra de baixo; as outras, e o
+botão **Sair**, ficam em **Mais**.
+
 ### 4.2 Principal
 
 1. No início do ciclo, clique em **Gerar lançamentos recorrentes**. Os itens fixos entram com o

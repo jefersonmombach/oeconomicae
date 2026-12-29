@@ -130,7 +130,7 @@ fn session() -> Session {
 fn a_statement_shows_what_it_pays_and_what_is_checked() {
     let session = session();
     assert_eq!(default_card(&session), Some(CARD));
-    let view = statement_view(&session, CARD, 1);
+    let view = statement_view(&session, CARD, 1).unwrap();
     assert_eq!(view.statement.map(|s| s.id()), Some(STATEMENT));
     let names: Vec<&str> = view.items.iter().map(|e| e.description.as_str()).collect();
     assert_eq!(names, ["Geladeira", "Farmácia", "Mercado"]);
@@ -144,7 +144,7 @@ fn a_statement_shows_what_it_pays_and_what_is_checked() {
 #[test]
 fn without_a_statement_the_screen_offers_to_open_it_on_the_cards_days() {
     let session = session();
-    let view = statement_view(&session, CARD, 2);
+    let view = statement_view(&session, CARD, 2).unwrap();
     assert_eq!(view.statement, None);
     assert_eq!(view.items.len(), 1);
     assert_eq!(view.default_dates, Some((d(2027, 2, 20), d(2027, 2, 28))));
@@ -166,7 +166,7 @@ fn without_a_statement_the_screen_offers_to_open_it_on_the_cards_days() {
 #[test]
 fn checking_corrects_only_the_amount() {
     let session = session();
-    let view = statement_view(&session, CARD, 1);
+    let view = statement_view(&session, CARD, 1).unwrap();
     let market = view
         .items
         .iter()
@@ -297,7 +297,7 @@ fn listed(view: &StatementView, search: &str, order: ItemOrder) -> Vec<String> {
 
 #[test]
 fn items_are_ordered_by_date_description_and_amount_in_both_directions() {
-    let mut view = statement_view(&session(), CARD, 1);
+    let mut view = statement_view(&session(), CARD, 1).unwrap();
     // A refund counts as negative; `Água` sorts with the letter A.
     let mut refund = purchase(5, 1, d(2027, 1, 5), "Água", 20_000);
     refund.flow = Flow::In;
@@ -323,7 +323,7 @@ fn items_are_ordered_by_date_description_and_amount_in_both_directions() {
 
 #[test]
 fn the_search_finds_items_by_date_description_or_amount() {
-    let mut view = statement_view(&session(), CARD, 1);
+    let mut view = statement_view(&session(), CARD, 1).unwrap();
     view.items
         .push(purchase(5, 1, d(2027, 1, 15), "Viagem", 123_456));
     for (search, expected) in [

@@ -7,7 +7,7 @@ use oeconomicae_model::{FiscalYearBook, Flow};
 use oeconomicae_money::Money;
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{default_cycle, money_cell};
+use crate::cycle::money_cell;
 use crate::format;
 use crate::theme::Tokens;
 
@@ -118,7 +118,7 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut ReportsState, toke
     let today = session.today();
     let period = *state
         .period
-        .get_or_insert_with(|| Period::Cycle(default_cycle(&book, today)));
+        .get_or_insert_with(|| Period::Cycle(book.calendar().default_cycle_index(today)));
     let period_label = |period: Period| match period {
         Period::Year => format!("Exercício {} inteiro", book.calendar().label()),
         Period::Cycle(index) => book

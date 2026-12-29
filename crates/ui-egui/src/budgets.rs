@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use oeconomicae_engine::{BudgetStatus, EngineError, Session};
 use oeconomicae_model::{FiscalYearBook, SectionId, Settlement};
 
-use crate::cycle::{default_cycle, money_cell};
+use crate::cycle::money_cell;
 use crate::format;
 use crate::theme::Tokens;
 
@@ -90,11 +90,10 @@ pub fn situation_text(
     let mut text = String::from("Situação dos orçamentos:\n");
     let mut any = false;
     for table in tables {
-        let index = if table.card {
-            cycle.checked_add(1)?
-        } else {
-            cycle
+        let Some(section) = book.config().section(table.id) else {
+            continue;
         };
+        let index = section.settlement.spending_cycle(cycle);
         let Some(range) = cycles.get(index) else {
             continue;
         };
@@ -201,7 +200,7 @@ fn communicate(
     let cycles = book.calendar().cycles();
     let chosen = *state
         .cycle
-        .get_or_insert_with(|| default_cycle(book, session.today()));
+        .get_or_insert_with(|| book.calendar().default_cycle_index(session.today()));
     let mut picked = chosen;
     ui.horizontal_wrapped(|ui| {
         let shown = cycles

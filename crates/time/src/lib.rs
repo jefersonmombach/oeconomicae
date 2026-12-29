@@ -363,6 +363,16 @@ impl FiscalYear {
             .ok()
     }
 
+    /// Index of the cycle to show or fill in by default on `today`: the one that holds it, the
+    /// first before the year, the last after it (0 in a year without cycles).
+    pub fn default_cycle_index(&self, today: CivilDate) -> usize {
+        self.cycle_index_of(today)
+            .unwrap_or_else(|| match self.start() {
+                Some(start) if today < start => 0,
+                _ => self.cycles.len().saturating_sub(1),
+            })
+    }
+
     /// The cycle that holds `date`.
     pub fn cycle_of(&self, date: CivilDate) -> Option<Cycle> {
         self.cycle_index_of(date)
@@ -431,6 +441,20 @@ impl LocalDateTime {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_default_cycle_outside_the_year_is_its_first_or_last() {
+        let date = |y, m, d| CivilDate::new(y, m, d).unwrap();
+        let cycles = vec![
+            Cycle::new(date(2026, 12, 24), date(2027, 1, 23)).unwrap(),
+            Cycle::new(date(2027, 1, 24), date(2027, 2, 23)).unwrap(),
+            Cycle::new(date(2027, 2, 24), date(2027, 3, 23)).unwrap(),
+        ];
+        let year = FiscalYear::new(2027, cycles).unwrap();
+        assert_eq!(year.default_cycle_index(date(2020, 1, 1)), 0);
+        assert_eq!(year.default_cycle_index(date(2030, 1, 1)), 2);
+        assert_eq!(year.default_cycle_index(date(2027, 2, 1)), 1);
+    }
 
     #[test]
     fn a_cycle_reads_as_day_and_month_name() {

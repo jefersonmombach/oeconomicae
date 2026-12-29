@@ -79,17 +79,6 @@ pub(crate) fn hover_authorship(response: egui::Response, session: &Session, id: 
     });
 }
 
-/// The cycle that holds `today`; before the year its first, after it its last.
-pub fn default_cycle(book: &FiscalYearBook, today: CivilDate) -> usize {
-    let calendar = book.calendar();
-    calendar
-        .cycle_index_of(today)
-        .unwrap_or_else(|| match calendar.start() {
-            Some(start) if today < start => 0,
-            _ => calendar.cycles().len().saturating_sub(1),
-        })
-}
-
 /// The checking account the Principal block moves, else the first checking account.
 pub fn default_account(book: &FiscalYearBook) -> Option<AccountId> {
     let config = book.config();
@@ -641,7 +630,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     let today = session.today();
     let cycle = *state
         .cycle
-        .get_or_insert_with(|| default_cycle(&book, today));
+        .get_or_insert_with(|| book.calendar().default_cycle_index(today));
     let Some(account) = state.account.or_else(|| default_account(&book)) else {
         ui.colored_label(tokens.text_muted, "O exercício não tem conta corrente.");
         return;
@@ -1342,8 +1331,7 @@ fn close_form(
                 .and_then(|text| {
                     Money::from_decimal_str(&text, oeconomicae_money::CurrencyCode::BRL).ok()
                 })
-                .zip(computed.as_ref().ok().copied())
-                .and_then(|(bank, computed)| bank.checked_sub(computed).ok());
+                .and_then(|bank| session.closing_difference(account, cycle, bank).ok());
             if let Some(difference) = difference
                 && !difference.is_zero()
             {

@@ -71,6 +71,10 @@ pub struct CycleTotals {
     pub reserves: Vec<Reserve>,
     /// Adjustments of the cycle (actual column only).
     pub adjustments: Money,
+    /// Everything above but the carried balance; the closing is the carried balance plus its
+    /// inflow minus its outflow.
+    pub total_planned: Column,
+    pub total_actual: Column,
     pub closing_planned: Money,
     pub closing_actual: Money,
 }
@@ -175,20 +179,24 @@ fn one_cycle(
         adjustments = adjustments.checked_add(adjustment.amount())?;
     }
 
-    let mut closing_planned = carried_planned
-        .checked_add(principal_planned.net()?)?
-        .checked_add(transfers.net()?)?;
-    let mut closing_actual = carried_actual
-        .checked_add(principal_actual.net()?)?
-        .checked_add(transfers.net()?)?
-        .checked_add(adjustments)?;
+    let mut total_planned = principal_planned;
+    total_planned.add_column(transfers)?;
+    let mut total_actual = principal_actual;
+    total_actual.add_column(transfers)?;
     for subsheet in &subsheets {
-        closing_planned = closing_planned.checked_sub(subsheet.planned)?;
-        closing_actual = closing_actual.checked_sub(subsheet.actual)?;
+        total_planned.add(Flow::Out, subsheet.planned)?;
+        total_actual.add(Flow::Out, subsheet.actual)?;
     }
     for reserve in &reserves {
-        closing_planned = closing_planned.checked_sub(reserve.amount)?;
+        total_planned.add(Flow::Out, reserve.amount)?;
     }
+    if adjustments.minor() < 0 {
+        total_actual.add(Flow::Out, adjustments.checked_neg()?)?;
+    } else {
+        total_actual.add(Flow::In, adjustments)?;
+    }
+    let closing_planned = carried_planned.checked_add(total_planned.net()?)?;
+    let closing_actual = carried_actual.checked_add(total_actual.net()?)?;
 
     Ok(CycleTotals {
         account,
@@ -201,6 +209,8 @@ fn one_cycle(
         subsheets,
         reserves,
         adjustments,
+        total_planned,
+        total_actual,
         closing_planned,
         closing_actual,
     })

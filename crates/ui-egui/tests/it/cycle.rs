@@ -55,6 +55,7 @@ fn the_table_follows_the_spreadsheet() {
             "Saldo restante do orçamento — Gastos Dia-a-Dia - Débito",
             "Saldo restante do orçamento — Gastos Dia-a-Dia - Crédito",
             "Saldo restante do orçamento — Gastos Combustível",
+            "Total",
             "Saldo do ciclo",
         ]
     );
@@ -95,6 +96,16 @@ fn the_table_follows_the_spreadsheet() {
     );
     // Débito: 800,00 − 234,50.
     assert_eq!(rows[8].planned_out, brl(56_550));
+    // Total: 5.000 + 1.000 in; 400 + 234,50 + (565,50 + 1.200 + 600) planned out, 234,50 actual.
+    let total = &rows[11];
+    assert_eq!(
+        (total.planned_in, total.planned_out),
+        (brl(600_000), brl(300_000))
+    );
+    assert_eq!(
+        (total.actual_in, total.actual_out),
+        (brl(600_000), brl(23_450))
+    );
     // 1.500 + 5.000 − 400 + 1.000 − 234,50 − (565,50 + 1.200 + 600) = 4.500,00 planned;
     // 1.500 + 5.000 + 1.000 − 234,50 = 7.265,50 actual.
     let balance = rows.last().unwrap();

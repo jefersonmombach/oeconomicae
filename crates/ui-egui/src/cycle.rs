@@ -214,7 +214,7 @@ pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<R
 }
 
 /// `text` for alphabetical order: lower case, without accents (`Água` sorts with `agua`).
-fn sort_key(text: &str) -> String {
+pub(crate) fn sort_key(text: &str) -> String {
     text.trim()
         .chars()
         .flat_map(char::to_lowercase)

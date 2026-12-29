@@ -286,3 +286,148 @@ fn confirming_sends_the_deletion_of_the_chosen_item() {
     assert_eq!(state.deleting, None);
     assert!(state.error.is_some());
 }
+
+/// The descriptions listed for `search`, in `order`.
+fn listed(view: &StatementView, search: &str, order: ItemOrder) -> Vec<String> {
+    listed_items(&view.items, search, order)
+        .iter()
+        .map(|e| e.description.clone())
+        .collect()
+}
+
+#[test]
+fn items_are_ordered_by_date_description_and_amount_in_both_directions() {
+    let mut view = statement_view(&session(), CARD, 1);
+    // A refund counts as negative; `Água` sorts with the letter A.
+    let mut refund = purchase(5, 1, d(2027, 1, 5), "Água", 20_000);
+    refund.flow = Flow::In;
+    view.items.push(refund);
+
+    let mut order = ItemOrder::default();
+    let by_date = ["Geladeira", "Farmácia", "Água", "Mercado"];
+    assert_eq!(listed(&view, "", order), by_date);
+    order.click(SortColumn::Date);
+    // The two items of the same day keep their order.
+    let latest_first = ["Mercado", "Farmácia", "Água", "Geladeira"];
+    assert_eq!(listed(&view, "", order), latest_first);
+    order.click(SortColumn::Description);
+    let by_name = ["Água", "Farmácia", "Geladeira", "Mercado"];
+    assert_eq!(listed(&view, "", order), by_name);
+    order.click(SortColumn::Amount);
+    let cheapest_first = ["Água", "Farmácia", "Mercado", "Geladeira"];
+    assert_eq!(listed(&view, "", order), cheapest_first);
+    order.click(SortColumn::Amount);
+    let dearest_first = ["Geladeira", "Mercado", "Farmácia", "Água"];
+    assert_eq!(listed(&view, "", order), dearest_first);
+}
+
+#[test]
+fn the_search_finds_items_by_date_description_or_amount() {
+    let mut view = statement_view(&session(), CARD, 1);
+    view.items
+        .push(purchase(5, 1, d(2027, 1, 15), "Viagem", 123_456));
+    for (search, expected) in [
+        ("  ", &["Geladeira", "Farmácia", "Mercado", "Viagem"][..]),
+        ("FARMACIA", &["Farmácia"]),
+        ("gela", &["Geladeira"]),
+        ("05/01/2027", &["Farmácia"]),
+        // From the day on: not the 15th.
+        ("5/1", &["Farmácia"]),
+        ("12/2026", &["Geladeira"]),
+        ("1/2027", &["Farmácia", "Mercado", "Viagem"]),
+        ("2026", &["Geladeira"]),
+        ("45,50", &["Farmácia"]),
+        ("R$ 150", &["Geladeira"]),
+        ("1.234,56", &["Viagem"]),
+        ("1234,5", &["Viagem"]),
+        ("1234.56", &["Viagem"]),
+        ("R$", &[]),
+        ("cinema", &[]),
+    ] {
+        assert_eq!(
+            listed(&view, search, ItemOrder::default()),
+            expected,
+            "{search:?}"
+        );
+    }
+}
+
+/// The dates shown, from the top row to the bottom one.
+fn dates_on_screen(harness: &Harness<'_, (Session, CardState)>) -> Vec<&'static str> {
+    let mut rows: Vec<(f32, &'static str)> = ["26/12/2026", "05/01/2027", "10/01/2027"]
+        .into_iter()
+        .filter_map(|date| Some((harness.query_by_label(date)?.rect().top(), date)))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.into_iter().map(|(_, date)| date).collect()
+}
+
+#[test]
+fn clicking_a_column_title_orders_the_rows() {
+    let mut harness = screen(session());
+    let by_date = ["26/12/2026", "05/01/2027", "10/01/2027"];
+    assert_eq!(dates_on_screen(&harness), by_date);
+    harness.get_by_label("Valor").click();
+    harness.run();
+    let cheapest_first = ["05/01/2027", "10/01/2027", "26/12/2026"];
+    assert_eq!(dates_on_screen(&harness), cheapest_first);
+    harness.get_by_label("Valor ⏶").click();
+    harness.run();
+    let dearest_first = ["26/12/2026", "10/01/2027", "05/01/2027"];
+    assert_eq!(dates_on_screen(&harness), dearest_first);
+}
+
+#[test]
+fn a_search_hides_the_other_rows_and_keeps_the_statements_total() {
+    let mut harness = screen(session());
+    let total = "Total R$ 315,51 · conferido R$ 120,00 (1 de 3 itens)";
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::TextInput, "Buscar")
+        .focus();
+    harness.run();
+    harness.event(egui::Event::Text("farmacia".to_string()));
+    harness.run();
+    assert_eq!(dates_on_screen(&harness), ["05/01/2027"]);
+    assert!(
+        harness
+            .query_by_label("Busca: 1 de 3 itens · R$ 45,50")
+            .is_some()
+    );
+    assert!(harness.query_by_label(total).is_some());
+    // The buttons of the only row left act on its item.
+    ask_to_delete(&mut harness, 0);
+    assert_eq!(harness.state().1.deleting, Some(EntryId::from_u128(3)));
+    harness.get_by_label("Cancelar").click();
+    harness.run();
+
+    harness.get_by_label("Limpar busca").click();
+    harness.run();
+    assert_eq!(dates_on_screen(&harness).len(), 3);
+
+    harness.state_mut().1.search = "nada disso".to_string();
+    harness.run();
+    assert!(dates_on_screen(&harness).is_empty());
+    assert!(
+        harness
+            .query_by_label("Nenhum item encontrado na busca.")
+            .is_some()
+    );
+    assert!(harness.query_by_label(total).is_some());
+}
+
+#[test]
+fn a_saved_change_keeps_the_search_and_the_order() {
+    let mut state = CardState::default();
+    state.on_year_loaded(2027);
+    state.search = "mercado".to_string();
+    state.order.click(SortColumn::Amount);
+    let order = state.order;
+    state.on_saved();
+    state.on_year_loaded(2027);
+    assert_eq!((state.search.as_str(), state.order), ("mercado", order));
+    state.on_year_loaded(2028);
+    assert_eq!(
+        (state.search.as_str(), state.order),
+        ("", ItemOrder::default())
+    );
+}

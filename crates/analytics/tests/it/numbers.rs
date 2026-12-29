@@ -30,6 +30,12 @@ fn cycle_totals_match_the_hand_computed_spreadsheet() {
     assert_eq!(reserve(&first, DEBIT), reais(35_000));
     assert_eq!(reserve(&first, CREDIT), reais(120_000));
     assert_eq!(reserve(&first, FUEL), reais(0)); // overspent: the reserve stops at zero
+    // The Total row: 5.000 + 2.000 in; 1.342 + (450 + 700) + (350 + 1.200 + 0) out.
+    assert_eq!(first.total_planned.inflow, reais(700_000));
+    assert_eq!(first.total_planned.outflow, reais(404_200));
+    // 5.000 + 2.000 in; 342 + (450 + 700) + 12,50 out.
+    assert_eq!(first.total_actual.inflow, reais(700_000));
+    assert_eq!(first.total_actual.outflow, reais(150_450));
     // 1.500 + 5.000 − 1.342 + 2.000 − (450 + 700) − (350 + 1.200 + 0)
     assert_eq!(first.closing_planned, reais(445_800));
     // 1.500 + 5.000 − 342 + 2.000 − (450 + 700) − 12,50

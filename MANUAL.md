@@ -160,6 +160,7 @@ aparecem:
 - o **Principal**, com Executado, Entrada/Saída prevista e Entrada/Saída realizada;
 - o total gasto e o que resta do orçamento de cada sub-planilha;
 - as transferências e os ajustes de fechamento;
+- o **Total** das entradas e saídas do ciclo, sem o saldo transferido;
 - o **Saldo do ciclo**.
 
 ```mermaid

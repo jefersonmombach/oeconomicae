@@ -34,6 +34,8 @@ pub enum RowKind {
     /// What a budget still reserves (`max(0, budget − spent)`).
     Reserve,
     Adjustments,
+    /// The sums of the rows above but the carried balance.
+    Total,
     Balance,
 }
 
@@ -195,6 +197,13 @@ pub fn rows(session: &Session, account: AccountId, cycle: usize) -> Result<Vec<R
         }
         rows.push(row);
     }
+
+    let mut total = Row::new(RowKind::Total, "Total");
+    total.planned_in = Some(totals.total_planned.inflow);
+    total.planned_out = Some(totals.total_planned.outflow);
+    total.actual_in = Some(totals.total_actual.inflow);
+    total.actual_out = Some(totals.total_actual.outflow);
+    rows.push(total);
 
     let mut balance = Row::new(RowKind::Balance, "Saldo do ciclo");
     balance.planned_in = Some(totals.closing_planned);
@@ -737,7 +746,7 @@ fn table(
                     }
                 }
                 match row.kind {
-                    RowKind::Carried | RowKind::Balance => {
+                    RowKind::Carried | RowKind::Total | RowKind::Balance => {
                         ui.strong(&row.label);
                     }
                     RowKind::Subsheet | RowKind::Reserve | RowKind::Adjustments => {

@@ -205,6 +205,17 @@ pub enum SessionEvent {
     PreferenceNotSaved(String),
 }
 
+/// What the user is waiting for from Supabase ([`Session::waiting`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waiting {
+    /// A sign-in, a sign-up or the saved sign-in being resumed.
+    SigningIn,
+    /// A change (a record, the configuration, a display preference) being written.
+    Saving,
+    /// The household or a fiscal year being read, also after each change.
+    Loading,
+}
+
 /// Why an Auth request was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AuthRequest {
@@ -543,6 +554,21 @@ impl Session {
             || self.saving
             || self.refreshing_members
             || self.saving_profile > 0
+    }
+
+    /// What the user has to wait for before acting again, if anything: from the moment a change
+    /// is sent until the year read after it is loaded. Requests the session makes on its own
+    /// (a token refresh, the member list) are not waited for.
+    pub fn waiting(&self) -> Option<Waiting> {
+        if self.signing_in {
+            Some(Waiting::SigningIn)
+        } else if self.saving || self.saving_profile > 0 {
+            Some(Waiting::Saving)
+        } else if self.loading_year {
+            Some(Waiting::Loading)
+        } else {
+            None
+        }
     }
 
     /// Seconds until [`Session::poll`] has work to start (a refresh), if it has any; the UI

@@ -207,6 +207,10 @@ primeiro.
 Uma compra no crédito durante o ciclo atual consome o orçamento da **fatura aberta**, que é a do
 ciclo seguinte. A tela mostra quanto resta nele.
 
+Em qualquer tela, enquanto o app salva ou carrega os dados, aparece um aviso ("Salvando...",
+"Carregando...") e a tela fica travada até a resposta chegar. Se o servidor não responder em 30
+segundos, a tela destrava e mostra o erro. Confira se o lançamento apareceu antes de repetir.
+
 ### 4.5 Transferências
 
 Em **Nova transferência**, escolha as contas **De** e **Para**, a data e o valor, e clique em

@@ -18,3 +18,5 @@ mod reports;
 mod screens;
 #[cfg(test)]
 mod settings;
+#[cfg(test)]
+mod waiting;

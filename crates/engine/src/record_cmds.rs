@@ -457,7 +457,8 @@ fn set_budget(session: &mut Session, params: &Value) -> Result<Value, EngineErro
 }
 
 /// Adds to the cycle, dated its first day, one planned entry for each recurring template that
-/// has none in it yet (same section and description), so running it twice adds nothing.
+/// has none in it yet (same section and description), so running it twice adds nothing. A card's
+/// item goes on the card's statement of the cycle when it is open.
 fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["cycle"])?;
     let (index, cycle) = cycle_param(session, map)?;
@@ -497,6 +498,7 @@ fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineE
         if settlement_of(session, template.section)? == Settlement::Immediate {
             entry.settle(entry.date, entry.planned)?;
         }
+        crate::card_cmds::attach_to_open_statement(session, &mut entry);
         year.check_entry(&entry)?;
         new.push(entry);
     }

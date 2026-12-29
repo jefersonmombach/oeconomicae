@@ -61,13 +61,8 @@ Checked in the code on 2026-12-29. Screens are in `crates/ui-egui/src/`, the num
 | 7 | row "Saldo do ciclo", planned and actual | `cycle_totals_match_the_hand_computed_spreadsheet`, `the_actual_closing_matches_the_computed_balance` |
 | 9 | sub-sheet with budget, spent and remaining (may be negative); settles when recorded | `a_spending_in_an_immediate_section_counts_at_once`, `a_cycles_budget_is_set_once_and_then_changed` |
 | 10 | card sub-sheet with a budget; settles when the statement is paid in Cartão. The sub-sheet lists one amount per item; planned and actual are apart in the block's total | `card_purchases_count_against_their_cycles_budget`, `paying_a_statement_settles_it_once` |
-| 11 | card sub-sheet without a budget; "Nova compra parcelada" in Cartão generates the parcels, whose `n/m` shows there; subscriptions are recurring templates of the section (see the known issue below) | `an_installment_purchase_creates_its_parcels`, `a_statement_shows_what_it_pays_and_what_is_checked` |
+| 11 | card sub-sheet without a budget; "Nova compra parcelada" in Cartão generates the parcels, whose `n/m` shows there; subscriptions are recurring templates of the section, on the cycle's statement when it is open | `an_installment_purchase_creates_its_parcels`, `a_recurring_card_item_goes_on_the_statement_already_open`, `a_statement_shows_what_it_pays_and_what_is_checked` |
 | 12 | sub-sheet with a budget; settles when recorded, as block 9 | `card_purchases_count_against_their_cycles_budget` (fuel over budget), `cycle_totals_match_the_hand_computed_spreadsheet` |
-
-**Known issue (block 11, read in the code, not reproduced):** `cycle.addRecurring` does not put a
-card item on a statement that is already open. A subscription generated after "Abrir fatura" stays
-as "aguarda a fatura" and is not settled when the statement is paid. Generating the recurring items
-before opening the statement avoids it.
 
 ## Known spreadsheet defects (not carried over)
 
@@ -101,6 +96,7 @@ plus the defects table (4 of 4 avoided). What is left: a Total row in Ciclo.
 
 ## Revision history
 
+- 2026-12-29: block 11: recurring card items go on a statement that is already open.
 - 2026-12-29: every block checked against the code: 10 done, block 6 partial; evidence table added.
 - 2026-12-02: blocks mapped to configured sections (no double entry).
 - 2026-12-02: all card items post on statement payment.

@@ -121,20 +121,30 @@ fn statements(session: &Session) -> Vec<Statement> {
         .unwrap_or_default()
 }
 
+/// The statement of `entry`'s card in its cycle, when `entry` is a card's and there is one.
+fn statement_of(session: &Session, entry: &Entry) -> Option<Statement> {
+    let card = card_of(session, entry.section)?;
+    statements(session)
+        .into_iter()
+        .find(|s| s.card() == card && s.cycle() == entry.cycle)
+}
+
+/// Puts a card item on the card's statement of its cycle when that is open; otherwise (none
+/// yet, or already paid) it waits for one.
+pub(crate) fn attach_to_open_statement(session: &Session, entry: &mut Entry) {
+    entry.statement = statement_of(session, entry)
+        .filter(|s| s.paid().is_none())
+        .map(|s| s.id());
+}
+
 /// Puts a card purchase on the card's statement of its cycle, when there is one; without it the
 /// purchase waits for it (`statement.create` collects it). A paid statement takes nothing more.
 pub(crate) fn attach_to_statement(session: &Session, entry: &mut Entry) -> Result<(), EngineError> {
-    let Some(card) = card_of(session, entry.section) else {
-        return Ok(());
-    };
-    if entry.is_settled() {
+    if card_of(session, entry.section).is_none() || entry.is_settled() {
         return Ok(());
     }
     entry.statement = None;
-    let Some(own) = statements(session)
-        .into_iter()
-        .find(|s| s.card() == card && s.cycle() == entry.cycle)
-    else {
+    let Some(own) = statement_of(session, entry) else {
         return Ok(());
     };
     if own.paid().is_some() {

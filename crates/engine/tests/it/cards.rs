@@ -470,3 +470,47 @@ fn a_refusal_reads_as_the_rule_it_breaks() {
         "abra antes a fatura seguinte deste cartão"
     );
 }
+
+/// The card year with statements (the first one paid when `paid`) and two recurring templates:
+/// the subscription "Streaming" on the card and "Luz" in Principal.
+fn with_subscription(statements: bool, paid: bool) -> (Session, Arc<FakeTransport>) {
+    let mut year: Value = serde_json::from_str(&year_json(statements, false)).unwrap();
+    if paid {
+        year[0]["statements"][0]["paid_amount"] = json!("120.00");
+        year[0]["statements"][0]["paid_at"] = json!("2027-01-28");
+        year[0]["entries"][0]["settled_amount"] = json!("120.00");
+        year[0]["entries"][0]["settled_at"] = json!("2027-01-28");
+    }
+    year[0]["recurring_templates"] = json!([
+        {"id": "00000000-0000-0000-0000-000000000030", "section_id": CREDIT,
+         "description": "Streaming", "flow": "out", "estimated": "30.00"},
+        {"id": "00000000-0000-0000-0000-000000000031", "section_id": PRINCIPAL,
+         "description": "Luz", "flow": "out", "estimated": "180.00"},
+    ]);
+    with_year("operating", &year.to_string())
+}
+
+#[test]
+fn a_recurring_card_item_goes_on_the_statement_already_open() {
+    let statements_of = |statements, paid| {
+        let (mut session, transport) = with_subscription(statements, paid);
+        assert_eq!(
+            session.dispatch("cycle.addRecurring", &json!({"cycle": 1})),
+            Ok(json!({"added": 2}))
+        );
+        let rows = only_body(&transport).1;
+        let statement_of = |name: &str| {
+            let rows = rows.as_array().unwrap();
+            let row = rows.iter().find(|r| r["description"] == name).unwrap();
+            row["statement_id"].clone()
+        };
+        (statement_of("Streaming"), statement_of("Luz"))
+    };
+    assert_eq!(
+        statements_of(true, false),
+        (json!(STATEMENT_2), Value::Null)
+    );
+    // Not open yet, or already paid: the item waits, and the other items are added anyway.
+    assert_eq!(statements_of(false, false), (Value::Null, Value::Null));
+    assert_eq!(statements_of(true, true), (Value::Null, Value::Null));
+}

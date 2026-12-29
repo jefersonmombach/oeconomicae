@@ -240,6 +240,12 @@ stateDiagram-v2
 
 Escolha o cartão e o ciclo. A tela lista as compras e as parcelas que a fatura daquele ciclo paga.
 
+- **Ordenar**: clique no título **Data**, **Descrição** ou **Valor**. Outro clique no mesmo título
+  inverte a ordem; a seta mostra a coluna e o sentido.
+- **Buscar**: digite parte da data (`05/01`, `5/1`, `01/2027`), da descrição (maiúsculas e acentos
+  não importam) ou do valor (`150,01`). A tela mostra quantos itens encontrou e a soma deles. O
+  **Total** e **Pagar fatura** continuam valendo para a fatura inteira.
+
 1. **Abrir fatura**: confirma as datas de fechamento e de vencimento sugeridas.
 2. **Conferir**: compare cada item com a fatura do banco e marque **Conferido**. Se o banco cobrou
    outro valor, use **Corrigir valor**.

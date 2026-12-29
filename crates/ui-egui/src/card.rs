@@ -1,17 +1,23 @@
 //! Cartão: one card's statement paid in a cycle (`docs/sheets/gemini.md` §3.2.3, §3.3). The
 //! purchases and parcels it pays, checked one by one against the bank's statement ("conferido",
 //! correcting the planned amount), moved to the next statement when they were not billed yet or
-//! deleted after a confirmation, and the statement paid, which settles everything on it at once. Installment purchases are
-//! entered here. Every change goes through `Session::dispatch`.
+//! deleted after a confirmation, and the statement paid, which settles everything on it at once.
+//! The items can be ordered and searched by date, description and amount. Installment purchases
+//! are entered here. Every change goes through `Session::dispatch`.
+
+use std::cmp::Ordering;
 
 use oeconomicae_engine::{Session, Value, json};
 use oeconomicae_model::{AccountId, Entry, EntryId, Flow, Settlement, Statement, YearState};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{date_field, default_cycle, execute_date, hover_authorship};
+use crate::cycle::{date_field, default_cycle, execute_date, hover_authorship, sort_key};
 use crate::format;
 use crate::theme::Tokens;
+
+/// Longest search text accepted.
+const MAX_SEARCH_CHARS: usize = 60;
 
 /// A card's statement for one cycle and what it pays.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,16 +75,9 @@ pub fn statement_view(session: &Session, card: AccountId, cycle: usize) -> State
     }
     items.sort_by_key(|e| (e.date, e.id));
     let zero = Money::zero(CurrencyCode::BRL);
-    let signed = |entry: &Entry| {
-        let amount = entry.settled().map_or(entry.planned, |s| s.amount);
-        match entry.flow {
-            Flow::Out => amount,
-            Flow::In => amount.checked_neg().unwrap_or(zero),
-        }
-    };
     let sum = |filter: &dyn Fn(&Entry) -> bool| {
         items.iter().filter(|e| filter(e)).fold(zero, |total, e| {
-            total.checked_add(signed(e)).unwrap_or(total)
+            total.checked_add(signed_amount(e)).unwrap_or(total)
         })
     };
     StatementView {
@@ -89,6 +88,103 @@ pub fn statement_view(session: &Session, card: AccountId, cycle: usize) -> State
         default_dates: session.default_statement(card, cycle),
         items,
     }
+}
+
+/// What the item adds to the statement, as its row shows it: the settled amount once paid, the
+/// planned one before; negative for a refund.
+fn signed_amount(entry: &Entry) -> Money {
+    let amount = entry.settled().map_or(entry.planned, |s| s.amount);
+    match entry.flow {
+        Flow::Out => amount,
+        Flow::In => amount
+            .checked_neg()
+            .unwrap_or(Money::zero(CurrencyCode::BRL)),
+    }
+}
+
+/// The column the items are ordered by.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SortColumn {
+    #[default]
+    Date,
+    Description,
+    Amount,
+}
+
+/// The order of the items: by date, the oldest first, until a column title is clicked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ItemOrder {
+    pub column: SortColumn,
+    pub descending: bool,
+}
+
+impl ItemOrder {
+    /// The title of `column` was clicked: the current column is reversed, another one starts
+    /// ascending.
+    pub fn click(&mut self, column: SortColumn) {
+        *self = Self {
+            column,
+            descending: self.column == column && !self.descending,
+        };
+    }
+
+    /// Equal items stay by date in both directions.
+    fn compare(self, a: &Entry, b: &Entry) -> Ordering {
+        let ordering = match self.column {
+            SortColumn::Date => a.date.cmp(&b.date),
+            SortColumn::Description => sort_key(&a.description).cmp(&sort_key(&b.description)),
+            SortColumn::Amount => signed_amount(a).cmp(&signed_amount(b)),
+        };
+        let ordering = if self.descending {
+            ordering.reverse()
+        } else {
+            ordering
+        };
+        ordering.then_with(|| (a.date, a.id).cmp(&(b.date, b.id)))
+    }
+}
+
+/// The items whose date, description or amount matches `search` (all when it is blank), in
+/// `order`.
+pub fn listed_items<'a>(items: &'a [Entry], search: &str, order: ItemOrder) -> Vec<&'a Entry> {
+    let search = sort_key(search);
+    let mut listed: Vec<&Entry> = items.iter().filter(|e| matches(e, &search)).collect();
+    listed.sort_by(|a, b| order.compare(a, b));
+    listed
+}
+
+/// Whether `entry` has `search` (a `sort_key`) in its description, in its amount (`1.234,56`,
+/// `1234,56` or `1234.56`, with or without `R$`) or in its date, from the day, the month or the
+/// year on (`05/01/2027`, `5/1`, `01/2027`, `2027`).
+fn matches(entry: &Entry, search: &str) -> bool {
+    if search.is_empty() || sort_key(&entry.description).contains(search) {
+        return true;
+    }
+    let number = search.strip_prefix("r$").unwrap_or(search).trim_start();
+    if !number.is_empty() {
+        let amount = signed_amount(entry);
+        let shown = format::amount(amount);
+        if shown.contains(number)
+            || shown.replace('.', "").contains(number)
+            || amount.to_decimal_string().contains(number)
+        {
+            return true;
+        }
+    }
+    let padded = format::date(entry.date);
+    let short: Vec<&str> = padded
+        .split('/')
+        .map(|field| field.trim_start_matches('0'))
+        .collect();
+    [padded.as_str(), short.join("/").as_str()]
+        .iter()
+        .any(|date| {
+            date.starts_with(search)
+                || date
+                    .match_indices('/')
+                    .filter_map(|(slash, _)| date.get(slash.saturating_add(1)..))
+                    .any(|rest| rest.starts_with(search))
+        })
 }
 
 /// "n/m" for a parcel, empty otherwise.
@@ -199,16 +295,21 @@ pub struct CardState {
     /// The item whose deletion waits for a confirmation.
     pub deleting: Option<EntryId>,
     pub installment: Option<InstallmentDraft>,
+    /// The text the listed items must match.
+    pub search: String,
+    pub order: ItemOrder,
     pub error: Option<String>,
 }
 
 impl CardState {
-    /// A change was saved: the forms close; the card and cycle stay.
+    /// A change was saved: the forms close; the card, the cycle, the search and the order stay.
     pub fn on_saved(&mut self) {
         *self = Self {
             year: self.year,
             card: self.card,
             cycle: self.cycle,
+            search: std::mem::take(&mut self.search),
+            order: self.order,
             ..Self::default()
         };
     }
@@ -479,14 +580,87 @@ fn items(
         ui.colored_label(tokens.text_muted, "Nenhuma compra nesta fatura.");
         return;
     }
+    search_field(ui, &mut state.search);
+    let listed = listed_items(&view.items, &state.search, state.order);
+    if !state.search.trim().is_empty() {
+        let zero = Money::zero(CurrencyCode::BRL);
+        let sum = listed.iter().fold(zero, |sum, e| {
+            sum.checked_add(signed_amount(e)).unwrap_or(sum)
+        });
+        let text = if listed.is_empty() {
+            "Nenhum item encontrado na busca.".to_string()
+        } else {
+            format!(
+                "Busca: {} de {} itens · R$ {}",
+                listed.len(),
+                view.items.len(),
+                format::amount(sum)
+            )
+        };
+        ui.colored_label(tokens.text_muted, text);
+    }
+    if !listed.is_empty() {
+        item_rows(ui, session, state, &listed, editable);
+    }
+    ui.label(format!(
+        "Total R$ {} · conferido R$ {} ({} de {} itens)",
+        format::amount(view.total),
+        format::amount(view.checked),
+        view.checked_count,
+        view.items.len()
+    ));
+}
+
+fn search_field(ui: &mut egui::Ui, search: &mut String) {
+    ui.horizontal(|ui| {
+        let label = ui.label("Buscar");
+        ui.add(
+            egui::TextEdit::singleline(search)
+                .hint_text("Data, descrição ou valor")
+                .desired_width(260.0)
+                .char_limit(MAX_SEARCH_CHARS),
+        )
+        .labelled_by(label.id);
+        if !search.is_empty() && ui.button("Limpar busca").clicked() {
+            search.clear();
+        }
+    });
+}
+
+/// A column title that orders the items when clicked, with an arrow on the current one.
+fn sort_title(ui: &mut egui::Ui, order: &mut ItemOrder, column: SortColumn, title: &str) {
+    let text = match (order.column == column, order.descending) {
+        (false, _) => title.to_string(),
+        (true, false) => format!("{title} ⏶"),
+        (true, true) => format!("{title} ⏷"),
+    };
+    let button = egui::Button::new(egui::RichText::new(text).strong()).frame(false);
+    if ui
+        .add(button)
+        .on_hover_text(format!("Ordenar por {}", title.to_lowercase()))
+        .clicked()
+    {
+        order.click(column);
+    }
+}
+
+fn item_rows(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    listed: &[&Entry],
+    editable: bool,
+) {
     egui::Grid::new("statement_items")
         .striped(true)
         .show(ui, |ui| {
-            for title in ["Conferido", "Data", "Descrição", "Parcela", "Valor", ""] {
-                ui.strong(title);
-            }
+            ui.strong("Conferido");
+            sort_title(ui, &mut state.order, SortColumn::Date, "Data");
+            sort_title(ui, &mut state.order, SortColumn::Description, "Descrição");
+            ui.strong("Parcela");
+            sort_title(ui, &mut state.order, SortColumn::Amount, "Valor");
             ui.end_row();
-            for entry in &view.items {
+            for &entry in listed {
                 let id = entry.id.to_string();
                 let open = editable && !entry.is_settled();
                 let mut checked = entry.checked;
@@ -548,13 +722,6 @@ fn items(
                 ui.end_row();
             }
         });
-    ui.label(format!(
-        "Total R$ {} · conferido R$ {} ({} de {} itens)",
-        format::amount(view.total),
-        format::amount(view.checked),
-        view.checked_count,
-        view.items.len()
-    ));
 }
 
 fn pay(

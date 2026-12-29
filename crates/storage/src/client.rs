@@ -25,18 +25,26 @@ pub const MAX_REFRESH_TOKEN_CHARS: usize = 4096;
 pub enum FontSize {
     Small,
     Normal,
+    Medium,
     Large,
     ExtraLarge,
 }
 
 impl FontSize {
-    pub const ALL: [Self; 4] = [Self::Small, Self::Normal, Self::Large, Self::ExtraLarge];
+    pub const ALL: [Self; 5] = [
+        Self::Small,
+        Self::Normal,
+        Self::Medium,
+        Self::Large,
+        Self::ExtraLarge,
+    ];
 
     /// How it is kept in the Auth profile (`user_metadata.font_size`).
     pub const fn key(self) -> &'static str {
         match self {
             Self::Small => "small",
             Self::Normal => "normal",
+            Self::Medium => "medium",
             Self::Large => "large",
             Self::ExtraLarge => "extra_large",
         }

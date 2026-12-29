@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             label: "Tamanho da fonte",
             menu: &[],
             shortcut: None,
-            params: r#"{"size":"small"|"normal"|"large"|"extra_large"}"#,
+            params: r#"{"size":"small"|"normal"|"medium"|"large"|"extra_large"}"#,
             enabled: signed_in,
             run: set_font_size,
         },
@@ -141,7 +141,8 @@ fn set_font_size(session: &mut Session, params: &Value) -> Result<Value, EngineE
         .and_then(FontSize::from_key)
         .ok_or_else(|| {
             EngineError::InvalidParams(
-                r#"esperado {"size": "small", "normal", "large" ou "extra_large"}"#.to_string(),
+                r#"esperado {"size": "small", "normal", "medium", "large" ou "extra_large"}"#
+                    .to_string(),
             )
         })?;
     session.save_font_size(size)?;

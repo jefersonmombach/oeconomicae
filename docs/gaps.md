@@ -270,8 +270,9 @@ end earlier. Migration `0008_reopen_year` with `reopen.test.sql`; engine tests i
 ### G26. User preferences: theme and font size — done 2026-12-05
 Asked by the owner on 2026-12-05. A Preferências screen in the sidebar holds the user's own
 settings; the first group, Tela, has the theme (Claro, Escuro; it left the top bar, the login
-screen keeps its button) and the font size (Pequena, Normal, Grande, Muito grande). The font size
-is egui's zoom factor (0,9, 1, 2 and 3; Grande and Muito grande were first 1,15 and 1,3, which read too small), so text, fields, buttons and gaps scale together and the
+screen keeps its button) and the font size (Pequena, Normal, Média, Grande, Muito grande). The font size
+is egui's zoom factor (0,9, 1, 1,5, 2 and 3; Grande and Muito grande were first 1,15 and 1,3, which read too small;
+Média was added on 2026-12-29), so text, fields, buttons and gaps scale together and the
 layout keeps its proportions; egui's own zoom keys are off, so the size is always the saved one.
 Both are kept per user in the Auth profile (`user_metadata.theme` and `.font_size`, commands
 `profile.setTheme` and `profile.setFontSize`) and applied when the app starts with the saved
@@ -285,6 +286,7 @@ local stack (dark and the largest size saved in `auth.users` and restored after 
 
 ## Revision history
 
+- 2026-12-29: G26: font size Média (1,5×), between Normal and Grande.
 - 2026-12-06: records keep the cycle they were recorded in; dates only inform (0011). G21 and
   G25 updated.
 - 2026-12-06: migration 0011 applied to the live project.

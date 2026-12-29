@@ -8,11 +8,13 @@ use crate::theme::Tokens;
 
 /// How much larger than the normal size `size` draws everything: text, fields, buttons and the
 /// gaps between them, so the layout keeps its proportions. The larger sizes step up to three
-/// times the normal one (decided by the owner on 2026-12-05: 1,15 and 1,3 read too small).
+/// times the normal one (decided by the owner on 2026-12-05: 1,15 and 1,3 read too small), with
+/// one halfway to twice (2026-12-29: the step from normal to twice was too wide).
 pub const fn scale(size: FontSize) -> f32 {
     match size {
         FontSize::Small => 0.9,
         FontSize::Normal => 1.0,
+        FontSize::Medium => 1.5,
         FontSize::Large => 2.0,
         FontSize::ExtraLarge => 3.0,
     }
@@ -22,6 +24,7 @@ pub const fn label(size: FontSize) -> &'static str {
     match size {
         FontSize::Small => "Pequena",
         FontSize::Normal => "Normal",
+        FontSize::Medium => "Média",
         FontSize::Large => "Grande",
         FontSize::ExtraLarge => "Muito grande",
     }

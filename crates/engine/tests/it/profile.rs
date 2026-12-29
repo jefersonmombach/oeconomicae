@@ -142,6 +142,33 @@ fn choosing_a_font_size_writes_only_it_to_the_profile() {
 }
 
 #[test]
+fn the_medium_font_size_is_saved_and_comes_back_with_the_sign_in() {
+    let transport = FakeTransport::holding();
+    let mut signed = configured(transport.clone());
+    signed.set_supabase_session(session(None)).unwrap();
+    signed
+        .dispatch("profile.setFontSize", &json!({"size": "medium"}))
+        .unwrap();
+    let sent: serde_json::Value = {
+        let requests = transport.sent.lock().unwrap();
+        serde_json::from_slice(requests.last().unwrap().body.as_deref().unwrap()).unwrap()
+    };
+    let saved = sent["data"]["font_size"].as_str().unwrap();
+
+    let profile = format!(r#""name":"Ana","font_size":"{saved}""#);
+    let answer = SESSION_JSON.replace(r#""name":"Ana""#, &profile);
+    let mut signed = configured(FakeTransport::replying(200, &answer));
+    signed
+        .dispatch(
+            "auth.signIn",
+            &json!({"email": "ana@example.test", "password": "segredo"}),
+        )
+        .unwrap();
+    signed.poll();
+    assert_eq!(signed.overview().font_size, Some(FontSize::Medium));
+}
+
+#[test]
 fn the_theme_and_the_font_size_save_at_the_same_time() {
     let transport = FakeTransport::holding();
     let mut signed = configured(transport.clone());

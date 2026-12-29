@@ -13,6 +13,8 @@ mod format;
 #[cfg(test)]
 mod forms;
 #[cfg(test)]
+mod health;
+#[cfg(test)]
 mod reports;
 #[cfg(test)]
 mod screens;

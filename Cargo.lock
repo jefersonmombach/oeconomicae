@@ -1939,12 +1939,14 @@ dependencies = [
  "eframe",
  "egui",
  "getrandom 0.4.3",
+ "js-sys",
  "oeconomicae-engine",
  "oeconomicae-storage",
  "oeconomicae-time",
  "oeconomicae-ui-egui",
  "uuid",
  "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

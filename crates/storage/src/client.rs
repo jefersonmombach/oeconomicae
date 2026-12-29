@@ -314,6 +314,25 @@ impl SupabaseClient {
         );
     }
 
+    /// Asks Auth whether it is up (`/auth/v1/health`); needs no sign-in.
+    pub fn check_auth(&self, on_done: OnDone<()>) {
+        let url = format!("{}/auth/v1/health", self.config.url);
+        ping(&*self.transport, url, self.auth_headers(), on_done);
+    }
+
+    /// Reads at most one household id as the signed-in user, so the answer comes from the
+    /// database and not only from the API in front of it.
+    pub fn check_database(&self, access_token: &str, on_done: OnDone<()>) {
+        self.rest(
+            access_token,
+            Method::Get,
+            "households",
+            &[("select", "id"), ("limit", "1")],
+            None,
+            Box::new(move |result| on_done(result.map(|_| ()))),
+        );
+    }
+
     fn auth_headers(&self) -> Vec<(String, String)> {
         vec![("apikey".to_string(), self.config.anon_key.clone())]
     }
@@ -462,6 +481,37 @@ impl SupabaseClient {
             Box::new(move |result| on_done(result.and_then(parse_api_response))),
         );
     }
+}
+
+/// Gets `url` only to learn whether it answers: `Ok` on a 2xx, whatever the body.
+pub fn ping(
+    transport: &dyn HttpTransport,
+    url: String,
+    headers: Vec<(String, String)>,
+    on_done: OnDone<()>,
+) {
+    let request = HttpRequest {
+        method: Method::Get,
+        url,
+        headers,
+        body: None,
+    };
+    transport.fetch(
+        request,
+        Box::new(move |result| {
+            on_done(result.and_then(|response| {
+                if (200..300).contains(&response.status) {
+                    Ok(())
+                } else {
+                    Err(StorageError::Api {
+                        status: response.status,
+                        code: None,
+                        message: format!("HTTP {}", response.status),
+                    })
+                }
+            }));
+        }),
+    );
 }
 
 /// Reads an Auth token response: the session on success, the server's message otherwise.

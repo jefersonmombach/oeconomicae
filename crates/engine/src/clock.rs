@@ -10,6 +10,10 @@ pub trait Clock: fmt::Debug + Send + Sync {
     fn today(&self) -> CivilDate;
     /// Seconds since 1970-01-01 UTC; schedules token refreshes.
     fn now_unix_seconds(&self) -> i64;
+    /// Milliseconds since 1970-01-01 UTC; times how long a server takes to answer.
+    fn now_unix_millis(&self) -> i64 {
+        self.now_unix_seconds().saturating_mul(1000)
+    }
     /// How far east of UTC the user's wall clock was at `at`, in seconds; shows the database's
     /// timestamps in local time.
     fn utc_offset_seconds(&self, at: Timestamp) -> i32;

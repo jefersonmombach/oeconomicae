@@ -8,6 +8,7 @@ pub enum Screen {
     Reports,
     Settings,
     Preferences,
+    Health,
 }
 
 impl Screen {
@@ -20,6 +21,7 @@ impl Screen {
         Self::Reports,
         Self::Settings,
         Self::Preferences,
+        Self::Health,
     ];
 
     pub const fn label(self) -> &'static str {
@@ -32,6 +34,7 @@ impl Screen {
             Self::Reports => "Relatórios",
             Self::Settings => "Configurações",
             Self::Preferences => "Preferências",
+            Self::Health => "Saúde",
         }
     }
 }
@@ -47,6 +50,7 @@ use crate::accounts::AccountsState;
 use crate::budgets::BudgetsState;
 use crate::card::CardState;
 use crate::cycle::CycleState;
+use crate::health::HealthState;
 use crate::quick_entry::QuickEntryState;
 use crate::reports::ReportsState;
 use crate::settings::SettingsState;
@@ -86,6 +90,8 @@ pub struct UiState {
     pub accounts: AccountsState,
     /// The Orçamentos screen's cycle to communicate.
     pub budgets: BudgetsState,
+    /// The Saúde screen's measurements.
+    pub health: HealthState,
 }
 
 impl Default for UiState {
@@ -108,6 +114,7 @@ impl Default for UiState {
             quick_entry: QuickEntryState::default(),
             accounts: AccountsState::default(),
             budgets: BudgetsState::default(),
+            health: HealthState::default(),
             config_source_label: "Nenhum arquivo .properties informado".to_string(),
             config_hint: String::new(),
         }

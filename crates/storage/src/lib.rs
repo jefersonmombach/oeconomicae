@@ -23,7 +23,7 @@ use std::path::Path;
 
 pub use client::{
     FontSize, MAX_REFRESH_TOKEN_CHARS, SupabaseClient, SupabaseSession, parse_auth_response,
-    parse_sign_up_response,
+    parse_sign_up_response, ping,
 };
 pub use http::{HttpRequest, HttpResponse, HttpTransport, Method, OnDone, platform_transport};
 pub use rows::{

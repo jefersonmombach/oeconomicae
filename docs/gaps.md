@@ -279,6 +279,15 @@ Both are kept per user in the Auth profile (`user_metadata.theme` and `.font_siz
 sign-in. Checked with storage and engine tests, the `snapshots` example, and the web app on the
 local stack (dark and the largest size saved in `auth.users` and restored after a reload).
 
+### G27. The app's health — done 2026-12-29
+Asked by the owner on 2026-12-29: metrics of the server and of the page in the browser. The Saúde
+screen (`ui-egui/src/health.rs`) checks the site, Supabase Auth and the database through the
+command `health.check`, every 60 seconds while it is open, and shows each one's answer time,
+average, slowest and availability; and the page's opening time, download, memory, drawing time
+and published version. It also opens from the login screen. Nothing is stored (rule 8), so it
+tells only what this device saw since the app opened; watching the servers while nobody has the
+app open would need a service outside it.
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -286,6 +295,7 @@ local stack (dark and the largest size saved in `auth.users` and restored after 
 
 ## Revision history
 
+- 2026-12-29: G27 (the app's health) added and done.
 - 2026-12-29: G26: font size Média (1,5×), between Normal and Grande.
 - 2026-12-06: records keep the cycle they were recorded in; dates only inform (0011). G21 and
   G25 updated.

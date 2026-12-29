@@ -40,7 +40,7 @@ Add these as the screens that need them land:
 
 The screens today are login and the `Screen` enum in `crates/ui-egui/src/state.rs`, in sidebar
 order: Ciclo (the main screen), Lançar, Cartão, Contas, Orçamentos, Relatórios, Configurações,
-Preferências. The login screen has the theme button; signed in, the theme and the font size are
+Preferências, Saúde. The login screen has the theme button; signed in, the theme and the font size are
 chosen in Preferências and kept in the user's profile. Until a theme is chosen the app follows
 the system's; the font size scales the whole UI (egui's zoom: text, fields, buttons and gaps
 alike), so screens keep their proportions at every size. After sign-in, a user with no household or no
@@ -63,6 +63,7 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
 | Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
 | Preferências | the user's own settings, kept in their profile: Tela (theme Claro/Escuro; font size Pequena, Normal, Média, Grande, Muito grande) | asked by the owner on 2026-12-05 |
+| Saúde | whether the site, Auth and the database answer, how fast and how often (checked every 60 s while the screen is open, kept in memory); the page in this browser: opening time, download, memory, drawing time, published version. Also opens from the login screen, for when signing in fails | asked by the owner on 2026-12-29 |
 
 ## Layout
 
@@ -78,7 +79,7 @@ From the moment a change is sent until the year read after it is loaded, a spinn
 backdrop (`waiting.rs`) locks the whole app: no click, key or screen-reader action gets through.
 It also covers the sign-in, the loading of a year and the preferences. It follows
 `Session::waiting`, so a new action is covered without code of its own; do not add a loading
-state to a button. Requests the session makes on its own (a token refresh, the member list) do
+state to a button. Requests the session makes on its own (a token refresh, the member list, a health check) do
 not lock. A request fails after 30 seconds without an answer, which unlocks the app and shows
 the error. A field that takes the focus after a save waits for the unlock (`waiting::locked`).
 
@@ -109,6 +110,7 @@ description.
 
 ## Revision history
 
+- 2026-12-29: the Saúde screen, also reached from the login screen.
 - 2026-12-29: Preferências: font size Média, between Normal and Grande.
 - 2026-12-29: Cartão: Nova compra, beside Nova compra parcelada, enters a purchase on the chosen
   statement.

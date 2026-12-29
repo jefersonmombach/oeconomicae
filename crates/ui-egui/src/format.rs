@@ -161,3 +161,36 @@ pub fn authorship(authorship: &Authorship) -> String {
     }
     text
 }
+
+/// A duration as `340 ms`, or `1,2 s` from one second on.
+pub fn millis(millis: u64) -> String {
+    if millis < 1000 {
+        format!("{millis} ms")
+    } else {
+        format!("{} s", tenths(millis, 1000))
+    }
+}
+
+/// A short duration with a decimal, as `4,2 ms`.
+pub fn fine_millis(millis: f32) -> String {
+    format!("{millis:.1} ms").replace('.', ",")
+}
+
+/// A size as `340 KB` or `4,2 MB`.
+pub fn bytes(bytes: u64) -> String {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * KB;
+    if bytes < MB {
+        format!("{} KB", bytes.div_ceil(KB))
+    } else {
+        format!("{} MB", tenths(bytes, MB))
+    }
+}
+
+/// `value / unit` with one decimal, rounded down.
+fn tenths(value: u64, unit: u64) -> String {
+    let whole = value.checked_div(unit).unwrap_or(0);
+    let rest = value.checked_rem(unit).unwrap_or(0);
+    let tenth = rest.saturating_mul(10).checked_div(unit).unwrap_or(0);
+    format!("{whole},{tenth}")
+}

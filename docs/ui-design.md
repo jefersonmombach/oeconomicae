@@ -56,7 +56,7 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 | Login | e-mail/password sign-in; clear error when offline | gemini.md §1 |
 | **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; subsheet totals; budget reserves; transfers; totals and cycle balance; close cycle against the bank balance | §2.4, §3.2, `docs/target-app-parity.md` |
 | Seção | one subsheet section (e.g. Débito, Crédito, Combustível, Parceladas): budget if it has one, entries, total, balance (may be negative) | §2.2, §3.2 |
-| Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (settles everything on it); order (column titles) and search by date, description and amount, which never change the statement's totals | §3.2.3, §3.3 |
+| Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (settles everything on it); order (column titles) and search by date, description and amount, which never change the statement's totals; new purchase on the chosen statement, or in installments from it on | §3.2.3, §3.3 |
 | Lançar | quick entry: amount, description, section, date (defaults to today). A card purchase goes to the open statement's budget and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
 | Contas | each account's opening balance and balance today (a card: statement days, who pays it); a money account's movements in a cycle or the year, each with the balance after it, to compare with the bank | §2.1, §2.4 |
 | Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo); at the top, a cycle, a checkbox per section and Comunicar Situação, which copies the checked sections' situation as text (card sections in the next cycle, the open statement's) | §3.2.2, §5 |
@@ -109,6 +109,8 @@ description.
 
 ## Revision history
 
+- 2026-12-29: Cartão: Nova compra, beside Nova compra parcelada, enters a purchase on the chosen
+  statement.
 - 2026-12-29: Cartão: the items are ordered by clicking Data, Descrição or Valor, and searched by
   the same three in one field.
 - 2026-12-29: every action that goes to Supabase locks the app, with a spinner, until its answer

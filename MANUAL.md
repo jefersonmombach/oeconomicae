@@ -257,7 +257,19 @@ Escolha o cartão e o ciclo. A tela lista as compras e as parcelas que a fatura 
 5. **Pagar fatura (R$ ...)**: informe a data em **Pagar em**. O pagamento efetiva tudo de uma vez
    e debita o total da conta que paga o cartão.
 
-### 5.2 Compra parcelada
+### 5.2 Nova compra
+
+**Nova compra** lança uma compra à vista na fatura escolhida no início da tela.
+
+- Informe a **Descrição**, a **Data da compra** e o **Valor (R$)**, e clique em **Lançar compra**.
+  Se o cartão tiver mais de uma seção, escolha também a **Seção**. Numa seção que aceita entradas e
+  saídas, o **Tipo** pode ser **Compra** ou **Estorno**.
+- A data começa em hoje e é só informativa: a compra entra na fatura escolhida, qualquer que seja
+  a data.
+- Se a fatura ainda não foi aberta, a compra aguarda e entra nela em **Abrir fatura**.
+- Numa fatura já paga, o botão fica desligado.
+
+### 5.3 Compra parcelada
 
 **Nova compra parcelada** aparece quando o cartão tem uma seção com parcelamento ligado. Se houver
 só uma seção assim, as parcelas vão direto para ela.

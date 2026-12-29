@@ -15,6 +15,8 @@ mod forms;
 #[cfg(test)]
 mod health;
 #[cfg(test)]
+mod narrow;
+#[cfg(test)]
 mod reports;
 #[cfg(test)]
 mod screens;

@@ -182,11 +182,14 @@ are copied there), keeps the sign-in in `localStorage`, and reads the browser's 
 `crypto.getRandomValues`. Checked in a browser against the local stack: sign-in, loading a year,
 a write, resuming the sign-in after a reload, sign-out, and the missing-settings hint.
 
-Still to do: the Android app, and the parts meant for the phone. On Android,
+The layout for narrow screens was done on 2026-12-29 (`ui-egui/src/layout.rs`, `cycle_list.rs`):
+below 600 dp, bottom navigation (Ciclo, Lançar, Cartão, Mais) and the cycle as a list. The tables
+of the other screens still scroll sideways on a phone.
+
+Still to do: the Android app, and a touch-friendly quick entry. On Android,
 `rustls-platform-verifier` (used by the native transport) must be initialised with the app's JNI
 context before the first request. Done: Android builds from the same `ui-egui`, with a
-touch-friendly quick-entry screen for spending and a layout for narrow screens. (Reports went to
-G23.)
+touch-friendly quick-entry screen for spending. (Reports went to G23.)
 
 ### G15. Text and number format — done 2026-12-04
 Amounts are written by `Money::to_br_string` (`-1.234,56`), dates and times by the
@@ -295,6 +298,7 @@ app open would need a service outside it.
 
 ## Revision history
 
+- 2026-12-29: G14: the layout for narrow screens done; the Android app and quick entry remain.
 - 2026-12-29: G27 (the app's health) added and done.
 - 2026-12-29: G26: font size Média (1,5×), between Normal and Grande.
 - 2026-12-06: records keep the cycle they were recorded in; dates only inform (0011). G21 and

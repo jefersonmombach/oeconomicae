@@ -522,7 +522,8 @@ fn add_recurring(session: &mut Session, params: &Value) -> Result<Value, EngineE
 
 /// Closes a cycle against the bank: the checking account's computed balance through the cycle
 /// must match `bankBalance`, or the difference is recorded as an adjustment with `reason`.
-/// Earlier cycles close first; a closed cycle is locked.
+/// Earlier cycles close first, and the cycle's card purchases are paid (they could not be once
+/// it is closed, and the next year would not start); a closed cycle is locked.
 fn close_cycle(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
     let map = params::object(params, &["cycle", "account", "bankBalance", "reason"])?;
     let (index, _) = cycle_param(session, map)?;
@@ -542,6 +543,15 @@ fn close_cycle(session: &mut Session, params: &Value) -> Result<Value, EngineErr
         return Err(invalid(format!(
             "feche antes o ciclo {}",
             open.saturating_add(1)
+        )));
+    }
+    let cards = session.cards_to_pay(index);
+    if !cards.is_empty() {
+        return Err(invalid(format!(
+            "o ciclo {} tem compras no cartão ainda não pagas ({}); pague a fatura antes de \
+             fechar o ciclo, ou mova ou exclua os itens que não são dela",
+            index.saturating_add(1),
+            cards.join(", ")
         )));
     }
     let year = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;

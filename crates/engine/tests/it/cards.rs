@@ -514,3 +514,44 @@ fn a_recurring_card_item_goes_on_the_statement_already_open() {
     assert_eq!(statements_of(false, false), (Value::Null, Value::Null));
     assert_eq!(statements_of(true, true), (Value::Null, Value::Null));
 }
+
+#[test]
+fn a_cycle_closes_only_with_its_card_purchases_paid() {
+    let close = json!({"cycle": 1, "account": CHECKING, "bankBalance": "1500.00"});
+    // Mercado is in cycle 2, on its open statement or waiting for one.
+    for statements in [true, false] {
+        let (mut session, transport) = card_year(statements, true);
+        assert_eq!(session.cards_to_pay(1), ["Cartão"]);
+        let err = session.dispatch("cycle.close", &close).unwrap_err();
+        let message = session.explain(&err);
+        assert!(
+            message.contains("ciclo 2") && message.contains("(Cartão)"),
+            "{message}"
+        );
+        assert!(sent(&transport).is_empty());
+    }
+    // A later cycle's purchase does not hold an earlier cycle.
+    let (mut session, transport) = card_year(true, false);
+    session
+        .dispatch(
+            "cycle.close",
+            &json!({"cycle": 0, "account": CHECKING, "bankBalance": "1500.00"}),
+        )
+        .unwrap();
+    assert_eq!(sent(&transport).len(), 1);
+
+    // Paid, the cycle closes: 1.500,00 - 120,00.
+    let mut year: Value = serde_json::from_str(&year_json(true, true)).unwrap();
+    year[0]["statements"][0]["paid_amount"] = json!("120.00");
+    year[0]["statements"][0]["paid_at"] = json!("2027-01-28");
+    year[0]["entries"][0]["settled_amount"] = json!("120.00");
+    year[0]["entries"][0]["settled_at"] = json!("2027-01-28");
+    let (mut session, transport) = with_year("operating", &year.to_string());
+    session
+        .dispatch(
+            "cycle.close",
+            &json!({"cycle": 1, "account": CHECKING, "bankBalance": "1380.00"}),
+        )
+        .unwrap();
+    assert!(only_body(&transport).0.url.ends_with("/rpc/close_cycle"));
+}

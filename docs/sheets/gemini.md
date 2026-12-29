@@ -59,7 +59,7 @@ Configuração da planilha atual, como exemplo:
 1. **Saldo sempre calculado:** saldo de uma conta = saldo inicial + movimentos efetivados. Nenhum saldo é digitado, exceto o saldo inicial do exercício.
 2. **Transferência atômica:** origem e destino gravados juntos, com origem diferente do destino; o dinheiro não some nem aparece.
 3. **Planejado separado do realizado:** valores previstos, orçamentos e parcelas futuras não afetam o saldo das contas até serem efetivados.
-4. **Fechamento de ciclo:** o ciclo só fecha quando o saldo calculado da conta corrente bate com o saldo real do banco informado pelo usuário, ou quando a diferença é registrada como um **ajuste explícito**. Ciclo fechado não aceita alterações.
+4. **Fechamento de ciclo:** o ciclo só fecha quando o saldo calculado da conta corrente bate com o saldo real do banco informado pelo usuário, ou quando a diferença é registrada como um **ajuste explícito**. As compras no cartão do ciclo precisam estar pagas antes (decisão de 2026-12-29): depois de fechado, a fatura não poderia mais ser paga. Ciclo fechado não aceita alterações.
 5. **Auditoria:** toda alteração guarda quem, quando e o valor anterior.
 
 ---

@@ -184,7 +184,8 @@ state or touch several rows; each runs in one transaction.
   a checking account through the cycle (`private.account_balance`: the cycle's settled records
   and the earlier cycles') with the bank's; a difference needs a reason and is
   recorded as an adjustment; earlier cycles must be closed first; then the cycle is locked.
-  Security definer, checks membership. Returns the difference.
+  Security definer, checks membership. Returns the difference. That the cycle's card purchases
+  are paid is checked by the engine (`cycle.close`), not here.
 
 A card purchase made before the year (paid in it) goes in the cycle of the statement that pays
 it, with its own date. Users cannot write `continues`.

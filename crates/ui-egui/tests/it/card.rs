@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use oeconomicae_engine::{FixedClock, SequentialIds, Session, YearData, json};
 use oeconomicae_model::*;
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::{CivilDate, Cycle, FiscalYear};
 use oeconomicae_ui_egui::card::*;
+use oeconomicae_ui_egui::theme::Tokens;
 
 const CHECKING: AccountId = AccountId::from_u128(1);
 const CARD: AccountId = AccountId::from_u128(2);
@@ -208,4 +211,78 @@ fn a_reloaded_year_keeps_the_card_and_cycle() {
     assert_eq!(state.cycle, Some(2));
     state.on_year_loaded(2028);
     assert_eq!(state.cycle, None);
+}
+
+/// The Cartão screen on cycle 2's statement: Geladeira 1/2, Farmácia, Mercado.
+fn screen(session: Session) -> Harness<'static, (Session, CardState)> {
+    let state = CardState {
+        cycle: Some(1),
+        ..CardState::default()
+    };
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 700.0))
+        .build_ui_state(
+            |ui, (session, state): &mut (Session, CardState)| {
+                show(ui, session, state, Tokens::light());
+            },
+            (session, state),
+        );
+    harness.run();
+    harness
+}
+
+fn ask_to_delete(harness: &mut Harness<'_, (Session, CardState)>, row: usize) {
+    harness
+        .get_all_by_label("Excluir")
+        .nth(row)
+        .unwrap()
+        .click();
+    harness.run();
+}
+
+#[test]
+fn deleting_an_item_asks_first_and_cancelling_keeps_it() {
+    let mut harness = screen(session());
+    assert_eq!(harness.query_all_by_label("Excluir").count(), 3);
+    assert!(harness.query_by_label("Excluir lançamento?").is_none());
+
+    ask_to_delete(&mut harness, 0);
+    assert!(harness.query_by_label("Excluir lançamento?").is_some());
+    assert!(
+        harness
+            .query_by_label("Geladeira · 26/12/2026 · R$ 150,01")
+            .is_some()
+    );
+    assert!(
+        harness
+            .query_by_label_contains("Só a parcela 1/2")
+            .is_some()
+    );
+    // Nothing was sent: this session is read-only, so a sent command leaves an error.
+    assert_eq!(harness.state().1.error, None);
+
+    harness.get_by_label("Cancelar").click();
+    harness.run();
+    assert!(harness.query_by_label("Excluir lançamento?").is_none());
+    assert_eq!(harness.state().1.error, None);
+
+    ask_to_delete(&mut harness, 0);
+    harness.key_press(egui::Key::Escape);
+    harness.run();
+    assert!(harness.query_by_label("Excluir lançamento?").is_none());
+    assert_eq!(harness.state().1.error, None);
+}
+
+#[test]
+fn confirming_sends_the_deletion_of_the_chosen_item() {
+    let mut harness = screen(session());
+    ask_to_delete(&mut harness, 1);
+    assert_eq!(harness.state().1.deleting, Some(EntryId::from_u128(3)));
+    harness.get_by_label("Excluir lançamento").click();
+    harness.run();
+    assert!(harness.query_by_label("Excluir lançamento?").is_none());
+    // The read-only session refuses the command, and the refusal is shown.
+    let state = &harness.state().1;
+    assert_eq!(state.deleting, None);
+    assert!(state.error.is_some());
 }

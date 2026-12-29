@@ -99,6 +99,7 @@ description.
 
 ## Revision history
 
+- 2026-12-29: Cartão: Excluir on each unpaid item, with a confirmation dialog.
 - 2026-12-10: Orçamentos: Comunicar Situação copies the text instead of opening an e-mail;
   checkboxes choose the sections, and a card section is told in the next cycle.
 - 2026-12-07: Orçamentos: one Comunicar Situação at the top, with a cycle picker (it was

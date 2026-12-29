@@ -227,7 +227,7 @@ stateDiagram-v2
     [*] --> Prevista: compras lançadas no ciclo da fatura
     Prevista --> Aberta: Abrir fatura (fechamento e vencimento)
     Aberta --> Aberta: Conferido / Corrigir valor
-    Aberta --> Aberta: Mover para a próxima fatura
+    Aberta --> Aberta: Mover para a próxima fatura / Excluir
     Aberta --> Paga: Pagar fatura
     Paga --> [*]: itens efetivados e valor debitado da conta
 ```
@@ -242,7 +242,9 @@ Escolha o cartão e o ciclo. A tela lista as compras e as parcelas que a fatura 
 3. **Mover para a próxima fatura**: use para a compra feita perto do fechamento que o banco só vai
    cobrar na próxima fatura. O item e o valor dele vão para o orçamento do ciclo seguinte. A data
    da compra não muda.
-4. **Pagar fatura (R$ ...)**: informe a data em **Pagar em**. O pagamento efetiva tudo de uma vez
+4. **Excluir**: apaga o lançamento, depois de confirmar. Numa compra parcelada, apaga só aquela
+   parcela. Item de fatura paga não pode ser excluído.
+5. **Pagar fatura (R$ ...)**: informe a data em **Pagar em**. O pagamento efetiva tudo de uma vez
    e debita o total da conta que paga o cartão.
 
 ### 5.2 Compra parcelada

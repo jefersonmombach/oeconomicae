@@ -1,11 +1,11 @@
 //! Cartão: one card's statement paid in a cycle (`docs/sheets/gemini.md` §3.2.3, §3.3). The
 //! purchases and parcels it pays, checked one by one against the bank's statement ("conferido",
-//! correcting the planned amount), moved to the next statement when they were not billed yet,
-//! and the statement paid, which settles everything on it at once. Installment purchases are
+//! correcting the planned amount), moved to the next statement when they were not billed yet or
+//! deleted after a confirmation, and the statement paid, which settles everything on it at once. Installment purchases are
 //! entered here. Every change goes through `Session::dispatch`.
 
 use oeconomicae_engine::{Session, Value, json};
-use oeconomicae_model::{AccountId, Entry, Flow, Settlement, Statement, YearState};
+use oeconomicae_model::{AccountId, Entry, EntryId, Flow, Settlement, Statement, YearState};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
@@ -196,6 +196,8 @@ pub struct CardState {
     pub pay_date: Option<String>,
     /// An item's amount being corrected: (entry id, amount).
     pub correcting: Option<(String, String)>,
+    /// The item whose deletion waits for a confirmation.
+    pub deleting: Option<EntryId>,
     pub installment: Option<InstallmentDraft>,
     pub error: Option<String>,
 }
@@ -334,6 +336,68 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
             installments(ui, session, state, tokens, &book, card, cycle, range, today);
         }
     });
+    confirm_delete(ui, session, state, tokens, &view, editable);
+}
+
+/// The dialog that asks before deleting an item. Cancelar, Esc and a click outside keep it.
+fn confirm_delete(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    view: &StatementView,
+    editable: bool,
+) {
+    let Some(id) = state.deleting else {
+        return;
+    };
+    // The item may have been paid, moved or deleted since the dialog opened.
+    let Some(entry) = view
+        .items
+        .iter()
+        .find(|e| e.id == id && editable && !e.is_settled())
+    else {
+        state.deleting = None;
+        return;
+    };
+    let modal = egui::Modal::new(egui::Id::new("confirm_delete_entry")).show(ui.ctx(), |ui| {
+        ui.set_max_width(360.0);
+        ui.heading("Excluir lançamento?");
+        ui.add_space(6.0);
+        let sign = if entry.flow == Flow::In { "-" } else { "" };
+        ui.label(format!(
+            "{} · {} · R$ {sign}{}",
+            entry.description,
+            format::date(entry.date),
+            format::amount(entry.planned)
+        ));
+        if entry.installment.is_some() {
+            ui.label(format!(
+                "Só a parcela {} será excluída; as outras continuam.",
+                parcel_label(entry)
+            ));
+        }
+        ui.colored_label(tokens.over_budget, "Esta ação não pode ser desfeita.");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let cancel = ui.button("Cancelar").clicked();
+            let confirm = ui.button("Excluir lançamento").clicked();
+            (cancel, confirm)
+        })
+        .inner
+    });
+    let (cancel, confirm) = modal.inner;
+    if confirm {
+        state.deleting = None;
+        send(
+            session,
+            state,
+            "entry.remove",
+            Ok(json!({"id": id.to_string()})),
+        );
+    } else if cancel || modal.should_close() {
+        state.deleting = None;
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -474,6 +538,9 @@ fn items(
                                     "entry.moveToNextStatement",
                                     Ok(json!({"id": id})),
                                 );
+                            }
+                            if open && ui.small_button("Excluir").clicked() {
+                                state.deleting = Some(entry.id);
                             }
                         });
                     }

@@ -1,15 +1,15 @@
 //! The web app: the Supabase settings come from `supabase.properties` beside the page, the
 //! sign-in is kept in the browser's local storage, and the app draws on the page's canvas.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use eframe::wasm_bindgen::JsCast;
-use eframe::web_sys;
+use eframe::wasm_bindgen::{self, JsCast};
 use oeconomicae_engine::TokenStore;
 use oeconomicae_storage::{
     BrowserTokenStore, HttpRequest, HttpResponse, HttpTransport, Method, StorageError,
     SupabaseConfig, platform_transport,
 };
+use oeconomicae_ui_egui::health::{Download, PageHealth, PageProbe};
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
 use crate::{LocalClock, RandomIds};
@@ -22,6 +22,11 @@ const CANVAS_ID: &str = "oeconomicae";
 const LOADING_ID: &str = "loading";
 /// The local-storage key of the saved sign-in.
 const SESSION_KEY: &str = "oeconomicae.session";
+
+/// The site's address as the page sees it: the folder the page is in.
+const SITE_URL: &str = "./";
+/// How the name of the app's program ends, among what the page downloaded.
+const PROGRAM_SUFFIX: &str = ".wasm";
 
 /// Fetches the settings, then starts the app on the page's canvas.
 pub fn start() {
@@ -52,26 +57,39 @@ fn launch_config(
          (veja supabase.properties.example)."
     );
     launch.token_store = Some(Arc::new(BrowserTokenStore::new(SESSION_KEY)) as Arc<dyn TokenStore>);
+    launch.site_url = Some(SITE_URL.to_string());
     launch.supabase_config = answer
         .and_then(|response| SupabaseConfig::from_http_response(&response))
         .map_err(|err| format!("{CONFIG_FILE}: {err}"));
     launch
 }
 
-async fn run(launch: AppLaunchConfig) {
+async fn run(mut launch: AppLaunchConfig) {
     let Some(canvas) = element(CANVAS_ID).and_then(|el| el.dyn_into().ok()) else {
         show_failure("a página não tem o quadro de desenho do app");
         return;
     };
+    let probe = Arc::new(BrowserProbe::default());
+    launch.page_probe = Some(Arc::clone(&probe) as Arc<dyn PageProbe>);
+    let for_creation = Arc::clone(&probe);
     let started = eframe::WebRunner::new()
         .start(
             canvas,
             eframe::WebOptions::default(),
-            Box::new(move |_cc| Ok(Box::new(OeconomicaeApp::new(launch)))),
+            Box::new(move |cc| {
+                if let Some(render) = &cc.wgpu_render_state {
+                    let backend = render.adapter.get_info().backend;
+                    let _ = for_creation.graphics.set(graphics_name(backend));
+                }
+                Ok(Box::new(OeconomicaeApp::new(launch)))
+            }),
         )
         .await;
     match started {
         Ok(()) => {
+            if let Some(now) = web_sys::window().and_then(|w| w.performance()) {
+                let _ = probe.ready_millis.set(whole(now.now()));
+            }
             if let Some(loading) = element(LOADING_ID) {
                 loading.remove();
             }
@@ -91,4 +109,74 @@ fn show_failure(reason: &str) {
             "Não foi possível abrir o Oeconomicae: {reason}"
         )));
     }
+}
+
+/// Reads the page's health from the browser's own measurements.
+#[derive(Debug, Default)]
+struct BrowserProbe {
+    /// From opening the page to the app being ready, set once it is.
+    ready_millis: OnceLock<u64>,
+    graphics: OnceLock<String>,
+}
+
+impl PageProbe for BrowserProbe {
+    fn read(&self) -> PageHealth {
+        let Some(window) = web_sys::window() else {
+            return PageHealth::default();
+        };
+        let navigator = window.navigator();
+        let performance = window.performance();
+        let entries = |kind: &str| {
+            performance
+                .as_ref()
+                .map(|p| p.get_entries_by_type(kind))
+                .unwrap_or_default()
+        };
+        PageHealth {
+            online: Some(navigator.on_line()),
+            first_byte_millis: entries("navigation")
+                .iter()
+                .find_map(|entry| {
+                    entry
+                        .dyn_into::<web_sys::PerformanceNavigationTiming>()
+                        .ok()
+                })
+                .map(|page| whole(page.response_start())),
+            ready_millis: self.ready_millis.get().copied(),
+            program: entries("resource")
+                .iter()
+                .filter_map(|entry| entry.dyn_into::<web_sys::PerformanceResourceTiming>().ok())
+                .find(|file| file.name().ends_with(PROGRAM_SUFFIX))
+                .map(|file| Download {
+                    transferred: whole(file.transfer_size()),
+                    size: whole(file.encoded_body_size()),
+                    millis: whole(file.duration()),
+                }),
+            memory_bytes: memory_bytes(),
+            last_modified: window.document().map(|document| document.last_modified()),
+            user_agent: navigator.user_agent().ok(),
+            graphics: self.graphics.get().cloned(),
+        }
+    }
+}
+
+/// The memory the program holds: WebAssembly's never shrinks, so also the most it ever needed.
+fn memory_bytes() -> Option<u64> {
+    let memory: js_sys::WebAssembly::Memory = wasm_bindgen::memory().dyn_into().ok()?;
+    let buffer: js_sys::ArrayBuffer = memory.buffer().dyn_into().ok()?;
+    Some(u64::from(buffer.byte_length()))
+}
+
+fn graphics_name(backend: eframe::wgpu::Backend) -> String {
+    match backend {
+        eframe::wgpu::Backend::BrowserWebGpu => "WebGPU".to_string(),
+        eframe::wgpu::Backend::Gl => "WebGL".to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// A number of the browser (milliseconds, bytes) as a whole one.
+fn whole(value: f64) -> u64 {
+    // A cast saturates, and takes NaN and negatives to 0.
+    value.round() as u64
 }

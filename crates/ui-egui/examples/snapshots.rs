@@ -30,7 +30,7 @@ const HARNESS_MARGIN: u32 = 8;
 
 /// The pictures: file name and the sidebar entry that opens the screen.
 /// `None` is the login screen, drawn without the demo household.
-const SCREENS: [(&str, Option<&str>); 9] = [
+const SCREENS: [(&str, Option<&str>); 10] = [
     ("entrada", None),
     ("ciclo", Some("Ciclo")),
     ("lancar", Some("Lançar")),
@@ -40,6 +40,7 @@ const SCREENS: [(&str, Option<&str>); 9] = [
     ("relatorios", Some("Relatórios")),
     ("configuracoes", Some("Configurações")),
     ("preferencias", Some("Preferências")),
+    ("saude", Some("Saúde")),
 ];
 
 fn main() -> Result<(), Box<dyn Error>> {

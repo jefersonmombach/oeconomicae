@@ -12,6 +12,8 @@ mod commands;
 #[cfg(test)]
 mod config;
 #[cfg(test)]
+mod health;
+#[cfg(test)]
 mod members;
 #[cfg(test)]
 mod profile;

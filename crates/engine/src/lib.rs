@@ -14,6 +14,7 @@ mod clock;
 pub mod commands;
 mod config_cmds;
 mod demo;
+mod health;
 mod ids;
 mod member_cmds;
 mod params;
@@ -27,6 +28,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 pub use card_cmds::default_statement_dates;
 pub use clock::{Clock, FixedClock};
+pub use health::{Check, Condition, HEALTH_INTERVAL_SECONDS, Service, ServiceHealth};
 pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, Records};
 /// The cycle view's numbers.
@@ -277,6 +279,9 @@ enum Completion {
         epoch: u64,
         result: Result<(), StorageError>,
     },
+    /// A service answered a health check, or failed to. Not tied to the sign-in's epoch: it
+    /// says nothing about the user.
+    Health { service: Service, check: Check },
     /// The year the loaded one (`for_year`) was copied from.
     Previous {
         epoch: u64,
@@ -357,6 +362,8 @@ pub struct Session {
     saving: bool,
     /// The year to load once the year list comes back (after a write), instead of choosing.
     open_after_list: Option<FiscalYearId>,
+    /// How the services the app depends on have been answering.
+    health: health::Health,
     supabase: Option<SupabaseClient>,
     supabase_session: Option<SupabaseSession>,
     /// Where the sign-in is remembered between runs, if anywhere.
@@ -404,6 +411,7 @@ impl Session {
             years: Vec::new(),
             saving: false,
             open_after_list: None,
+            health: health::Health::default(),
             supabase,
             supabase_session: None,
             token_store: None,
@@ -525,6 +533,7 @@ impl Session {
                         }
                     }
                 }
+                Completion::Health { service, check } => self.health.record(service, check),
                 Completion::Previous {
                     epoch,
                     for_year,
@@ -554,6 +563,7 @@ impl Session {
             || self.saving
             || self.refreshing_members
             || self.saving_profile > 0
+            || self.health.is_checking()
     }
 
     /// What the user has to wait for before acting again, if anything: from the moment a change
@@ -1245,6 +1255,11 @@ impl Session {
 
     pub fn today(&self) -> CivilDate {
         self.clock.today()
+    }
+
+    /// `at` on the user's wall clock; `None` when it is out of the calendar's range.
+    pub fn local_time(&self, at: Timestamp) -> Option<LocalDateTime> {
+        at.local(self.clock.utc_offset_seconds(at)).ok()
     }
 
     pub fn fiscal_year(&self) -> Option<&FiscalYearBook> {

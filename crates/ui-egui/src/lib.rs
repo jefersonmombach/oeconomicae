@@ -13,6 +13,7 @@ pub mod card;
 pub mod cycle;
 pub mod format;
 pub mod forms;
+pub mod health;
 pub mod preferences;
 pub mod quick_entry;
 pub mod reports;
@@ -24,6 +25,7 @@ pub mod waiting;
 use std::sync::Arc;
 use std::time::Duration;
 
+use health::PageProbe;
 use oeconomicae_engine::{
     Clock, FontSize, HttpTransport, IdSource, Session, SessionEvent, SupabaseClient,
     SupabaseConfig, TokenStore, Value, json,
@@ -47,6 +49,11 @@ pub struct AppLaunchConfig {
     pub transport: Arc<dyn HttpTransport>,
     /// Where the sign-in is remembered between runs; `None` keeps it only in memory.
     pub token_store: Option<Arc<dyn TokenStore>>,
+    /// The address of the site the app came from, checked in Saúde; `None` when it came from
+    /// none (the desktop build).
+    pub site_url: Option<String>,
+    /// Reads how the page does in the browser, for Saúde; `None` outside one.
+    pub page_probe: Option<Arc<dyn PageProbe>>,
     /// Load the synthetic demo household and skip sign-in (development only).
     pub demo: bool,
 }
@@ -65,6 +72,8 @@ impl AppLaunchConfig {
             ids,
             transport,
             token_store: None,
+            site_url: None,
+            page_probe: None,
             demo: false,
         }
     }
@@ -74,6 +83,7 @@ impl AppLaunchConfig {
 pub struct OeconomicaeApp {
     session: Session,
     ui_state: UiState,
+    page_probe: Option<Arc<dyn PageProbe>>,
     /// The theme whose colours the egui context has (`None` before the first frame).
     visuals_dark: Option<bool>,
     /// The zoom the egui context has for the chosen font size (`None` before the first frame).
@@ -96,8 +106,12 @@ impl OeconomicaeApp {
             }
         };
 
-        let supabase = supabase_config.map(|config| SupabaseClient::new(config, launch.transport));
+        let supabase = supabase_config
+            .map(|config| SupabaseClient::new(config, Arc::clone(&launch.transport)));
         let mut session = Session::new(launch.clock, launch.ids, supabase);
+        if let Some(url) = launch.site_url {
+            session.set_site(launch.transport, url);
+        }
         if launch.demo {
             match session.load_demo() {
                 Ok(()) => ui_state.auth_state = AuthScreenState::LocalMode,
@@ -110,6 +124,7 @@ impl OeconomicaeApp {
         Self {
             session,
             ui_state,
+            page_probe: launch.page_probe,
             visuals_dark: None,
             zoom: None,
         }
@@ -185,6 +200,7 @@ impl OeconomicaeApp {
                 SessionEvent::SignedIn => {
                     self.ui_state.login_error = None;
                     self.ui_state.auth_state = AuthScreenState::Authenticated;
+                    self.ui_state.health.on_login = false;
                     // The theme kept in the profile wins over this device's.
                     let overview = self.session.overview();
                     if let Some(dark) = overview.dark_theme {
@@ -356,8 +372,24 @@ impl OeconomicaeApp {
                     });
                 ui.add_space(8.0);
                 self.theme_button(ui);
+                ui.add_space(4.0);
+                // Within reach without signing in, for when signing in is what fails.
+                if ui.button("Saúde do app").clicked() {
+                    self.ui_state.health.on_login = true;
+                }
             });
         });
+    }
+
+    fn health_screen(&mut self, ui: &mut egui::Ui, tokens: Tokens) {
+        let page = self.page_probe.as_ref().map(|probe| probe.read());
+        health::show(
+            ui,
+            &mut self.session,
+            &self.ui_state.health,
+            page.as_ref(),
+            tokens,
+        );
     }
 
     /// Draws one frame of the app into `ui`, the whole window.
@@ -380,7 +412,18 @@ impl OeconomicaeApp {
         let tokens = self.tokens();
 
         if self.ui_state.auth_state == AuthScreenState::Login {
-            self.render_login_screen(ui, tokens);
+            if self.ui_state.health.on_login {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    if ui.button("Voltar").clicked() {
+                        self.ui_state.health.on_login = false;
+                    }
+                    ui.heading(Screen::Health.label());
+                    ui.add_space(8.0);
+                    self.health_screen(ui, tokens);
+                });
+            } else {
+                self.render_login_screen(ui, tokens);
+            }
             return;
         }
 
@@ -497,13 +540,17 @@ impl OeconomicaeApp {
                 Screen::Preferences => {
                     preferences::show(ui, &mut self.session, &mut self.ui_state, tokens);
                 }
+                Screen::Health => self.health_screen(ui, tokens),
             }
         });
     }
 }
 
 impl eframe::App for OeconomicaeApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if let Some(seconds) = frame.info().cpu_usage {
+            self.ui_state.health.record_frame(seconds);
+        }
         self.show(ui);
     }
 }

@@ -43,6 +43,10 @@ impl Clock for LocalClock {
         chrono::Utc::now().timestamp()
     }
 
+    fn now_unix_millis(&self) -> i64 {
+        chrono::Utc::now().timestamp_millis()
+    }
+
     fn utc_offset_seconds(&self, at: Timestamp) -> i32 {
         use chrono::{Offset, TimeZone};
         chrono::Local

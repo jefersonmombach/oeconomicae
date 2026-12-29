@@ -14,7 +14,7 @@ exemplos.
 6. [Fechar o ciclo](#6-fechar-o-ciclo)
 7. [Resultados](#7-resultados)
 8. [Virada do exercício](#8-virada-do-exercício)
-9. [Preferências](#9-preferências)
+9. [Preferências e saúde do app](#9-preferências-e-saúde-do-app)
 10. [Quem pode fazer o quê](#10-quem-pode-fazer-o-quê)
 11. [Dicas e formatos](#11-dicas-e-formatos)
 
@@ -344,11 +344,23 @@ flowchart LR
   Por isso o N+1 só começa com todos os ciclos do N fechados.
 - Uma compra feita no fim do N e paga numa fatura do N+1 é lançada no N+1, com a data da compra.
 
-## 9. Preferências
+## 9. Preferências e saúde do app
 
 Em **Preferências → Tela**, escolha o **Tema** (Claro ou Escuro) e o **Tamanho da fonte** (Pequena,
 Normal, Média, Grande ou Muito grande). Essas escolhas ficam no seu perfil e valem em qualquer
 aparelho.
+
+A tela **Saúde** mostra se o app está funcionando bem. Ela também abre pelo botão **Saúde do app**
+na tela de entrada, para quando não der para entrar.
+
+- **Servidor**: se o site, o login e o banco de dados respondem, em quanto tempo e quantas
+  verificações deram certo. *Lento* é uma resposta acima de 2 segundos. O banco de dados só é
+  verificado depois de entrar.
+- **Página e navegador**: quanto o app levou para abrir, o tamanho do download, a memória em uso, o
+  tempo para desenhar a tela, a data da versão aberta e o navegador.
+
+Com a tela aberta, o app verifica os servidores a cada 60 segundos; **Verificar agora** não espera.
+As medidas são só deste aparelho e somem ao fechar ou recarregar o app.
 
 ## 10. Quem pode fazer o quê
 

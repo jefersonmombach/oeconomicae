@@ -16,6 +16,10 @@ pub struct Tokens {
     pub over_budget: Color32,
     pub sidebar_width: f32,
     pub radius_md: f32,
+    /// Windows narrower than this, in dp, get the phone's layout (`crate::layout`).
+    pub narrow_below: f32,
+    /// The least height of what is touched on a phone, in dp.
+    pub touch_target: f32,
 }
 
 impl Tokens {
@@ -33,6 +37,8 @@ impl Tokens {
             over_budget: Color32::from_rgb(248, 113, 113),
             sidebar_width: 210.0,
             radius_md: 8.0,
+            narrow_below: 600.0,
+            touch_target: 48.0,
         }
     }
 
@@ -50,6 +56,8 @@ impl Tokens {
             over_budget: Color32::from_rgb(185, 28, 28),
             sidebar_width: 210.0,
             radius_md: 8.0,
+            narrow_below: 600.0,
+            touch_target: 48.0,
         }
     }
 

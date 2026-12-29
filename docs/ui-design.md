@@ -28,13 +28,14 @@ Tokens today:
 | `status_online`, `status_offline` | Supabase connection state |
 | `over_budget` | negative amounts and overspent budgets, always with a minus sign or text |
 | `sidebar_width`, `radius_md` | layout |
+| `narrow_below`, `touch_target` | the width, in dp, below which a window gets the phone's layout; the least height of what is touched there |
 
 Add these as the screens that need them land:
 
 - `inflow`, `outflow`, `transfer`, `executed`, `closed`: states in the cycle view. Always pair
   colour with a sign, icon or text (the spreadsheet colours positive, negative and zero balances).
 - `focus`: keyboard focus ring.
-- `row_height`, `touch_target` (at least 48 dp on Android), spacing steps.
+- `row_height`, spacing steps.
 
 ## Screens
 
@@ -73,6 +74,12 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
   cycle view as a list of blocks, each row showing description, executed state and the relevant
   amount, with details on tap. "Lançar" is one tap from anywhere.
 
+`layout.rs` decides which one a window gets and draws the bottom navigation; `cycle_list.rs` draws
+the list. The width is measured without the font size's zoom, so a large font does not turn a wide
+window into a phone's. Mais lists the other screens and the account (who is signed in, Sair). On a
+phone the status bar shows only when there is an error. An outflow is a negative amount in the
+list, which has one amount column. The other screens keep their tables, which scroll sideways.
+
 ## Waiting for Supabase
 
 From the moment a change is sent until the year read after it is loaded, a spinner over a dimmed
@@ -103,13 +110,14 @@ the error. A field that takes the focus after a save waits for the unlock (`wait
 ## Visual checks
 
 Check both themes and both layouts with synthetic data. `cargo run -p oeconomicae-ui-egui
---example snapshots` saves the login screen and every sidebar screen with the demo household in both themes, and
+--example snapshots` saves the login screen and every sidebar screen with the demo household in both themes and both layouts, and
 Preferências at the largest font size, as PNG
 (`target/snapshots`); for a signed-in Configurações, run the app and screenshot it. Pictures go in the PR
 description.
 
 ## Revision history
 
+- 2026-12-29: the narrow layout: bottom navigation and the cycle as a list below 600 dp.
 - 2026-12-29: the Saúde screen, also reached from the login screen.
 - 2026-12-29: Preferências: font size Média, between Normal and Grande.
 - 2026-12-29: Cartão: Nova compra, beside Nova compra parcelada, enters a purchase on the chosen

@@ -11,9 +11,11 @@ pub mod accounts;
 pub mod budgets;
 pub mod card;
 pub mod cycle;
+pub mod cycle_list;
 pub mod format;
 pub mod forms;
 pub mod health;
+pub mod layout;
 pub mod preferences;
 pub mod quick_entry;
 pub mod reports;
@@ -26,9 +28,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use health::PageProbe;
+use layout::Tab;
 use oeconomicae_engine::{
-    Clock, FontSize, HttpTransport, IdSource, Session, SessionEvent, SupabaseClient,
-    SupabaseConfig, TokenStore, Value, json,
+    Clock, FontSize, HttpTransport, IdSource, OverviewSummary, Session, SessionEvent,
+    SupabaseClient, SupabaseConfig, TokenStore, Value, json,
 };
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
@@ -283,7 +286,7 @@ impl OeconomicaeApp {
                     .corner_radius(tokens.radius_md)
                     .inner_margin(egui::Margin::same(24))
                     .show(ui, |ui| {
-                        ui.set_max_width(420.0);
+                        ui.set_max_width(ui.available_width().min(420.0));
                         ui.heading("Oeconomicae");
 
                         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -407,6 +410,75 @@ impl OeconomicaeApp {
         }
     }
 
+    /// Signs out, or opens the login screen when nobody is signed in.
+    fn account_button(&mut self, ui: &mut egui::Ui, overview: &OverviewSummary) {
+        if !overview.supabase_connected {
+            if ui.button("Entrar").clicked() {
+                self.ui_state.more_open = false;
+                self.ui_state.auth_state = AuthScreenState::Login;
+            }
+        } else if ui.button("Sair").clicked() {
+            match self.session.dispatch("auth.signOut", &Value::Null) {
+                Ok(_) => {
+                    self.ui_state.last_error = None;
+                    self.ui_state.more_open = false;
+                    self.ui_state.auth_state = AuthScreenState::Login;
+                }
+                Err(err) => self.ui_state.last_error = Some(err.to_string()),
+            }
+        }
+    }
+
+    /// Mais, on a phone: the screens that are not in the bottom navigation, and the account.
+    fn more_screen(&mut self, ui: &mut egui::Ui, overview: &OverviewSummary, tokens: Tokens) {
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            let size = [ui.available_width(), layout::touch_height(ui, tokens)];
+            for screen in layout::more_screens() {
+                let selected = self.ui_state.active_screen == screen;
+                let button = egui::Button::selectable(selected, screen.label());
+                if ui.add_sized(size, button).clicked() {
+                    self.ui_state.active_screen = screen;
+                    self.ui_state.more_open = false;
+                }
+            }
+            ui.separator();
+            account_label(ui, overview, tokens);
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = layout::touch_height(ui, tokens);
+                self.account_button(ui, overview);
+            });
+        });
+    }
+
+    /// The bars of a phone: today's cycle at the top, the navigation at the bottom, and the
+    /// last error, when there is one, above it.
+    fn narrow_bars(&mut self, ui: &mut egui::Ui, overview: &OverviewSummary, tokens: Tokens) {
+        egui::Panel::top("narrow_top_bar").show(ui, |ui| {
+            year_label(ui, overview, tokens);
+        });
+        egui::Panel::bottom("bottom_nav").show(ui, |ui| {
+            let screen = self.ui_state.active_screen;
+            let current = if self.ui_state.more_open || !layout::TABS.contains(&screen) {
+                Tab::More
+            } else {
+                Tab::Screen(screen)
+            };
+            match layout::bottom_nav(ui, current, tokens) {
+                Some(Tab::Screen(screen)) => {
+                    self.ui_state.active_screen = screen;
+                    self.ui_state.more_open = false;
+                }
+                Some(Tab::More) => self.ui_state.more_open = true,
+                None => {}
+            }
+        });
+        if let Some(err) = &self.ui_state.last_error {
+            egui::Panel::bottom("narrow_error").show(ui, |ui| {
+                ui.colored_label(tokens.status_offline, err);
+            });
+        }
+    }
+
     /// Draws the login screen, or the bars and the screen chosen in the sidebar.
     fn screens(&mut self, ui: &mut egui::Ui) {
         let tokens = self.tokens();
@@ -429,83 +501,20 @@ impl OeconomicaeApp {
 
         let overview = self.session.overview();
 
-        egui::Panel::top("top_bar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Oeconomicae");
-                ui.separator();
-                match (overview.fiscal_year, overview.current_cycle) {
-                    (Some(year), Some((index, cycle))) => {
-                        ui.label(format!(
-                            "Exercício {year} · {}",
-                            format::cycle(index, cycle)
-                        ));
-                    }
-                    (Some(year), None) => {
-                        ui.label(format!("Exercício {year} · hoje está fora dos ciclos"));
-                    }
-                    (None, _) if overview.loading_year => {
-                        ui.colored_label(tokens.text_muted, "Carregando o exercício...");
-                    }
-                    (None, _) => {
-                        ui.colored_label(tokens.text_muted, "Nenhum exercício carregado");
-                    }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if overview.supabase_connected {
-                        if ui.button("Sair").clicked() {
-                            match self.session.dispatch("auth.signOut", &Value::Null) {
-                                Ok(_) => {
-                                    self.ui_state.last_error = None;
-                                    self.ui_state.auth_state = AuthScreenState::Login;
-                                }
-                                Err(err) => self.ui_state.last_error = Some(err.to_string()),
-                            }
-                        }
-                        let label = match (
-                            overview.user_email.as_deref(),
-                            overview.user_display_name.as_deref(),
-                        ) {
-                            (Some(email), Some(name)) => format!("{email} ({name})"),
-                            (Some(email), None) => email.to_string(),
-                            (None, Some(name)) => name.to_string(),
-                            (None, None) => "Conectado".to_string(),
-                        };
-                        ui.colored_label(tokens.status_online, label);
-                    } else {
-                        if ui.button("Entrar").clicked() {
-                            self.ui_state.auth_state = AuthScreenState::Login;
-                        }
-                        ui.colored_label(tokens.status_offline, "Modo Local");
-                    }
+        if layout::is_narrow(ui.ctx(), tokens) {
+            self.narrow_bars(ui, &overview, tokens);
+            if self.ui_state.more_open {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    ui.heading(layout::MORE);
+                    ui.add_space(8.0);
+                    self.more_screen(ui, &overview, tokens);
                 });
-            });
-        });
-
-        egui::Panel::left("nav_sidebar")
-            .exact_size(tokens.sidebar_width)
-            .show(ui, |ui| {
-                ui.add_space(6.0);
-                for &screen in Screen::ALL {
-                    let selected = self.ui_state.active_screen == screen;
-                    if ui.selectable_label(selected, screen.label()).clicked() {
-                        self.ui_state.active_screen = screen;
-                    }
-                }
-            });
-
-        egui::Panel::bottom("status_bar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.colored_label(
-                    tokens.text_muted,
-                    format!("Contas ativas: {}", overview.account_count),
-                );
-                ui.separator();
-                if let Some(err) = &self.ui_state.last_error {
-                    ui.separator();
-                    ui.colored_label(tokens.status_offline, err);
-                }
-            });
-        });
+                return;
+            }
+        } else {
+            self.ui_state.more_open = false;
+            self.wide_bars(ui, &overview, tokens);
+        }
 
         egui::CentralPanel::default().show(ui, |ui| {
             ui.heading(self.ui_state.active_screen.label());
@@ -544,6 +553,87 @@ impl OeconomicaeApp {
             }
         });
     }
+
+    /// The bars of a wide window: the title and the account at the top, the sidebar with the
+    /// screens, and the status at the bottom.
+    fn wide_bars(&mut self, ui: &mut egui::Ui, overview: &OverviewSummary, tokens: Tokens) {
+        egui::Panel::top("top_bar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("Oeconomicae");
+                ui.separator();
+                year_label(ui, overview, tokens);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.account_button(ui, overview);
+                    account_label(ui, overview, tokens);
+                });
+            });
+        });
+
+        egui::Panel::left("nav_sidebar")
+            .exact_size(tokens.sidebar_width)
+            .show(ui, |ui| {
+                ui.add_space(6.0);
+                for &screen in Screen::ALL {
+                    let selected = self.ui_state.active_screen == screen;
+                    if ui.selectable_label(selected, screen.label()).clicked() {
+                        self.ui_state.active_screen = screen;
+                    }
+                }
+            });
+
+        egui::Panel::bottom("status_bar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.colored_label(
+                    tokens.text_muted,
+                    format!("Contas ativas: {}", overview.account_count),
+                );
+                ui.separator();
+                if let Some(err) = &self.ui_state.last_error {
+                    ui.separator();
+                    ui.colored_label(tokens.status_offline, err);
+                }
+            });
+        });
+    }
+}
+
+/// The fiscal year and today's cycle, or why there is none.
+fn year_label(ui: &mut egui::Ui, overview: &OverviewSummary, tokens: Tokens) {
+    match (overview.fiscal_year, overview.current_cycle) {
+        (Some(year), Some((index, cycle))) => {
+            ui.label(format!(
+                "Exercício {year} · {}",
+                format::cycle(index, cycle)
+            ));
+        }
+        (Some(year), None) => {
+            ui.label(format!("Exercício {year} · hoje está fora dos ciclos"));
+        }
+        (None, _) if overview.loading_year => {
+            ui.colored_label(tokens.text_muted, "Carregando o exercício...");
+        }
+        (None, _) => {
+            ui.colored_label(tokens.text_muted, "Nenhum exercício carregado");
+        }
+    }
+}
+
+/// Who is signed in.
+fn account_label(ui: &mut egui::Ui, overview: &OverviewSummary, tokens: Tokens) {
+    if !overview.supabase_connected {
+        ui.colored_label(tokens.status_offline, "Modo Local");
+        return;
+    }
+    let label = match (
+        overview.user_email.as_deref(),
+        overview.user_display_name.as_deref(),
+    ) {
+        (Some(email), Some(name)) => format!("{email} ({name})"),
+        (Some(email), None) => email.to_string(),
+        (None, Some(name)) => name.to_string(),
+        (None, None) => "Conectado".to_string(),
+    };
+    ui.colored_label(tokens.status_online, label);
 }
 
 impl eframe::App for OeconomicaeApp {

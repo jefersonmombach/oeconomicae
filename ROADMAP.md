@@ -32,7 +32,8 @@ stack first; applied to the live project on 2026-12-04), the client, and the Con
 Cartão screens, where a fiscal year is configured, its cycles planned, executed and closed, and
 its card statements checked and paid. Next, for M6:
 
-1. The Android app and the phone screens (gaps G14). The web app and `cargo xtask wasm`
+1. The Android app and a touch-friendly quick entry (gaps G14); the layout for narrow screens
+   was done on 2026-12-29. The web app and `cargo xtask wasm`
    passing (G6) were done on 2026-12-04, and so was the year boundary (G21).
 2. Done on 2026-12-04: CI (G5), household members (G13), the pt-BR number and date format
    (G15), the visual check example (G16), reports (G23), and the Lançar, Contas and Orçamentos

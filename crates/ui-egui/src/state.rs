@@ -59,6 +59,8 @@ use crate::settings::SettingsState;
 #[derive(Debug, Clone)]
 pub struct UiState {
     pub active_screen: Screen,
+    /// On a phone, the list of the other screens (Mais) is shown instead of `active_screen`.
+    pub more_open: bool,
     /// The theme chosen (`true` for dark); `None` follows the system's until the user picks one
     /// or signs in with one kept in their profile.
     pub dark_mode: Option<bool>,
@@ -98,6 +100,7 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             active_screen: Screen::Cycle,
+            more_open: false,
             dark_mode: None,
             font_size: None,
             auth_state: AuthScreenState::Login,

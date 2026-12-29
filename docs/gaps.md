@@ -74,7 +74,7 @@ Migrations in `supabase/migrations/` (households, fiscal-year configuration and 
 household, frozen configuration, closed-cycle locks, audit log, `create_household`,
 `start_fiscal_year`, `copy_fiscal_year`, `pay_statement`, `close_cycle`) with pgTAP tests in
 `supabase/tests/database/`, run against a local stack (applied to the live project on 2026-12-04). Left for
-later: installment plans with their parcels in one call (G11), closing a fiscal year, card items
+later: installment plans with their parcels in one call (G11), closing a fiscal year (G28), card items
 that cross the year boundary (G21).
 
 ### G8. Session handling — done 2026-12-03
@@ -291,6 +291,14 @@ and published version. It also opens from the login screen. Nothing is stored (r
 tells only what this device saw since the app opened; watching the servers while nobody has the
 app open would need a service outside it.
 
+### G28. Closing a fiscal year — done 2026-12-29
+The `closed` state existed in the model and the database, but nothing led to it. The owner closes
+an operating year once every cycle is closed ("Encerrar exercício" in Configurações, after a
+confirmation; command `year.close`, function `close_fiscal_year`, migration `0013_close_year`).
+It is the last state: the year is only read, does not reopen, and still hands its closing balances
+to the next one. Tests in `close_year.test.sql` and the `close_year.rs` of the engine and the UI.
+Applied to the live project on 2026-12-29.
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -298,6 +306,7 @@ app open would need a service outside it.
 
 ## Revision history
 
+- 2026-12-29: G28 (closing a fiscal year) added and done.
 - 2026-12-29: G14: the layout for narrow screens done; the Android app and quick entry remain.
 - 2026-12-29: G27 (the app's health) added and done.
 - 2026-12-29: G26: font size Média (1,5×), between Normal and Grande.

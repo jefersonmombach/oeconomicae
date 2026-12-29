@@ -1097,6 +1097,15 @@ impl Session {
         self.closed_cycles.get(index).copied().unwrap_or(false)
     }
 
+    /// How many cycles of the loaded year are still open (it closes once none is).
+    pub fn open_cycles(&self) -> usize {
+        self.fiscal_year().map_or(0, |year| {
+            (0..year.calendar().cycles().len())
+                .filter(|index| !self.is_cycle_closed(*index))
+                .count()
+        })
+    }
+
     /// `Ok` while signed in with nothing on its way: when a change can be sent.
     pub(crate) fn ready_to_write(&self) -> Result<(), String> {
         if self.supabase.is_none() {

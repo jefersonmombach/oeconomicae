@@ -1,6 +1,6 @@
 //! Household and fiscal-year commands: create the household, create a year with its cycles,
-//! open a year, replace its cycles, start it, reopen it to adjust and resume it, copy it to the
-//! next year (`docs/sheets/gemini.md` §2.3, §3.1, §5).
+//! open a year, replace its cycles, start it, reopen it to adjust and resume it, close it for
+//! good, copy it to the next year (`docs/sheets/gemini.md` §2.3, §3.1, §5).
 
 use oeconomicae_model::{FiscalYearId, YearState};
 use oeconomicae_time::FiscalYear;
@@ -77,6 +77,15 @@ pub fn specs() -> Vec<CommandSpec> {
             params: "{}",
             enabled: reopened,
             run: resume_year,
+        },
+        CommandSpec {
+            id: "year.close",
+            label: "Encerrar exercício",
+            menu: &[],
+            shortcut: None,
+            params: "{}",
+            enabled: can_close,
+            run: close_year,
         },
         CommandSpec {
             id: "year.copyToNext",
@@ -162,6 +171,17 @@ fn can_reopen(session: &Session) -> Result<(), String> {
         .cloned()
         .ok_or_else(|| "nenhum exercício carregado".to_string())?;
     book.reopen(session.today()).map_err(|err| err.to_string())
+}
+
+/// An operating year with every cycle closed.
+fn can_close(session: &Session) -> Result<(), String> {
+    loaded_state(session)?;
+    let mut book = session
+        .fiscal_year()
+        .cloned()
+        .ok_or_else(|| "nenhum exercício carregado".to_string())?;
+    book.close(session.open_cycles())
+        .map_err(|err| err.to_string())
 }
 
 fn reopened(session: &Session) -> Result<(), String> {
@@ -388,6 +408,25 @@ fn resume_year(session: &mut Session, params: &Value) -> Result<Value, EngineErr
     session.begin_write(
         Write::Rpc {
             function: "resume_fiscal_year",
+            args: json!({"p_year": id.to_string()}),
+        },
+        AfterWrite::Year(id),
+    )?;
+    Ok(Value::Null)
+}
+
+/// Closes the year for good; the database checks again that every cycle is closed.
+fn close_year(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
+    no_params(params)?;
+    let (_, id) = session.row_writer()?;
+    let mut book = session
+        .fiscal_year()
+        .cloned()
+        .ok_or(EngineError::NoFiscalYear)?;
+    book.close(session.open_cycles())?;
+    session.begin_write(
+        Write::Rpc {
+            function: "close_fiscal_year",
             args: json!({"p_year": id.to_string()}),
         },
         AfterWrite::Year(id),

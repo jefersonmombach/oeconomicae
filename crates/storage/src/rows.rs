@@ -546,7 +546,8 @@ pub(crate) fn decode_year(value: Value) -> Result<LoadedYear, StorageError> {
         YearState::Closed => {
             let mut book = FiscalYearBook::configuring(household, fiscal_year, config);
             model(book.start())?;
-            model(book.close())?;
+            // `close_fiscal_year` closed it, so none of its cycles was open.
+            model(book.close(0))?;
             book
         }
     };

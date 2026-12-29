@@ -7,6 +7,8 @@ mod app;
 #[cfg(test)]
 mod card;
 #[cfg(test)]
+mod close_year;
+#[cfg(test)]
 mod cycle;
 #[cfg(test)]
 mod format;

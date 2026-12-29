@@ -111,3 +111,19 @@ fn the_login_screen_switches_the_theme_too() {
     assert!(harness.query_by_label("Tema: Escuro").is_some());
     assert!(harness.ctx.global_style().visuals.dark_mode);
 }
+
+#[test]
+fn the_medium_font_draws_the_app_between_normal_and_large() {
+    let mut harness = demo_app();
+    open(&mut harness, "Preferências");
+    let mut zoom = |size: &str| {
+        // Through accesskit: a pointer click lands where the node would be without the zoom.
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::RadioButton, size)
+            .click_accesskit();
+        harness.run();
+        harness.ctx.zoom_factor()
+    };
+    let (large, medium, normal) = (zoom("Grande"), zoom("Média"), zoom("Normal"));
+    assert!(normal < medium && medium < large);
+}

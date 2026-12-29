@@ -347,7 +347,7 @@ flowchart LR
 ## 9. Preferências
 
 Em **Preferências → Tela**, escolha o **Tema** (Claro ou Escuro) e o **Tamanho da fonte** (Pequena,
-Normal, Grande ou Muito grande). Essas escolhas ficam no seu perfil e valem em qualquer
+Normal, Média, Grande ou Muito grande). Essas escolhas ficam no seu perfil e valem em qualquer
 aparelho.
 
 ## 10. Quem pode fazer o quê

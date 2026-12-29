@@ -62,7 +62,7 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 | Orçamentos | each section with a budget, cycle by cycle: budget, spent, left (changed in Ciclo); at the top, a cycle, a checkbox per section and Comunicar Situação, which copies the checked sections' situation as text (card sections in the next cycle, the open statement's) | §3.2.2, §5 |
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
 | Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação" | §2.2, §2.3, §3.1 |
-| Preferências | the user's own settings, kept in their profile: Tela (theme Claro/Escuro; font size Pequena, Normal, Grande, Muito grande) | asked by the owner on 2026-12-05 |
+| Preferências | the user's own settings, kept in their profile: Tela (theme Claro/Escuro; font size Pequena, Normal, Média, Grande, Muito grande) | asked by the owner on 2026-12-05 |
 
 ## Layout
 
@@ -109,6 +109,7 @@ description.
 
 ## Revision history
 
+- 2026-12-29: Preferências: font size Média, between Normal and Grande.
 - 2026-12-29: Cartão: Nova compra, beside Nova compra parcelada, enters a purchase on the chosen
   statement.
 - 2026-12-29: Cartão: the items are ordered by clicking Data, Descrição or Valor, and searched by

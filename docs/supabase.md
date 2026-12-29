@@ -24,7 +24,7 @@ model; the requirements are `docs/sheets/gemini.md` §2.
   saves the new one. Sign-out revokes the token on the server. This token is the only thing the
   app keeps on the device. The user's display preferences are kept in their Auth
   profile instead (`user_metadata.theme`, `dark` or `light`; `user_metadata.font_size`, `small`,
-  `normal`, `large` or `extra_large`; each written alone with `PUT /auth/v1/user`, which merges
+  `normal`, `medium`, `large` or `extra_large`; each written alone with `PUT /auth/v1/user`, which merges
   it into the profile), and come back with each sign-in and refresh.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).

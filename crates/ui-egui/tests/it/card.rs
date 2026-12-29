@@ -431,3 +431,101 @@ fn a_saved_change_keeps_the_search_and_the_order() {
         ("", ItemOrder::default())
     );
 }
+
+fn click(harness: &mut Harness<'_, (Session, CardState)>, label: &str) {
+    harness.get_by_label(label).click();
+    harness.run();
+}
+
+#[test]
+fn a_new_purchase_goes_on_the_statement_chosen_at_the_top() {
+    let mut harness = screen(session());
+    assert!(harness.query_by_label("Nova compra parcelada").is_some());
+    click(&mut harness, "Nova compra");
+    // One form at a time: a save closes them all.
+    assert!(harness.query_by_label("Nova compra parcelada").is_none());
+
+    // Without an amount nothing is sent and the form stays.
+    click(&mut harness, "Lançar compra");
+    assert!(harness.state().1.error.is_some());
+
+    for (field, text) in [("Descrição", "Padaria"), ("Valor (R$)", "1.234,56")] {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::TextInput, field)
+            .focus();
+        harness.run();
+        harness.event(egui::Event::Text(text.to_string()));
+        harness.run();
+    }
+    // The statement of cycle 2, though today (01/02/2027) is only the purchase's date.
+    let draft = harness.state().1.purchase.clone().unwrap();
+    assert_eq!(
+        draft.command(),
+        Ok((
+            "entry.add",
+            json!({"section": CREDIT.to_string(), "cycle": 1, "date": "2027-02-01",
+                   "description": "Padaria", "flow": "out", "planned": "1234.56"})
+        ))
+    );
+
+    // The read-only session refuses the command: the refusal is shown and nothing typed is lost.
+    harness.state_mut().1.error = None;
+    harness.run();
+    click(&mut harness, "Lançar compra");
+    assert!(harness.state().1.error.is_some());
+    assert_eq!(harness.state().1.purchase, Some(draft));
+
+    click(&mut harness, "Cancelar");
+    assert_eq!(harness.state().1.purchase, None);
+    assert!(harness.query_by_label("Nova compra").is_some());
+
+    // Saving closes the form and stays on the statement.
+    click(&mut harness, "Nova compra");
+    harness.state_mut().1.on_saved();
+    harness.run();
+    let state = &harness.state().1;
+    assert_eq!((state.purchase.is_none(), state.cycle), (true, Some(1)));
+}
+
+#[test]
+fn a_paid_statement_takes_no_new_purchase() {
+    let mut session = session();
+    let book = session.fiscal_year().unwrap().clone();
+    let mut data = session.year_data().unwrap().clone();
+    for statement in &mut data.statements {
+        statement.pay(d(2027, 1, 28), brl(27_001)).unwrap();
+    }
+    session.show_year(book, data);
+    let mut harness = screen(session);
+    click(&mut harness, "Nova compra");
+    assert_eq!(harness.state().1.purchase, None);
+}
+
+#[test]
+fn a_new_purchase_starts_in_the_section_that_is_not_for_installments() {
+    let mut session = session();
+    let mut config = session.fiscal_year().unwrap().config().clone();
+    let calendar = session.fiscal_year().unwrap().calendar().clone();
+    let data = session.year_data().unwrap().clone();
+    let daily = SectionId::from_u128(12);
+    let mut section = config.section(CREDIT).unwrap().clone();
+    section.id = daily;
+    section.name = "Dia a dia".to_string();
+    section.order = 2;
+    section.direction = Direction::Both;
+    section.installments_allowed = false;
+    config.sections.push(section);
+    let mut book = FiscalYearBook::configuring(HouseholdId::from_u128(1), calendar, config);
+    book.start().unwrap();
+    session.show_year(book, data);
+
+    let mut harness = screen(session);
+    click(&mut harness, "Nova compra");
+    // This section takes refunds too.
+    click(&mut harness, "Estorno");
+    let draft = harness.state().1.purchase.clone().unwrap();
+    assert_eq!(
+        (draft.section, draft.flow),
+        (Some(daily.to_string()), Flow::In)
+    );
+}

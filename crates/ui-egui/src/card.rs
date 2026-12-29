@@ -2,17 +2,23 @@
 //! purchases and parcels it pays, checked one by one against the bank's statement ("conferido",
 //! correcting the planned amount), moved to the next statement when they were not billed yet or
 //! deleted after a confirmation, and the statement paid, which settles everything on it at once.
-//! The items can be ordered and searched by date, description and amount. Installment purchases
-//! are entered here. Every change goes through `Session::dispatch`.
+//! The items can be ordered and searched by date, description and amount. Purchases, on the chosen
+//! statement or in installments from it on, are entered here. Every change goes through
+//! `Session::dispatch`.
 
 use std::cmp::Ordering;
 
 use oeconomicae_engine::{Session, Value, json};
-use oeconomicae_model::{AccountId, Entry, EntryId, Flow, Settlement, Statement, YearState};
+use oeconomicae_model::{
+    AccountId, Direction, Entry, EntryId, FiscalYearBook, Flow, Section, Settlement, Statement,
+    YearState,
+};
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{date_field, default_cycle, execute_date, hover_authorship, sort_key};
+use crate::cycle::{
+    EntryDraft, date_field, default_cycle, execute_date, hover_authorship, sort_key,
+};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -294,6 +300,8 @@ pub struct CardState {
     pub correcting: Option<(String, String)>,
     /// The item whose deletion waits for a confirmation.
     pub deleting: Option<EntryId>,
+    /// A purchase being typed for the chosen statement.
+    pub purchase: Option<EntryDraft>,
     pub installment: Option<InstallmentDraft>,
     /// The text the listed items must match.
     pub search: String,
@@ -434,7 +442,10 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
         pay(ui, session, state, tokens, &view, editable);
         if editable {
             ui.add_space(10.0);
-            installments(ui, session, state, tokens, &book, card, cycle, range, today);
+            let paid = view.statement.is_some_and(|s| s.paid().is_some());
+            new_purchase_buttons(ui, state, &book, card, cycle, range, today, paid);
+            purchase_form(ui, session, state, tokens, &book, card);
+            installment_form(ui, session, state, tokens, &book, card);
         }
     });
     confirm_delete(ui, session, state, tokens, &view, editable);
@@ -761,62 +772,177 @@ fn pay(
     state.pay_date = Some(date);
 }
 
+/// `card`'s sections, in their order: where its purchases go.
+fn card_sections(book: &FiscalYearBook, card: AccountId) -> Vec<&Section> {
+    let mut sections: Vec<_> = book
+        .config()
+        .sections
+        .iter()
+        .filter(|s| s.means == card && s.settlement == Settlement::OnStatementPayment)
+        .collect();
+    sections.sort_by_key(|s| s.order);
+    sections
+}
+
+/// The buttons that open the purchase forms, one form at a time.
 #[allow(clippy::too_many_arguments)]
-fn installments(
+fn new_purchase_buttons(
     ui: &mut egui::Ui,
-    session: &mut Session,
     state: &mut CardState,
-    tokens: Tokens,
-    book: &oeconomicae_model::FiscalYearBook,
+    book: &FiscalYearBook,
     card: AccountId,
     cycle: usize,
     range: oeconomicae_time::Cycle,
     today: CivilDate,
+    paid: bool,
 ) {
-    let sections: Vec<_> = book
-        .config()
-        .sections
-        .iter()
-        .filter(|s| s.means == card && s.installments_allowed)
-        .collect();
-    if sections.is_empty() {
+    if state.purchase.is_some() || state.installment.is_some() {
         return;
     }
-    if state.installment.is_none() && ui.button("Nova compra parcelada").clicked() {
-        state.installment = Some(InstallmentDraft::new(
-            sections.first().map(|s| s.id.to_string()),
-            cycle,
-            execute_date(range, today),
-        ));
+    let sections = card_sections(book, card);
+    // Day-to-day purchases usually go to the section that is not for installments.
+    let usual = sections
+        .iter()
+        .find(|s| !s.installments_allowed)
+        .or(sections.first());
+    ui.horizontal(|ui| {
+        if let Some(section) = usual
+            && ui
+                .add_enabled(!paid, egui::Button::new("Nova compra"))
+                .on_hover_text("Lança uma compra na fatura escolhida no início da tela")
+                .on_disabled_hover_text("Esta fatura já foi paga; escolha outra")
+                .clicked()
+        {
+            // Dated today, as in Lançar: the statement is usually paid in a later cycle.
+            state.purchase = Some(EntryDraft::new_in(
+                Some(section.id.to_string()),
+                cycle,
+                today,
+                Flow::Out,
+            ));
+        }
+        if let Some(section) = sections.iter().find(|s| s.installments_allowed)
+            && ui.button("Nova compra parcelada").clicked()
+        {
+            state.installment = Some(InstallmentDraft::new(
+                Some(section.id.to_string()),
+                cycle,
+                execute_date(range, today),
+            ));
+        }
+    });
+}
+
+/// The form's Seção row, when there is a choice.
+fn section_row(ui: &mut egui::Ui, id: &str, sections: &[&Section], chosen: &mut Option<String>) {
+    if sections.len() < 2 {
+        return;
     }
+    ui.label("Seção");
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(
+            sections
+                .iter()
+                .find(|s| Some(s.id.to_string()) == *chosen)
+                .map_or("", |s| s.name.as_str()),
+        )
+        .show_ui(ui, |ui| {
+            for section in sections {
+                ui.selectable_value(chosen, Some(section.id.to_string()), &section.name);
+            }
+        });
+    ui.end_row();
+}
+
+/// A purchase (or a refund, where the section takes both) on the chosen statement.
+fn purchase_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    card: AccountId,
+) {
+    let Some(mut draft) = state.purchase.take() else {
+        return;
+    };
+    let sections = card_sections(book, card);
+    let mut keep = true;
+    egui::Frame::group(ui.style())
+        .fill(tokens.bg_card)
+        .show(ui, |ui| {
+            egui::Grid::new("purchase_form").show(ui, |ui| {
+                section_row(ui, "purchase_section", &sections, &mut draft.section);
+                let direction = sections
+                    .iter()
+                    .find(|s| Some(s.id.to_string()) == draft.section)
+                    .map(|s| s.direction);
+                // A section that only takes one direction fixes it.
+                match direction {
+                    Some(Direction::In) => draft.flow = Flow::In,
+                    Some(Direction::Out) | None => draft.flow = Flow::Out,
+                    Some(Direction::Both) => {
+                        ui.label("Tipo");
+                        ui.horizontal(|ui| {
+                            ui.radio_value(&mut draft.flow, Flow::Out, "Compra");
+                            ui.radio_value(&mut draft.flow, Flow::In, "Estorno");
+                        });
+                        ui.end_row();
+                    }
+                }
+                let label = ui.label("Descrição");
+                ui.text_edit_singleline(&mut draft.description)
+                    .labelled_by(label.id);
+                ui.end_row();
+                ui.label("Data da compra");
+                date_field(ui, &mut draft.date, 100.0, false);
+                ui.end_row();
+                let label = ui.label("Valor (R$)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.planned)
+                        .hint_text("0,00")
+                        .desired_width(100.0),
+                )
+                .labelled_by(label.id);
+                ui.end_row();
+            });
+            ui.horizontal(|ui| {
+                if ui.button("Lançar compra").clicked() {
+                    match draft.command() {
+                        Ok((id, params)) => send(session, state, id, Ok(params)),
+                        Err(err) => state.error = Some(err),
+                    }
+                }
+                if ui.button("Cancelar").clicked() {
+                    state.error = None;
+                    keep = false;
+                }
+            });
+        });
+    if keep {
+        state.purchase = Some(draft);
+    }
+}
+
+fn installment_form(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+    card: AccountId,
+) {
     let Some(mut draft) = state.installment.take() else {
         return;
     };
+    let mut sections = card_sections(book, card);
+    sections.retain(|s| s.installments_allowed);
     let mut keep = true;
     egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
             egui::Grid::new("installment_form").show(ui, |ui| {
-                if sections.len() > 1 {
-                    ui.label("Seção");
-                    egui::ComboBox::from_id_salt("installment_section")
-                        .selected_text(
-                            sections
-                                .iter()
-                                .find(|s| Some(s.id.to_string()) == draft.section)
-                                .map_or("", |s| s.name.as_str()),
-                        )
-                        .show_ui(ui, |ui| {
-                            for section in &sections {
-                                ui.selectable_value(
-                                    &mut draft.section,
-                                    Some(section.id.to_string()),
-                                    &section.name,
-                                );
-                            }
-                        });
-                    ui.end_row();
-                }
+                section_row(ui, "installment_section", &sections, &mut draft.section);
                 ui.label("Descrição");
                 ui.text_edit_singleline(&mut draft.description);
                 ui.end_row();

@@ -15,6 +15,7 @@ use oeconomicae_time::{CivilDate, Cycle};
 
 use crate::format;
 use crate::theme::Tokens;
+use crate::waiting;
 
 /// What a row of the cycle table is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -438,12 +439,13 @@ impl CycleState {
 
     /// Whether `field` takes the focus now (it then stops waiting for it). Not in a frame with
     /// a click: the text field would give the focus up at once to the click elsewhere (the
-    /// button that opened the form), so it waits for the next frame.
+    /// button that opened the form), so it waits for the next frame; nor while the screen is
+    /// locked ([`waiting::locked`]), which takes the focus away.
     fn take_focus(&mut self, ui: &egui::Ui, field: &CycleFocus) -> bool {
         if self.focus.as_ref() != Some(field) {
             return false;
         }
-        if ui.input(|i| i.pointer.any_click()) {
+        if waiting::locked(ui) || ui.input(|i| i.pointer.any_click()) {
             ui.ctx().request_repaint();
             return false;
         }

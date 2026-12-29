@@ -19,6 +19,7 @@ pub mod reports;
 pub mod settings;
 pub mod state;
 pub mod theme;
+pub mod waiting;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -364,6 +365,18 @@ impl OeconomicaeApp {
         let ctx = ui.ctx().clone();
         self.sync_visuals(&ctx);
         self.poll_session(&ctx);
+        if self.session.waiting().is_some() {
+            waiting::ignore_actions(&ctx);
+        }
+        self.screens(ui);
+        // After the screens, so a change sent in this frame locks them from the next one on.
+        if let Some(what) = self.session.waiting() {
+            waiting::show(&ctx, what);
+        }
+    }
+
+    /// Draws the login screen, or the bars and the screen chosen in the sidebar.
+    fn screens(&mut self, ui: &mut egui::Ui) {
         let tokens = self.tokens();
 
         if self.ui_state.auth_state == AuthScreenState::Login {

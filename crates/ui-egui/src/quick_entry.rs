@@ -12,6 +12,7 @@ use oeconomicae_model::{
 use crate::cycle::{EntryDraft, cycle_choice, date_field, money_cell};
 use crate::format;
 use crate::theme::Tokens;
+use crate::waiting;
 
 /// The Lançar screen's form.
 #[derive(Debug, Clone, Default)]
@@ -174,12 +175,9 @@ fn screen(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState,
             }
 
             ui.label("Data");
-            date_field(
-                ui,
-                &mut draft.date,
-                110.0,
-                std::mem::take(&mut state.focus_date),
-            );
+            // While the screen is locked the field cannot keep the focus: it waits.
+            let focus = !waiting::locked(ui) && std::mem::take(&mut state.focus_date);
+            date_field(ui, &mut draft.date, 110.0, focus);
             ui.end_row();
             ui.label("Descrição");
             ui.add(egui::TextEdit::singleline(&mut draft.description).desired_width(260.0));

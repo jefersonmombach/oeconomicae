@@ -1,0 +1,329 @@
+//! The app is locked from the moment a change is sent to Supabase until the year read after it
+//! is loaded, driven through a transport that answers only when told.
+
+use std::sync::{Arc, Mutex};
+
+use egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use oeconomicae_engine::{
+    FixedClock, HttpTransport, SequentialIds, SupabaseConfig, TokenStore, json,
+};
+use oeconomicae_storage::{HttpRequest, HttpResponse, OnDone, StorageError};
+use oeconomicae_time::CivilDate;
+use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
+
+const URL: &str = "https://demo.supabase.test";
+const HOUSEHOLD: &str = "00000000-0000-0000-0000-000000000009";
+const YEAR: &str = "00000000-0000-0000-0000-000000002027";
+const CYCLE: &str = "00000000-0000-0000-0000-000000000002";
+const CHECKING: &str = "00000000-0000-0000-0000-000000000010";
+const CARD: &str = "00000000-0000-0000-0000-000000000012";
+const DEBIT: &str = "00000000-0000-0000-0000-000000000021";
+const CREDIT: &str = "00000000-0000-0000-0000-000000000022";
+const STATEMENT: &str = "00000000-0000-0000-0000-000000000072";
+const USER: &str = "00000000-0000-0000-0000-0000000000a1";
+
+/// Holds every request until `answer`.
+#[derive(Default)]
+struct Held {
+    sent: Mutex<Vec<HttpRequest>>,
+    waiting: Mutex<Vec<OnDone<HttpResponse>>>,
+}
+
+impl std::fmt::Debug for Held {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Held")
+    }
+}
+
+impl HttpTransport for Held {
+    fn fetch(&self, request: HttpRequest, on_done: OnDone<HttpResponse>) {
+        self.sent.lock().unwrap().push(request);
+        self.waiting.lock().unwrap().push(on_done);
+    }
+}
+
+/// The sign-in saved on the device, so the app starts by resuming it.
+#[derive(Debug)]
+struct Saved;
+
+impl TokenStore for Saved {
+    fn load(&self) -> Result<Option<String>, StorageError> {
+        Ok(Some(
+            json!({"url": URL, "refresh_token": "ref"}).to_string(),
+        ))
+    }
+
+    fn save(&self, _value: &str) -> Result<(), StorageError> {
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), StorageError> {
+        Ok(())
+    }
+}
+
+/// Operating year 2027 in one cycle, with a Débito section and a card whose statement has the
+/// purchase "Mercado", checked or not.
+fn year(checked: bool) -> String {
+    json!([{
+        "id": YEAR, "household_id": HOUSEHOLD, "label": 2027, "state": "operating",
+        "cycles": [{"id": CYCLE, "start_date": "2026-12-24", "end_date": "2027-01-27"}],
+        "money_accounts": [
+            {"id": CHECKING, "name": "Conta", "kind": "checking", "closing_day": null,
+             "due_day": null, "paid_from_account_id": null, "opening_balance": "1500.00"},
+            {"id": CARD, "name": "Visa", "kind": "card", "closing_day": 20, "due_day": 28,
+             "paid_from_account_id": CHECKING, "opening_balance": "0.00"},
+        ],
+        "sections": [
+            {"id": DEBIT, "name": "Débito", "position": 0, "display": "subsheet",
+             "direction": "out", "means_account_id": CHECKING, "settlement": "immediate",
+             "budget": "500.00", "installments_allowed": false},
+            {"id": CREDIT, "name": "Crédito", "position": 1, "display": "subsheet",
+             "direction": "out", "means_account_id": CARD, "settlement": "on_statement_payment",
+             "budget": "900.00", "installments_allowed": true},
+        ],
+        "recurring_templates": [], "budgets": [], "installment_plans": [],
+        "statements": [
+            {"id": STATEMENT, "cycle_id": CYCLE, "card_account_id": CARD,
+             "closing_date": "2027-01-20", "due_date": "2027-01-27", "paid_amount": null,
+             "paid_at": null},
+        ],
+        "entries": [
+            {"id": "00000000-0000-0000-0000-000000000060", "cycle_id": CYCLE,
+             "section_id": CREDIT, "date": "2027-01-08", "description": "Mercado", "flow": "out",
+             "planned": "120.00", "settled_amount": null, "settled_at": null,
+             "statement_id": STATEMENT, "installment_plan_id": null, "installment_number": null,
+             "installment_count": null, "checked": checked},
+        ],
+        "transfers": [], "adjustments": [],
+    }])
+    .to_string()
+}
+
+fn years() -> String {
+    json!([{"id": YEAR, "household_id": HOUSEHOLD, "label": 2027, "state": "operating",
+            "cycles": [{"start_date": "2026-12-24", "end_date": "2027-01-27"}]}])
+    .to_string()
+}
+
+struct App {
+    harness: Harness<'static, OeconomicaeApp>,
+    server: Arc<Held>,
+}
+
+impl App {
+    /// Started with a saved sign-in whose answer has not come yet.
+    fn starting() -> Self {
+        let server = Arc::new(Held::default());
+        let mut launch = AppLaunchConfig::new(
+            Arc::new(FixedClock(CivilDate::new(2027, 1, 10).unwrap())),
+            Arc::new(SequentialIds::default()),
+            server.clone(),
+        );
+        launch.supabase_config = Ok(Some(SupabaseConfig {
+            url: URL.to_string(),
+            anon_key: "sb_publishable_test".to_string(),
+        }));
+        launch.token_store = Some(Arc::new(Saved));
+        let harness = Harness::builder()
+            .with_size(egui::vec2(1100.0, 700.0))
+            .build_ui_state(
+                |ui, app: &mut OeconomicaeApp| app.show(ui),
+                OeconomicaeApp::new(launch),
+            );
+        let mut app = Self { harness, server };
+        app.settle();
+        app
+    }
+
+    /// Signed in with the year loaded, on `screen`.
+    fn on(screen: &str) -> Self {
+        let mut app = Self::starting();
+        app.answer(
+            200,
+            &json!({"access_token": "tok", "refresh_token": "ref", "expires_in": 3600,
+                    "user": {"id": USER, "email": "ana@example.test"}})
+            .to_string(),
+        );
+        app.answer(
+            200,
+            &json!([{"id": HOUSEHOLD, "name": "Casa", "household_invites": [],
+                     "household_members": [{"user_id": USER, "role": "owner",
+                        "email": "ana@example.test", "created_at": "2026-12-01T10:00:00+00:00"}]}])
+            .to_string(),
+        );
+        app.reload(false);
+        assert_eq!(app.waiting(), None);
+        app.click(Role::Button, Some(screen));
+        app.server.sent.lock().unwrap().clear();
+        app
+    }
+
+    /// Draws a few frames (the spinner repaints without end, so `run` would never settle).
+    fn settle(&mut self) {
+        self.harness.run_steps(4);
+    }
+
+    /// Answers the one request on its way.
+    fn answer(&mut self, status: u16, body: &str) {
+        let mut waiting = std::mem::take(&mut *self.server.waiting.lock().unwrap());
+        assert_eq!(waiting.len(), 1);
+        waiting.remove(0)(Ok(HttpResponse {
+            status,
+            body: body.as_bytes().to_vec(),
+        }));
+        self.settle();
+    }
+
+    /// Answers the year list and the year.
+    fn reload(&mut self, checked: bool) {
+        self.answer(200, &years());
+        self.answer(200, &year(checked));
+    }
+
+    /// Clicks with the pointer the first widget with `role` (and `label`).
+    fn click(&mut self, role: Role, label: Option<&str>) {
+        self.harness
+            .query_all_by_role(role)
+            .find(|node| label.is_none() || node.accesskit_node().label().as_deref() == label)
+            .unwrap()
+            .click();
+        self.settle();
+    }
+
+    fn sent(&self) -> usize {
+        self.server.sent.lock().unwrap().len()
+    }
+
+    /// What the lock says, when the app is locked.
+    fn waiting(&self) -> Option<&'static str> {
+        ["Conectando...", "Salvando...", "Carregando..."]
+            .into_iter()
+            .find(|label| {
+                self.harness
+                    .query_all_by_label(label)
+                    .any(|node| node.accesskit_node().role() == Role::Label)
+            })
+    }
+
+    fn shows(&self, text: &str) -> bool {
+        self.harness.query_all_by_label_contains(text).count() > 0
+    }
+
+    fn type_into(&mut self, field: usize, text: &str) {
+        self.harness
+            .query_all_by_role(Role::TextInput)
+            .nth(field)
+            .unwrap()
+            .click();
+        self.settle();
+        self.harness.event(egui::Event::Text(text.to_string()));
+        self.settle();
+    }
+
+    fn field(&self, field: usize) -> String {
+        self.harness
+            .query_all_by_role(Role::TextInput)
+            .nth(field)
+            .unwrap()
+            .accesskit_node()
+            .value()
+            .unwrap_or_default()
+    }
+}
+
+#[test]
+fn checking_a_card_item_locks_the_app_until_the_year_is_back() {
+    let mut app = App::on("Cartão");
+    app.click(Role::CheckBox, None);
+    assert_eq!(app.waiting(), Some("Salvando..."));
+    assert_eq!(app.sent(), 1);
+
+    // Neither the checkbox nor the sidebar answers, to the pointer, keyboard or screen reader.
+    app.click(Role::CheckBox, None);
+    app.harness.key_press(egui::Key::Space);
+    app.harness.key_press(egui::Key::Escape);
+    app.settle();
+    app.harness
+        .query_all_by_label("Contas")
+        .find(|node| node.accesskit_node().role() == Role::Button)
+        .unwrap()
+        .click_accesskit();
+    app.settle();
+    app.click(Role::Button, Some("Contas"));
+    assert_eq!(app.sent(), 1);
+    assert!(app.shows("Mercado"));
+    assert_eq!(app.waiting(), Some("Salvando..."));
+
+    // Saved is not enough: what is shown is still the year from before.
+    app.answer(200, r#"[{"id":"x"}]"#);
+    assert_eq!(app.waiting(), Some("Carregando..."));
+    app.click(Role::Button, Some("Contas"));
+    assert!(app.shows("Mercado"));
+
+    app.reload(true);
+    assert_eq!(app.waiting(), None);
+    app.click(Role::Button, Some("Contas"));
+    assert!(!app.shows("Mercado"));
+}
+
+#[test]
+fn launching_locks_the_app_and_then_gives_the_cursor_back_to_the_date() {
+    let mut app = App::on("Lançar");
+    app.type_into(1, "Padaria");
+    app.type_into(2, "12,50");
+    // The sidebar has a Lançar too; the form's is the last.
+    let launch = |app: &mut App| {
+        app.harness
+            .query_all_by_label("Lançar")
+            .rfind(|node| node.accesskit_node().role() == Role::Button)
+            .unwrap()
+            .click();
+        app.settle();
+    };
+    launch(&mut app);
+    assert_eq!(app.waiting(), Some("Salvando..."));
+    assert_eq!(app.sent(), 1);
+    launch(&mut app);
+    assert_eq!(app.sent(), 1);
+
+    app.answer(201, r#"[{"id":"x"}]"#);
+    app.harness.event(egui::Event::Text("9".to_string()));
+    app.settle();
+    assert_eq!(app.field(0), "10/01/2027");
+
+    app.reload(false);
+    assert_eq!(app.waiting(), None);
+    // The date has the cursor with its text selected: typing replaces it.
+    app.harness.event(egui::Event::Text("11012027".to_string()));
+    app.settle();
+    assert_eq!(app.field(0), "11/01/2027");
+}
+
+#[test]
+fn a_failed_change_unlocks_the_app_and_says_why() {
+    let mut app = App::on("Cartão");
+    app.click(Role::CheckBox, None);
+    app.answer(500, "");
+    assert_eq!(app.waiting(), Some("Carregando..."));
+    // Even when the year cannot be read again.
+    app.answer(500, "");
+    assert_eq!(app.waiting(), None);
+    assert!(app.shows("Não foi possível"));
+    app.click(Role::CheckBox, None);
+    assert_eq!(app.waiting(), Some("Salvando..."));
+}
+
+#[test]
+fn a_preference_and_the_saved_sign_in_lock_the_app_too() {
+    let app = App::starting();
+    assert_eq!(app.waiting(), Some("Conectando..."));
+
+    let mut app = App::on("Preferências");
+    app.click(Role::RadioButton, Some("Escuro"));
+    assert_eq!(app.waiting(), Some("Salvando..."));
+    app.answer(200, "{}");
+    assert_eq!(app.waiting(), None);
+}

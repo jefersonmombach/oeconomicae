@@ -72,6 +72,16 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
   cycle view as a list of blocks, each row showing description, executed state and the relevant
   amount, with details on tap. "Lançar" is one tap from anywhere.
 
+## Waiting for Supabase
+
+From the moment a change is sent until the year read after it is loaded, a spinner over a dimmed
+backdrop (`waiting.rs`) locks the whole app: no click, key or screen-reader action gets through.
+It also covers the sign-in, the loading of a year and the preferences. It follows
+`Session::waiting`, so a new action is covered without code of its own; do not add a loading
+state to a button. Requests the session makes on its own (a token refresh, the member list) do
+not lock. A request fails after 30 seconds without an answer, which unlocks the app and shows
+the error. A field that takes the focus after a save waits for the unlock (`waiting::locked`).
+
 ## Language and number format
 
 - UI text is Brazilian Portuguese, written directly in the code for now.
@@ -99,6 +109,8 @@ description.
 
 ## Revision history
 
+- 2026-12-29: every action that goes to Supabase locks the app, with a spinner, until its answer
+  is loaded; requests on the web give up after 30 seconds, as the native ones did.
 - 2026-12-29: Cartão: Excluir on each unpaid item, with a confirmation dialog.
 - 2026-12-10: Orçamentos: Comunicar Situação copies the text instead of opening an e-mail;
   checkboxes choose the sections, and a card section is told in the next cycle.

@@ -4,11 +4,15 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::StorageError;
 
 /// Largest response body accepted; larger ones are an error.
 pub const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// A request without an answer after this long fails: the UI is locked while it waits for one.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -86,9 +90,10 @@ pub use native::UreqTransport;
 mod native {
     use std::sync::{Arc, Mutex, PoisonError};
     use std::thread;
-    use std::time::Duration;
 
-    use super::{HttpRequest, HttpResponse, HttpTransport, MAX_RESPONSE_BYTES, OnDone};
+    use super::{
+        HttpRequest, HttpResponse, HttpTransport, MAX_RESPONSE_BYTES, OnDone, REQUEST_TIMEOUT,
+    };
     use crate::StorageError;
 
     /// `ureq` on one short-lived thread per request. TLS checks certificates with the
@@ -106,7 +111,7 @@ mod native {
             let agent = ureq::Agent::config_builder()
                 .tls_config(tls)
                 .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(30)))
+                .timeout_global(Some(REQUEST_TIMEOUT))
                 .build()
                 .new_agent();
             Self { agent }
@@ -175,10 +180,13 @@ mod native {
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{HttpRequest, HttpResponse, HttpTransport, MAX_RESPONSE_BYTES, OnDone};
+    use super::{
+        HttpRequest, HttpResponse, HttpTransport, MAX_RESPONSE_BYTES, OnDone, REQUEST_TIMEOUT,
+    };
     use crate::StorageError;
 
     /// The browser's `fetch`.
@@ -195,8 +203,38 @@ mod web {
         StorageError::Network(value.as_string().unwrap_or_else(|| format!("{value:?}")))
     }
 
+    /// Sends `request`, given up after `REQUEST_TIMEOUT` (the browser's `fetch` has no limit
+    /// of its own).
     async fn send(request: HttpRequest) -> Result<HttpResponse, StorageError> {
+        let window = web_sys::window()
+            .ok_or_else(|| StorageError::Network("sem janela do navegador".to_string()))?;
+        let controller = web_sys::AbortController::new().map_err(js_error)?;
+        let signal = controller.signal();
+        // The timer is left to run out: aborting a finished request does nothing.
+        let abort = Closure::once_into_js(move || controller.abort());
+        window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(
+                abort.unchecked_ref(),
+                i32::try_from(REQUEST_TIMEOUT.as_millis()).unwrap_or(i32::MAX),
+            )
+            .map_err(js_error)?;
+        let result = fetch(&window, &signal, request).await;
+        if result.is_err() && signal.aborted() {
+            return Err(StorageError::Network(format!(
+                "o servidor não respondeu em {} segundos",
+                REQUEST_TIMEOUT.as_secs()
+            )));
+        }
+        result
+    }
+
+    async fn fetch(
+        window: &web_sys::Window,
+        signal: &web_sys::AbortSignal,
+        request: HttpRequest,
+    ) -> Result<HttpResponse, StorageError> {
         let init = web_sys::RequestInit::new();
+        init.set_signal(Some(signal));
         init.set_method(request.method.as_str());
         let headers = web_sys::Headers::new().map_err(js_error)?;
         for (name, value) in &request.headers {
@@ -208,8 +246,6 @@ mod web {
         }
         let fetch_request = web_sys::Request::new_with_str_and_init(&request.url, &init)
             .map_err(|err| StorageError::InvalidRequest(format!("{err:?}")))?;
-        let window = web_sys::window()
-            .ok_or_else(|| StorageError::Network("sem janela do navegador".to_string()))?;
         let response: web_sys::Response = JsFuture::from(window.fetch_with_request(&fetch_request))
             .await
             .map_err(js_error)?

@@ -555,3 +555,23 @@ fn a_cycle_closes_only_with_its_card_purchases_paid() {
         .unwrap();
     assert!(only_body(&transport).0.url.ends_with("/rpc/close_cycle"));
 }
+
+#[test]
+fn a_new_entry_goes_in_todays_cycle_or_on_a_cards_open_statement() {
+    let (session, _) = with_year("operating", &year_json(true, false));
+    let section = |id: &str| oeconomicae_model::SectionId::new(id.parse().unwrap());
+    let (today, _) = session.current_cycle().unwrap();
+    assert_eq!(session.suggested_cycle(section(PRINCIPAL)), Some(today));
+    assert_eq!(session.suggested_cycle(section(CREDIT)), Some(today + 1));
+}
+
+#[test]
+fn the_closing_difference_is_what_the_bank_has_over_the_computed_balance() {
+    let (session, _) = with_year("operating", &year_json(true, false));
+    let account = AccountId::new(CHECKING.parse().unwrap());
+    let bank = |minor| oeconomicae_money::Money::new(minor, oeconomicae_money::CurrencyCode::BRL);
+    // The account opens with 1.500,00 and nothing has settled.
+    let difference = |minor| session.closing_difference(account, 0, bank(minor)).unwrap();
+    assert_eq!(difference(148_750), bank(-1_250));
+    assert_eq!(difference(150_000), bank(0));
+}

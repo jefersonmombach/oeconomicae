@@ -51,7 +51,8 @@ SHOULD, say so and why in the PR.
    on the device). Business rules live in Rust; database functions only write
    atomically and enforce invariants.
 9. **Layers.** A crate depends only on lower layers; nothing below `ui-egui` uses `egui`, `eframe`,
-   `winit` or `rfd`. Register every new crate in `xtask/src/layers.rs` and give it
+   `winit` or `rfd`, and `ui-egui` uses `storage` only through `engine` (its tests may use it
+   directly). Register every new crate in `xtask/src/layers.rs` and give it
    `[lints] workspace = true`. `cargo xtask layers` checks this.
 10. **The UI is thin.** Panels change state only through `Session::dispatch` (the command
     registry in `crates/engine/src/commands.rs`). Colours and sizes come from `theme::Tokens`.
@@ -110,7 +111,8 @@ crates/model     L1  configuration (MoneyAccount, Section, RecurringTemplate), F
                      Statement, Adjustment, typed UUID ids
 crates/analytics L2  balance, budget_status, entry/budget cycle, cycle_totals (the cycle view's numbers),
                      report (sections and items as inflows/outflows), balance_history,
-                     movements (an account's statement with running balance)
+                     movements (an account's statement with running balance), card_statement (a
+                     card's items and total in a cycle)
 crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / browser fetch),
                      SupabaseClient (password sign-in, sign-up, refresh, sign-out, the theme
                      and font size in the Auth profile, PostgREST,

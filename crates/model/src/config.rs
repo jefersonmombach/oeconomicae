@@ -78,6 +78,18 @@ pub enum Settlement {
     OnStatementPayment,
 }
 
+impl Settlement {
+    /// The cycle whose budget and statement a spending made in cycle `current` counts in: the
+    /// next one for a card, whose statement is still open, `current` itself otherwise. It may be
+    /// past the year's last cycle.
+    pub fn spending_cycle(self, current: usize) -> usize {
+        match self {
+            Self::OnStatementPayment => current.saturating_add(1),
+            Self::OnExecute | Self::Immediate => current,
+        }
+    }
+}
+
 /// A block of the spreadsheet; its behaviour comes only from these attributes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {

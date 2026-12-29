@@ -559,11 +559,8 @@ fn close_cycle(session: &mut Session, params: &Value) -> Result<Value, EngineErr
     if !is_checking {
         return Err(invalid("account: escolha uma conta corrente"));
     }
-    let data = session.year_data().ok_or(EngineError::NoFiscalYear)?;
-    let computed = oeconomicae_analytics::balance(year, &data.records(), account, index)?;
-    let difference = bank
-        .checked_sub(computed)
-        .map_err(oeconomicae_model::ModelError::from)?;
+    let computed = session.balance(account, index)?;
+    let difference = session.closing_difference(account, index, bank)?;
     if !difference.is_zero() && reason.is_none() {
         return Err(invalid(format!(
             "o saldo do banco difere do calculado (R$ {}) em R$ {}; informe o motivo para \

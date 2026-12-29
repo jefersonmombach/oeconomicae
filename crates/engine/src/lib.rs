@@ -33,8 +33,9 @@ pub use ids::{IdSource, SequentialIds};
 use oeconomicae_analytics::{AnalyticsError, Records};
 /// The cycle view's numbers.
 pub use oeconomicae_analytics::{
-    BalanceHistory, BudgetStatus, Column, CycleTotals, ItemReport, Movement, MovementKind, Period,
-    Report, Reserve, SectionReport, SubsheetTotal, Totals,
+    BalanceHistory, BudgetStatus, CardStatement, Column, CycleTotals, ItemReport, Movement,
+    MovementKind, Period, Report, Reserve, SectionReport, SubsheetTotal, Totals, statement_amount,
+    statement_total,
 };
 use oeconomicae_model::{
     AccountId, Adjustment, Budget, CycleId, Entry, EntryId, FiscalYearBook, FiscalYearId,
@@ -1339,23 +1340,12 @@ impl Session {
         let year = self.fiscal_year()?;
         let calendar = year.calendar();
         let last = calendar.cycles().len().checked_sub(1)?;
-        let today = self.today();
-        let current = calendar.cycle_index_of(today).unwrap_or(
-            if calendar.start().is_some_and(|start| today < start) {
-                0
-            } else {
-                last
-            },
-        );
-        let card = year
+        let current = calendar.default_cycle_index(self.today());
+        let counts_in = year
             .config()
             .section(section)
-            .is_some_and(|s| s.settlement == oeconomicae_model::Settlement::OnStatementPayment);
-        Some(if card {
-            current.saturating_add(1).min(last)
-        } else {
-            current
-        })
+            .map_or(current, |s| s.settlement.spending_cycle(current));
+        Some(counts_in.min(last))
     }
 
     /// The usual closing and due dates of `card`'s statement paid in cycle `cycle` (from the
@@ -1409,6 +1399,33 @@ impl Session {
             &data.records(),
             account,
             through,
+        )?)
+    }
+
+    /// What `bank`, the balance the bank shows, has over `account`'s computed balance at the end
+    /// of cycle `cycle`: the adjustment that closing the cycle records.
+    pub fn closing_difference(
+        &self,
+        account: AccountId,
+        cycle: usize,
+        bank: Money,
+    ) -> Result<Money, EngineError> {
+        let computed = self.balance(account, cycle)?;
+        Ok(bank.checked_sub(computed).map_err(ModelError::from)?)
+    }
+
+    /// `card`'s statement paid in cycle `cycle`, its items and their total.
+    pub fn card_statement(
+        &self,
+        card: AccountId,
+        cycle: usize,
+    ) -> Result<CardStatement, EngineError> {
+        let (year, data) = self.year.as_ref().ok_or(EngineError::NoFiscalYear)?;
+        Ok(oeconomicae_analytics::card_statement(
+            year,
+            &data.records(),
+            card,
+            cycle,
         )?)
     }
 

@@ -7,7 +7,7 @@ use oeconomicae_model::{AccountId, AccountKind, FiscalYearBook};
 use oeconomicae_money::Money;
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{default_account, default_cycle, money_cell};
+use crate::cycle::{default_account, money_cell};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -173,7 +173,7 @@ fn statement(
     };
     let period = *state
         .period
-        .get_or_insert_with(|| Period::Cycle(default_cycle(book, today)));
+        .get_or_insert_with(|| Period::Cycle(book.calendar().default_cycle_index(today)));
     let account_name = |id| book.config().account(id).map_or("?", |a| a.name.as_str());
     let period_label = |period: Period| match period {
         Period::Year => format!("Exercício {} inteiro", book.calendar().label()),

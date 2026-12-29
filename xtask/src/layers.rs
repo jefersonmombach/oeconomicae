@@ -50,6 +50,19 @@ pub fn crate_layer(name: &str) -> Option<Layer> {
 const STANDALONE_L0: &[&str] = &["oeconomicae-ofx", "oeconomicae-csv"];
 const FORBIDDEN_BELOW_L6: &[&str] = &["egui", "eframe", "winit", "rfd"];
 
+/// Crates the screens use only through the engine, which re-exports what they need. Their tests
+/// and examples (dev-dependencies) may use them directly.
+const FORBIDDEN_IN_UI: &[&str] = &["oeconomicae-storage"];
+const UI_CRATE: &str = "oeconomicae-ui-egui";
+
+/// A dependency of a workspace crate, as its `Cargo.toml` declares it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Dependency {
+    name: String,
+    /// Used only by tests and examples.
+    dev: bool,
+}
+
 pub fn check_layers() -> Result<(), String> {
     let output = Command::new("cargo")
         .args(["metadata", "--no-deps", "--format-version", "1"])
@@ -67,11 +80,22 @@ pub fn check_layers() -> Result<(), String> {
         .map_err(|e| format!("cargo metadata stdout was not valid UTF-8: {e}"))?;
 
     let packages = parse_workspace_packages(&json)?;
+    let errors = violations(&packages);
+    if errors.is_empty() {
+        println!("layers: OK ({} workspace crates checked)", packages.len());
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+/// What in `packages` (each crate's dependencies) breaks the layers.
+fn violations(packages: &HashMap<String, Vec<Dependency>>) -> Vec<String> {
     let workspace_names: HashSet<String> = packages.keys().cloned().collect();
 
     let mut errors = Vec::new();
 
-    for (pkg, deps) in &packages {
+    for (pkg, deps) in packages {
         if pkg == "xtask" {
             continue;
         }
@@ -82,7 +106,13 @@ pub fn check_layers() -> Result<(), String> {
             continue;
         };
 
-        for dep in deps {
+        for Dependency { name: dep, dev } in deps {
+            if pkg == UI_CRATE && !dev && FORBIDDEN_IN_UI.contains(&dep.as_str()) {
+                errors.push(format!(
+                    "layer violation: `{pkg}` may use `{dep}` only through the engine"
+                ));
+            }
+
             if pkg_layer < Layer::L6 && FORBIDDEN_BELOW_L6.contains(&dep.as_str()) {
                 errors.push(format!(
                     "layer violation: `{pkg}` ({pkg_layer:?}) may not depend on UI crate `{dep}`"
@@ -111,17 +141,12 @@ pub fn check_layers() -> Result<(), String> {
         }
     }
 
-    if errors.is_empty() {
-        println!("layers: OK ({} workspace crates checked)", packages.len());
-        Ok(())
-    } else {
-        Err(errors.join("\n"))
-    }
+    errors
 }
 
 /// Minimal parser for `cargo metadata --no-deps --format-version 1` extracting
-/// each package's `name` and `dependencies[].name`.
-fn parse_workspace_packages(json: &str) -> Result<HashMap<String, Vec<String>>, String> {
+/// each package's `name` and its dependencies' `name` and `kind`.
+fn parse_workspace_packages(json: &str) -> Result<HashMap<String, Vec<Dependency>>, String> {
     let packages_key = "\"packages\":[";
     let start = json
         .find(packages_key)
@@ -145,7 +170,7 @@ fn parse_workspace_packages(json: &str) -> Result<HashMap<String, Vec<String>>, 
         let obj = &json[i..=obj_end];
         let name = extract_top_level_string(obj, "name")
             .ok_or_else(|| "package object missing `name`".to_string())?;
-        let deps = extract_dependency_names(obj);
+        let deps = extract_dependencies(obj);
         result.insert(name, deps);
         i = obj_end + 1;
     }
@@ -227,7 +252,7 @@ fn extract_top_level_string(obj: &str, key: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
-fn extract_dependency_names(pkg_obj: &str) -> Vec<String> {
+fn extract_dependencies(pkg_obj: &str) -> Vec<Dependency> {
     let key = "\"dependencies\":[";
     let Some(start) = pkg_obj.find(key) else {
         return Vec::new();
@@ -237,20 +262,47 @@ fn extract_dependency_names(pkg_obj: &str) -> Vec<String> {
         return Vec::new();
     };
     let arr = &pkg_obj[arr_open + 1..arr_end];
-    let mut names = Vec::new();
+    let mut dependencies = Vec::new();
     let mut idx = 0usize;
     let bytes = arr.as_bytes();
     while idx < bytes.len() {
         if bytes[idx] == b'{'
             && let Ok(end) = find_matching_brace(bytes, idx)
         {
-            if let Some(name) = extract_top_level_string(&arr[idx..=end], "name") {
-                names.push(name);
+            let dep = &arr[idx..=end];
+            if let Some(name) = extract_top_level_string(dep, "name") {
+                let dev = extract_top_level_string(dep, "kind").as_deref() == Some("dev");
+                dependencies.push(Dependency { name, dev });
             }
             idx = end + 1;
             continue;
         }
         idx += 1;
     }
-    names
+    dependencies
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What `cargo metadata` says of the UI crate with `storage` as a dependency of `kind`.
+    fn ui_using_storage(kind: &str) -> Vec<String> {
+        let json = format!(
+            r#"{{"packages":[
+                {{"name":"oeconomicae-storage","dependencies":[]}},
+                {{"name":"oeconomicae-ui-egui","dependencies":[
+                    {{"name":"oeconomicae-storage","req":"*","kind":{kind},"features":[]}}]}}
+            ]}}"#
+        );
+        violations(&parse_workspace_packages(&json).unwrap())
+    }
+
+    #[test]
+    fn the_screens_use_storage_only_in_their_tests() {
+        assert_eq!(ui_using_storage(r#""dev""#), Vec::<String>::new());
+        let errors = ui_using_storage("null");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].contains("only through the engine"));
+    }
 }

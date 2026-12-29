@@ -32,7 +32,7 @@ fn demo() -> Session {
 fn the_table_follows_the_spreadsheet() {
     let session = demo();
     let book = session.fiscal_year().unwrap();
-    assert_eq!(default_cycle(book, session.today()), 0);
+    assert_eq!(book.calendar().default_cycle_index(session.today()), 0);
     let account = default_account(book).unwrap();
     assert_eq!(
         book.config().account(account).unwrap().name,
@@ -133,15 +133,6 @@ fn executado_records_today_inside_the_viewed_cycle() {
     assert_eq!(execute_date(cycle, d(2027, 2, 1)), d(2027, 2, 1));
     assert_eq!(execute_date(cycle, d(2027, 1, 10)), d(2027, 1, 24));
     assert_eq!(execute_date(cycle, d(2027, 3, 5)), d(2027, 2, 23));
-}
-
-#[test]
-fn the_default_cycle_outside_the_year_is_its_first_or_last() {
-    let session = demo();
-    let book = session.fiscal_year().unwrap();
-    assert_eq!(default_cycle(book, d(2020, 1, 1)), 0);
-    assert_eq!(default_cycle(book, d(2030, 1, 1)), 11);
-    assert_eq!(default_cycle(book, d(2027, 2, 1)), 1);
 }
 
 #[test]

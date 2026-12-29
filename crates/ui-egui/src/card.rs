@@ -8,7 +8,9 @@
 
 use std::cmp::Ordering;
 
-use oeconomicae_engine::{Session, Value, json};
+use oeconomicae_engine::{
+    CardStatement, EngineError, Session, Value, json, statement_amount, statement_total,
+};
 use oeconomicae_model::{
     AccountId, Direction, Entry, EntryId, FiscalYearBook, Flow, Section, Settlement, Statement,
     YearState,
@@ -16,9 +18,7 @@ use oeconomicae_model::{
 use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
-use crate::cycle::{
-    EntryDraft, date_field, default_cycle, execute_date, hover_authorship, sort_key,
-};
+use crate::cycle::{EntryDraft, date_field, execute_date, hover_authorship, sort_key};
 use crate::format;
 use crate::theme::Tokens;
 
@@ -61,51 +61,26 @@ pub fn default_card(session: &Session) -> Option<AccountId> {
 }
 
 /// `card`'s statement paid in cycle `cycle`.
-pub fn statement_view(session: &Session, card: AccountId, cycle: usize) -> StatementView {
-    let mut items = Vec::new();
-    let mut statement = None;
-    if let (Some(book), Some(data)) = (session.fiscal_year(), session.year_data()) {
-        let config = book.config();
-        for section in config
-            .sections
-            .iter()
-            .filter(|s| s.means == card && s.settlement == Settlement::OnStatementPayment)
-        {
-            items.extend(session.entries_in(section.id, cycle));
-        }
-        statement = data
-            .statements
-            .iter()
-            .find(|s| s.card() == card && s.cycle() == cycle)
-            .copied();
-    }
-    items.sort_by_key(|e| (e.date, e.id));
-    let zero = Money::zero(CurrencyCode::BRL);
-    let sum = |filter: &dyn Fn(&Entry) -> bool| {
-        items.iter().filter(|e| filter(e)).fold(zero, |total, e| {
-            total.checked_add(signed_amount(e)).unwrap_or(total)
-        })
-    };
-    StatementView {
+pub fn statement_view(
+    session: &Session,
+    card: AccountId,
+    cycle: usize,
+) -> Result<StatementView, EngineError> {
+    let CardStatement {
         statement,
-        total: sum(&|_| true),
-        checked: sum(&|e| e.checked),
-        checked_count: items.iter().filter(|e| e.checked).count(),
-        default_dates: session.default_statement(card, cycle),
         items,
-    }
-}
-
-/// What the item adds to the statement, as its row shows it: the settled amount once paid, the
-/// planned one before; negative for a refund.
-fn signed_amount(entry: &Entry) -> Money {
-    let amount = entry.settled().map_or(entry.planned, |s| s.amount);
-    match entry.flow {
-        Flow::Out => amount,
-        Flow::In => amount
-            .checked_neg()
-            .unwrap_or(Money::zero(CurrencyCode::BRL)),
-    }
+        total,
+        checked,
+        checked_count,
+    } = session.card_statement(card, cycle)?;
+    Ok(StatementView {
+        statement,
+        items,
+        total,
+        checked,
+        checked_count,
+        default_dates: session.default_statement(card, cycle),
+    })
 }
 
 /// The column the items are ordered by.
@@ -139,7 +114,7 @@ impl ItemOrder {
         let ordering = match self.column {
             SortColumn::Date => a.date.cmp(&b.date),
             SortColumn::Description => sort_key(&a.description).cmp(&sort_key(&b.description)),
-            SortColumn::Amount => signed_amount(a).cmp(&signed_amount(b)),
+            SortColumn::Amount => statement_amount(a).ok().cmp(&statement_amount(b).ok()),
         };
         let ordering = if self.descending {
             ordering.reverse()
@@ -167,8 +142,9 @@ fn matches(entry: &Entry, search: &str) -> bool {
         return true;
     }
     let number = search.strip_prefix("r$").unwrap_or(search).trim_start();
-    if !number.is_empty() {
-        let amount = signed_amount(entry);
+    if !number.is_empty()
+        && let Ok(amount) = statement_amount(entry)
+    {
         let shown = format::amount(amount);
         if shown.contains(number)
             || shown.replace('.', "").contains(number)
@@ -376,7 +352,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
     let today = session.today();
     let cycle = *state
         .cycle
-        .get_or_insert_with(|| default_cycle(&book, today));
+        .get_or_insert_with(|| book.calendar().default_cycle_index(today));
     let Some(range) = book.calendar().cycles().get(cycle).copied() else {
         state.cycle = None;
         return;
@@ -433,7 +409,13 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
     }
     ui.add_space(6.0);
 
-    let view = statement_view(session, card, cycle);
+    let view = match statement_view(session, card, cycle) {
+        Ok(view) => view,
+        Err(err) => {
+            ui.colored_label(tokens.status_offline, session.explain(&err));
+            return;
+        }
+    };
     egui::ScrollArea::both().show(ui, |ui| {
         statement_header(ui, session, state, tokens, &view, card, cycle, editable);
         ui.add_space(6.0);
@@ -595,9 +577,8 @@ fn items(
     let listed = listed_items(&view.items, &state.search, state.order);
     if !state.search.trim().is_empty() {
         let zero = Money::zero(CurrencyCode::BRL);
-        let sum = listed.iter().fold(zero, |sum, e| {
-            sum.checked_add(signed_amount(e)).unwrap_or(sum)
-        });
+        let sum = statement_total(zero, listed.iter().copied())
+            .map_or_else(|_| "?".to_string(), format::amount);
         let text = if listed.is_empty() {
             "Nenhum item encontrado na busca.".to_string()
         } else {
@@ -605,7 +586,7 @@ fn items(
                 "Busca: {} de {} itens · R$ {}",
                 listed.len(),
                 view.items.len(),
-                format::amount(sum)
+                sum
             )
         };
         ui.colored_label(tokens.text_muted, text);

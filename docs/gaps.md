@@ -294,7 +294,7 @@ an operating year once every cycle is closed ("Encerrar exercício" in Configura
 confirmation; command `year.close`, function `close_fiscal_year`, migration `0013_close_year`).
 It is the last state: the year is only read, does not reopen, and still hands its closing balances
 to the next one. Tests in `close_year.test.sql` and the `close_year.rs` of the engine and the UI.
-The migration waits for the owner's approval to be applied to the live project.
+Applied to the live project on 2026-12-29.
 
 ## Later
 

@@ -72,6 +72,8 @@ pub enum ModelError {
     YearsNotContiguous,
     /// A year reopens only until its last cycle ends.
     YearOver(CivilDate),
+    /// A year closes only once every cycle is closed; this many are open.
+    OpenCycles(usize),
     /// A reopened year keeps every cycle and its first day; new cycles go after the last.
     CyclesFrozen,
     /// A reopened year's records use this account: only its name may change.
@@ -195,6 +197,14 @@ impl fmt::Display for ModelError {
                 f,
                 "o exercício terminou em {}; só é possível reabri-lo até o fim do último ciclo",
                 end.to_br_string()
+            ),
+            Self::OpenCycles(1) => write!(
+                f,
+                "o exercício ainda tem 1 ciclo aberto; feche-o antes de encerrar"
+            ),
+            Self::OpenCycles(open) => write!(
+                f,
+                "o exercício ainda tem {open} ciclos abertos; feche-os antes de encerrar"
             ),
             Self::CyclesFrozen => write!(
                 f,

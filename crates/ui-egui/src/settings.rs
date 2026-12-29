@@ -27,6 +27,8 @@ pub struct SettingsState {
     pub account: Option<AccountDraft>,
     pub section: Option<SectionDraft>,
     pub template: Option<TemplateDraft>,
+    /// Closing the year waits for a confirmation.
+    pub closing: bool,
     pub error: Option<String>,
 }
 
@@ -68,6 +70,19 @@ pub fn start_note(label: i32, previous: Option<i32>, open_cycles: Option<usize>)
         ),
         None => format!("Carregando {previous}…"),
     })
+}
+
+/// What closing a year does or, with `open_cycles` still open, what it waits for.
+pub fn close_note(open_cycles: usize) -> String {
+    match open_cycles {
+        0 => "Todos os ciclos estão fechados: o exercício já pode ser encerrado. Depois disso \
+              ele fica só para consulta e não reabre."
+            .to_string(),
+        1 => "Para encerrar o exercício, feche o ciclo que ainda está aberto.".to_string(),
+        open => {
+            format!("Para encerrar o exercício, feche os {open} ciclos que ainda estão abertos.")
+        }
+    }
 }
 
 /// True when the account with id `id` (as text) opens with the previous year's closing.
@@ -448,6 +463,15 @@ fn year(
         }
     } else if book.state() == YearState::Reopened {
         reopened(ui, session, state, tokens, book, owner);
+    } else if book.state() == YearState::Closed {
+        ui.colored_label(
+            tokens.text_muted,
+            "Exercício encerrado: os lançamentos e a configuração ficam só para consulta.",
+        );
+        if owner && state.copy.is_none() && ui.button("Copiar para o próximo exercício").clicked()
+        {
+            state.copy = Some(YearDraft::next_after(book));
+        }
     } else {
         ui.colored_label(
             tokens.text_muted,
@@ -471,14 +495,27 @@ fn year(
                 {
                     state.copy = Some(YearDraft::next_after(book));
                 }
+                match session.check_enabled("year.close") {
+                    Ok(_) => {
+                        if ui.button("Encerrar exercício").clicked() {
+                            state.closing = true;
+                        }
+                    }
+                    Err(err) => {
+                        ui.add_enabled(false, egui::Button::new("Encerrar exercício"))
+                            .on_disabled_hover_text(session.explain(&err));
+                    }
+                }
             });
             ui.colored_label(
                 tokens.text_muted,
                 "Reabrir pausa os lançamentos até a operação ser retomada; o que já tem lançamentos \
                  não muda de comportamento.",
             );
+            ui.colored_label(tokens.text_muted, close_note(session.open_cycles()));
         }
     }
+    confirm_close(ui, session, state, tokens, book);
     if let Some(mut draft) = state.copy.take() {
         let mut keep = true;
         egui::Frame::group(ui.style())
@@ -511,6 +548,49 @@ fn year(
     accounts(ui, session, state, tokens, book, editable);
     sections(ui, session, state, tokens, book, editable);
     templates(ui, session, state, tokens, book, editable);
+}
+
+/// Asks before closing the year, which cannot be undone.
+fn confirm_close(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut SettingsState,
+    tokens: Tokens,
+    book: &FiscalYearBook,
+) {
+    if !state.closing {
+        return;
+    }
+    // Another year may have been opened, or this one changed, since the dialog opened.
+    if session.check_enabled("year.close").is_err() {
+        state.closing = false;
+        return;
+    }
+    let label = book.calendar().label();
+    let modal = egui::Modal::new(egui::Id::new("confirm_close_year")).show(ui.ctx(), |ui| {
+        ui.set_max_width(360.0);
+        ui.heading(format!("Encerrar o exercício {label}?"));
+        ui.add_space(6.0);
+        ui.label(
+            "Ele fica só para consulta: ninguém lança nele, e ele não reabre para ajustes nem \
+             recebe ciclos novos.",
+        );
+        ui.colored_label(tokens.over_budget, "Esta ação não pode ser desfeita.");
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let cancel = ui.button("Cancelar").clicked();
+            let confirm = ui.button(format!("Encerrar {label}")).clicked();
+            (cancel, confirm)
+        })
+        .inner
+    });
+    let (cancel, confirm) = modal.inner;
+    if confirm {
+        state.closing = false;
+        send(session, state, "year.close", Ok(json!({})));
+    } else if cancel || modal.should_close() {
+        state.closing = false;
+    }
 }
 
 /// A year reopened to adjust its configuration: what may change, and the way back to operation.

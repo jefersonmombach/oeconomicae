@@ -57,7 +57,7 @@ No Android app.
   household. Every change records who made it, when, and the previous value.
 - `FiscalYear`: a year's set of cycles (the 2027 year starts with the first 2027 cycle,
   24-Dez-2026). States: **configuring** → **operating** → **closed**. It moves to operating only
-  when its configuration is complete; it is created as a copy of the previous year's
+  when its configuration is complete, and to closed, for good, only when every cycle is closed; it is created as a copy of the previous year's
   configuration.
 - `Cycle`: start and end date. Cycles of a fiscal year are contiguous and do not overlap; every
   date maps to exactly one cycle. States: open → closed.
@@ -203,6 +203,7 @@ None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › 
 
 ## Revision history
 
+- 2026-12-29: closing a fiscal year: `year.close`, `Session::open_cycles`.
 - 2026-12-29: the Saúde screen: `health.check`, `Session::service_health`,
   `Clock::now_unix_millis`, `PageProbe`.
 - 2026-12-06: records keep their cycle (`Entry.cycle`, `Transfer::cycle`, `Adjustment::cycle`,

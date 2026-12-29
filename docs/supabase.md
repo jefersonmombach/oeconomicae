@@ -29,7 +29,7 @@ model; the requirements are `docs/sheets/gemini.md` §2.
 - **Database:** the schema, policies, triggers and functions below exist as migrations in
   `supabase/migrations/`, tested with pgTAP against a local stack (`supabase/tests/database/`).
   Migrations 0001–0007 were applied to the live project on 2026-12-04, 0008–0009 on 2026-12-05
-  0010–0011 on 2026-12-06 and 0012 on 2026-12-10, with the owner's approval; its schema matches the local stack's. After sign-in the app reads the fiscal year that
+  0010–0011 on 2026-12-06 and 0012 on 2026-12-10, with the owner's approval; 0013 is not applied to it yet. After sign-in the app reads the fiscal year that
   holds today (`load_year`: one request, child tables embedded, `NUMERIC` columns cast to
   `text`); writing goes through the row codec (`RowWriter`, amounts sent as decimal strings),
   and the configuration commands (G19) write through it; record commands come with G10.
@@ -68,7 +68,7 @@ which the Data API does not expose.
 |---|---|
 | `households`, `household_members` | the family and its users (`user_id`, role `owner` or `member`, `email`) |
 | `household_invites` | pending invitations: household, e-mail (lower case), who invited; written only by the functions below |
-| `fiscal_years` | label, state (`configuring`, `operating`, `closed`), `copied_from` year |
+| `fiscal_years` | label, state (`configuring`, `operating`, `reopened`, `closed`), `copied_from` year |
 | `cycles` | start and end dates; `closed_at`, `bank_account_id` and `bank_balance`, set by `close_cycle` |
 | `money_accounts` | name, kind (`checking`, `card`), `closing_day`, `due_day` and `paid_from_account_id` (cards only), opening balance |
 | `sections` | name, `position`, `display`, `direction`, `means_account_id`, `settlement`, default `budget` (null = no budget), `installments_allowed` |
@@ -157,6 +157,10 @@ state or touch several rows; each runs in one transaction.
   itself), that no record is dated after its last cycle and that a later year starts the day
   after it ends (0010), and moves it back to `operating`. Nothing is carried from the previous
   year again.
+- `close_fiscal_year(year)`: moves an operating year with every cycle closed to `closed`, its last
+  state (0013): the guards refuse any change to it and it does not reopen. The next year starts
+  from it as from an operating one. Owner only (the `fiscal_years_access` trigger); security
+  definer, checks membership.
 - `create_fiscal_year(household, year, label, cycles)`: a new year in `configuring` with its
   cycles (`[{id, start_date, end_date}]`, at least one), in one transaction. Ids come from the
   client.
@@ -183,8 +187,7 @@ state or touch several rows; each runs in one transaction.
   Security definer, checks membership. Returns the difference.
 
 A card purchase made before the year (paid in it) goes in the cycle of the statement that pays
-it, with its own date. Users cannot write `continues`. Not done yet: closing a fiscal year as a
-state of its own.
+it, with its own date. Users cannot write `continues`.
 
 ## Migrations
 
@@ -209,6 +212,7 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-29: 0013: `close_fiscal_year` (not on the live project yet).
 - 2026-12-10: 0012 applied to the live project (through the SQL Editor).
 - 2026-12-10: 0012: a reopened year's account in use corrects its typed opening balance while
   the first cycle is open.

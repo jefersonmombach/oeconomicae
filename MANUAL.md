@@ -342,6 +342,10 @@ flowchart LR
   recorrentes do N, para ajustar.
 - Os saldos iniciais do N+1 são os saldos finais calculados do N. Ninguém digita esses valores.
   Por isso o N+1 só começa com todos os ciclos do N fechados.
+- **Encerrar exercício** (só o dono, em **Configurações**) fica disponível quando todos os ciclos do
+  exercício estão fechados. O app pede confirmação, porque não dá para desfazer: o exercício fica
+  só para consulta e não reabre para ajustes. Encerrar o N não é necessário para iniciar o N+1, e
+  pode ser feito antes ou depois.
 - Uma compra feita no fim do N e paga numa fatura do N+1 é lançada no N+1, com a data da compra.
 
 ## 9. Preferências e saúde do app
@@ -368,7 +372,7 @@ As medidas são só deste aparelho e somem ao fechar ou recarregar o app.
 |---|---|---|
 | Lançamentos, transferências, orçamentos, faturas, parcelamentos | sim | sim |
 | Gerar lançamentos recorrentes do ciclo | sim | sim |
-| Configurar exercícios (contas, seções, ciclos, recorrentes, iniciar, reabrir, copiar) | sim | não |
+| Configurar exercícios (contas, seções, ciclos, recorrentes, iniciar, reabrir, encerrar, copiar) | sim | não |
 | Fechar ciclos | sim | não |
 | Convidar, cancelar convite, remover membros | sim | não |
 

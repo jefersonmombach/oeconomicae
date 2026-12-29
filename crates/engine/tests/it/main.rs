@@ -8,6 +8,7 @@ mod boundary;
 #[cfg(test)]
 mod cards;
 #[cfg(test)]
+mod close_year;
 mod commands;
 #[cfg(test)]
 mod config;

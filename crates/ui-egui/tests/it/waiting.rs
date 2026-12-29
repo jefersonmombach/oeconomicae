@@ -66,7 +66,7 @@ impl TokenStore for Saved {
 
 /// Operating year 2027 in one cycle, with a Débito section and a card whose statement has the
 /// purchase "Mercado", checked or not.
-fn year(checked: bool) -> String {
+pub fn year(checked: bool) -> String {
     json!([{
         "id": YEAR, "household_id": HOUSEHOLD, "label": 2027, "state": "operating",
         "cycles": [{"id": CYCLE, "start_date": "2026-12-24", "end_date": "2027-01-27"}],
@@ -108,7 +108,7 @@ fn years() -> String {
     .to_string()
 }
 
-struct App {
+pub struct App {
     harness: Harness<'static, OeconomicaeApp>,
     server: Arc<Held>,
 }
@@ -140,6 +140,11 @@ impl App {
 
     /// Signed in with the year loaded, on `screen`.
     fn on(screen: &str) -> Self {
+        Self::on_year(screen, &year(false))
+    }
+
+    /// As `on`, with `year` loaded.
+    pub fn on_year(screen: &str, year: &str) -> Self {
         let mut app = Self::starting();
         app.answer(
             200,
@@ -154,7 +159,8 @@ impl App {
                         "email": "ana@example.test", "created_at": "2026-12-01T10:00:00+00:00"}]}])
             .to_string(),
         );
-        app.reload(false);
+        app.answer(200, &years());
+        app.answer(200, year);
         assert_eq!(app.waiting(), None);
         app.click(Role::Button, Some(screen));
         app.server.sent.lock().unwrap().clear();
@@ -184,7 +190,7 @@ impl App {
     }
 
     /// Clicks with the pointer the first widget with `role` (and `label`).
-    fn click(&mut self, role: Role, label: Option<&str>) {
+    pub fn click(&mut self, role: Role, label: Option<&str>) {
         self.harness
             .query_all_by_role(role)
             .find(|node| label.is_none() || node.accesskit_node().label().as_deref() == label)
@@ -195,6 +201,20 @@ impl App {
 
     fn sent(&self) -> usize {
         self.server.sent.lock().unwrap().len()
+    }
+
+    /// The addresses of the requests sent since the screen opened.
+    pub fn sent_urls(&self) -> Vec<String> {
+        let sent = self.server.sent.lock().unwrap();
+        sent.iter().map(|request| request.url.clone()).collect()
+    }
+
+    /// Whether the button `label` is there and, if so, enabled.
+    pub fn button(&self, label: &str) -> Option<bool> {
+        self.harness
+            .query_all_by_label(label)
+            .find(|node| node.accesskit_node().role() == Role::Button)
+            .map(|node| !node.accesskit_node().is_disabled())
     }
 
     /// What the lock says, when the app is locked.
@@ -208,7 +228,7 @@ impl App {
             })
     }
 
-    fn shows(&self, text: &str) -> bool {
+    pub fn shows(&self, text: &str) -> bool {
         self.harness.query_all_by_label_contains(text).count() > 0
     }
 

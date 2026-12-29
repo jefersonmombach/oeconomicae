@@ -18,6 +18,7 @@ pub enum YearState {
     /// configuration: entries wait until it resumes, and what the records already use keeps its
     /// behaviour ([`crate::InUse`]). Open cycles change their dates; new ones go after the last.
     Reopened,
+    /// Over for good, every cycle closed: nothing changes any more, and it does not reopen.
     Closed,
 }
 
@@ -125,8 +126,13 @@ impl FiscalYearBook {
         Ok(())
     }
 
-    pub fn close(&mut self) -> Result<(), ModelError> {
+    /// Closes an operating year for good, once none of its cycles is open: `open_cycles` is how
+    /// many still are (the caller knows which ones closed; the book does not).
+    pub fn close(&mut self, open_cycles: usize) -> Result<(), ModelError> {
         self.require(YearState::Operating, "close the year")?;
+        if open_cycles > 0 {
+            return Err(ModelError::OpenCycles(open_cycles));
+        }
         self.state = YearState::Closed;
         Ok(())
     }

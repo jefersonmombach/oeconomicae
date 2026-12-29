@@ -157,8 +157,42 @@ fn configuration_is_frozen_once_the_year_operates() {
         year.start(),
         Err(ModelError::WrongYearState { .. })
     ));
-    year.close().unwrap();
+}
+
+#[test]
+fn a_year_closes_only_while_operating_and_with_every_cycle_closed() {
+    let mut year = FiscalYearBook::configuring(
+        HouseholdId::from_u128(1),
+        calendar_2027(),
+        spreadsheet_config(),
+    );
+    assert!(matches!(
+        year.close(0),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    year.start().unwrap();
+    assert_eq!(year.close(2), Err(ModelError::OpenCycles(2)));
+    assert_eq!(year.state(), YearState::Operating);
+
+    year.reopen(d(2027, 1, 10)).unwrap();
+    assert!(matches!(
+        year.close(0),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    year.resume().unwrap();
+
+    year.close(0).unwrap();
     assert_eq!(year.state(), YearState::Closed);
+    // For good: it neither closes again nor reopens, and its configuration stays as it was.
+    assert!(matches!(
+        year.close(0),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    assert!(matches!(
+        year.reopen(d(2027, 1, 10)),
+        Err(ModelError::WrongYearState { .. })
+    ));
+    assert!(year.config_mut().is_err());
 }
 
 #[test]

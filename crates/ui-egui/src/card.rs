@@ -467,8 +467,7 @@ fn confirm_delete(
         return;
     };
     let modal = egui::Modal::new(egui::Id::new("confirm_delete_entry")).show(ui.ctx(), |ui| {
-        // Inside a phone's screen, the dialog's margins included.
-        ui.set_max_width((ui.ctx().content_rect().width() - 40.0).min(360.0));
+        ui.set_max_width(layout::dialog_width(ui.ctx()));
         ui.heading("Excluir lançamento?");
         ui.add_space(6.0);
         let sign = if entry.flow == Flow::In { "-" } else { "" };
@@ -486,12 +485,12 @@ fn confirm_delete(
         }
         ui.colored_label(tokens.over_budget, "Esta ação não pode ser desfeita.");
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
+        let narrow = layout::is_narrow(ui.ctx(), tokens);
+        layout::row(ui, narrow, |ui| {
             let cancel = ui.button("Cancelar").clicked();
             let confirm = ui.button("Excluir lançamento").clicked();
             (cancel, confirm)
         })
-        .inner
     });
     let (cancel, confirm) = modal.inner;
     if confirm {
@@ -739,15 +738,6 @@ fn item_rows(
         });
 }
 
-/// A button of an item: small in the table's rows, large enough to touch on a phone.
-fn item_button(ui: &mut egui::Ui, narrow: bool, label: &str) -> bool {
-    if narrow {
-        ui.button(label).clicked()
-    } else {
-        ui.small_button(label).clicked()
-    }
-}
-
 /// What can be done with an item that is not paid.
 fn item_actions(
     ui: &mut egui::Ui,
@@ -757,11 +747,11 @@ fn item_actions(
     narrow: bool,
 ) {
     let id = entry.id.to_string();
-    if item_button(ui, narrow, "Corrigir valor") {
+    if layout::row_button(ui, narrow, "Corrigir valor").clicked() {
         let amount = format::amount(shown_amount(entry));
         state.correcting = Some((id.clone(), amount));
     }
-    if item_button(ui, narrow, "Mover para a próxima fatura") {
+    if layout::row_button(ui, narrow, "Mover para a próxima fatura").clicked() {
         send(
             session,
             state,
@@ -769,7 +759,7 @@ fn item_actions(
             Ok(json!({"id": id})),
         );
     }
-    if item_button(ui, narrow, "Excluir") {
+    if layout::row_button(ui, narrow, "Excluir").clicked() {
         state.deleting = Some(entry.id);
     }
 }
@@ -783,11 +773,11 @@ fn correction_buttons(
     text: String,
     narrow: bool,
 ) {
-    if item_button(ui, narrow, "Salvar") {
+    if layout::row_button(ui, narrow, "Salvar").clicked() {
         let params = correction_params(entry, &text);
         send(session, state, "entry.update", params);
     }
-    if !item_button(ui, narrow, "Cancelar") {
+    if !layout::row_button(ui, narrow, "Cancelar").clicked() {
         state.correcting = Some((entry.id.to_string(), text));
     }
 }
@@ -801,10 +791,9 @@ fn item_list(
     listed: &[&Entry],
     editable: bool,
 ) {
-    let height = layout::touch_height(ui, tokens);
     ui.colored_label(tokens.text_muted, "Ordenar por");
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = height;
+    layout::row(ui, true, |ui| {
+        layout::touchable(ui, true, tokens);
         for (column, title) in [
             (SortColumn::Date, "Data"),
             (SortColumn::Description, "Descrição"),
@@ -874,9 +863,8 @@ fn item_row(
     if !open {
         return;
     }
-    let height = layout::touch_height(ui, tokens);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().interact_size.y = height;
+    layout::row(ui, true, |ui| {
+        layout::touchable(ui, true, tokens);
         match state.correcting.take() {
             Some((editing, mut text)) if editing == id => {
                 let label = ui.label("Valor (R$)");
@@ -1037,7 +1025,9 @@ fn purchase_form(
     egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
-            egui::Grid::new("purchase_form").show(ui, |ui| {
+            let narrow = layout::is_narrow(ui.ctx(), tokens);
+            let tight = layout::is_tight(ui, narrow);
+            layout::grid(ui, egui::Grid::new("purchase_form"), tight, |ui| {
                 section_row(ui, "purchase_section", &sections, &mut draft.section);
                 let direction = sections
                     .iter()
@@ -1049,7 +1039,7 @@ fn purchase_form(
                     Some(Direction::Out) | None => draft.flow = Flow::Out,
                     Some(Direction::Both) => {
                         ui.label("Tipo");
-                        ui.horizontal(|ui| {
+                        layout::row(ui, narrow, |ui| {
                             ui.radio_value(&mut draft.flow, Flow::Out, "Compra");
                             ui.radio_value(&mut draft.flow, Flow::In, "Estorno");
                         });
@@ -1072,7 +1062,7 @@ fn purchase_form(
                 .labelled_by(label.id);
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 if ui.button("Lançar compra").clicked() {
                     match draft.command() {
                         Ok((id, params)) => send(session, state, id, Ok(params)),
@@ -1107,7 +1097,9 @@ fn installment_form(
     egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
-            egui::Grid::new("installment_form").show(ui, |ui| {
+            let narrow = layout::is_narrow(ui.ctx(), tokens);
+            let tight = layout::is_tight(ui, narrow);
+            layout::grid(ui, egui::Grid::new("installment_form"), tight, |ui| {
                 section_row(ui, "installment_section", &sections, &mut draft.section);
                 ui.label("Descrição");
                 ui.text_edit_singleline(&mut draft.description);
@@ -1126,7 +1118,7 @@ fn installment_form(
                 tokens.text_muted,
                 "Cada parcela vai para uma fatura; a diferença de centavos fica na primeira.",
             );
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 if ui.button("Lançar parcelas").clicked() {
                     send(session, state, "installment.add", draft.params());
                 }

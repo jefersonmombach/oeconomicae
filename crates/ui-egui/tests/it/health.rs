@@ -57,13 +57,12 @@ fn click(harness: &mut Harness<'static, OeconomicaeApp>, label: &str) {
     harness.run_steps(4);
 }
 
-#[test]
-fn health_is_told_before_signing_in_and_says_what_fails() {
-    let server = Arc::new(SiteOnly::default());
+/// The app at the login screen, in a window `width` wide.
+fn at_login(server: Arc<SiteOnly>, width: f32) -> Harness<'static, OeconomicaeApp> {
     let mut launch = AppLaunchConfig::new(
         Arc::new(FixedClock(CivilDate::new(2027, 3, 10).unwrap())),
         Arc::new(SequentialIds::default()),
-        server.clone(),
+        server,
     );
     launch.supabase_config = Ok(Some(SupabaseConfig {
         url: "https://demo.supabase.test".to_string(),
@@ -72,12 +71,33 @@ fn health_is_told_before_signing_in_and_says_what_fails() {
     launch.site_url = Some("./".to_string());
     launch.page_probe = Some(Arc::new(Page));
     let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 700.0))
+        .with_size(egui::vec2(width, 700.0))
         .build_ui_state(
             |ui, app: &mut OeconomicaeApp| app.show(ui),
             OeconomicaeApp::new(launch),
         );
     harness.run_steps(4);
+    harness
+}
+
+#[test]
+fn on_a_phone_the_checks_and_the_page_fit() {
+    let mut harness = at_login(Arc::default(), 360.0);
+    click(&mut harness, "Saúde do app");
+    crate::narrow::assert_nothing_past_the_edge(&harness);
+    for text in [
+        "Disponibilidade 100% (1 de 1)",
+        "Disponibilidade 0% (0 de 1)",
+        "48,0 MB",
+    ] {
+        assert!(harness.query_all_by_label(text).next().is_some(), "{text}");
+    }
+}
+
+#[test]
+fn health_is_told_before_signing_in_and_says_what_fails() {
+    let server = Arc::new(SiteOnly::default());
+    let mut harness = at_login(server.clone(), 1200.0);
     // Nothing is asked until someone looks.
     assert!(server.asked.lock().unwrap().is_empty());
 

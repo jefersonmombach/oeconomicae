@@ -12,7 +12,8 @@ use oeconomicae_money::Money;
 
 use crate::cycle::date_field;
 use crate::format;
-use crate::forms::{AccountDraft, SectionDraft, TemplateDraft, YearDraft};
+use crate::forms::{AccountDraft, CycleDraft, SectionDraft, TemplateDraft, YearDraft};
+use crate::layout;
 use crate::theme::Tokens;
 
 /// The Configurações screen's forms and its last error.
@@ -158,6 +159,8 @@ fn account_name(accounts: &[MoneyAccount], id: Option<&str>) -> String {
 }
 
 pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, tokens: Tokens) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    let width = ui.available_width();
     let overview = session.overview();
     if !overview.supabase_connected {
         ui.colored_label(
@@ -168,6 +171,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState,
         if let Some(book) = session.fiscal_year().cloned() {
             ui.add_space(12.0);
             egui::ScrollArea::both().show(ui, |ui| {
+                fit_phone(ui, narrow, width);
                 year(ui, session, state, tokens, &book);
             });
         }
@@ -184,6 +188,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState,
     ui.add_space(4.0);
 
     egui::ScrollArea::both().show(ui, |ui| {
+        fit_phone(ui, narrow, width);
         if !overview.has_household {
             household(ui, session, state, tokens);
             return;
@@ -198,26 +203,34 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState,
     });
 }
 
+/// Keeps what follows in `ui` within a phone's screen.
+fn fit_phone(ui: &mut egui::Ui, narrow: bool, width: f32) {
+    if narrow {
+        ui.set_max_width(width);
+        ui.spacing_mut().text_edit_width = layout::NARROW_FIELD_WIDTH;
+    }
+}
+
 fn household(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, tokens: Tokens) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let invites = session.pending_invites().to_vec();
     if !invites.is_empty() {
         ui.heading("Convites");
-        egui::Grid::new("pending_invites")
-            .striped(true)
-            .show(ui, |ui| {
-                for invite in &invites {
-                    ui.label(format!("Família “{}”", invite.household_name));
-                    match &invite.invited_by {
-                        Some(by) => ui.colored_label(tokens.text_muted, format!("convite de {by}")),
-                        None => ui.label(""),
-                    };
-                    if ui.button("Aceitar").clicked() {
-                        let id = invite.id.to_string();
-                        send(session, state, "invite.accept", Ok(json!({"id": id})));
-                    }
-                    ui.end_row();
+        let grid = egui::Grid::new("pending_invites").striped(true);
+        layout::grid(ui, grid, narrow, |ui| {
+            for invite in &invites {
+                ui.label(format!("Família “{}”", invite.household_name));
+                match &invite.invited_by {
+                    Some(by) => ui.colored_label(tokens.text_muted, format!("convite de {by}")),
+                    None => ui.label(""),
+                };
+                if ui.button("Aceitar").clicked() {
+                    let id = invite.id.to_string();
+                    send(session, state, "invite.accept", Ok(json!({"id": id})));
                 }
-            });
+                layout::end_row(ui, narrow);
+            }
+        });
         ui.colored_label(
             tokens.text_muted,
             "Ao aceitar, você passa a ver e lançar no dia a dia dessa família.",
@@ -232,7 +245,7 @@ fn household(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState
              confirmado.",
         );
     }
-    ui.horizontal(|ui| {
+    layout::row(ui, narrow, |ui| {
         ui.label("Nome da família");
         ui.text_edit_singleline(&mut state.household_name);
         if ui.button("Criar família").clicked() {
@@ -253,14 +266,16 @@ fn family(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, t
     let Some(household) = session.household().cloned() else {
         return;
     };
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let owner = session.is_owner();
     let me = session.overview().user_email;
-    egui::CollapsingHeader::new(format!("Família “{}”", household.name))
+    let title = layout::block_title(ui, narrow, format!("Família “{}”", household.name));
+    egui::CollapsingHeader::new(title)
         .default_open(false)
         .show(ui, |ui| {
-            egui::Grid::new("members").striped(true).show(ui, |ui| {
+            layout::grid(ui, egui::Grid::new("members").striped(true), narrow, |ui| {
                 for member in &household.members {
-                    ui.label(&member.email);
+                    title_cell(ui, narrow, &member.email);
                     ui.label(match member.role {
                         MemberRole::Owner => "dono",
                         MemberRole::Member => "membro",
@@ -268,21 +283,21 @@ fn family(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, t
                     if me.as_deref() == Some(member.email.as_str()) {
                         ui.colored_label(tokens.text_muted, "você");
                     } else if owner && member.role == MemberRole::Member {
-                        if ui.small_button("Remover").clicked() {
+                        if layout::row_button(ui, narrow, "Remover").clicked() {
                             let id = member.user_id.clone();
                             send(session, state, "member.remove", Ok(json!({"userId": id})));
                         }
                     } else {
-                        ui.label("");
+                        empty_cell(ui, narrow);
                     }
-                    ui.end_row();
+                    layout::end_row(ui, narrow);
                 }
                 for invite in &household.invites {
-                    ui.label(&invite.email);
+                    title_cell(ui, narrow, &invite.email);
                     ui.colored_label(tokens.text_muted, "convidado");
                     if !owner {
-                        ui.label("");
-                    } else if ui.small_button("Cancelar convite").clicked() {
+                        empty_cell(ui, narrow);
+                    } else if layout::row_button(ui, narrow, "Cancelar convite").clicked() {
                         let id = invite.id.to_string();
                         send(session, state, "member.cancelInvite", Ok(json!({"id": id})));
                     }
@@ -296,7 +311,7 @@ fn family(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, t
                 );
                 return;
             }
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 ui.label("Convidar por e-mail");
                 ui.add(
                     egui::TextEdit::singleline(&mut state.invite_email)
@@ -318,14 +333,15 @@ fn family(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, t
 
 fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, tokens: Tokens) {
     ui.heading("Exercícios");
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let years = session.years().to_vec();
     let current = session.fiscal_year().map(|y| y.calendar().label());
     if years.is_empty() {
         ui.colored_label(tokens.text_muted, "Nenhum exercício ainda.");
     }
-    egui::Grid::new("years").striped(true).show(ui, |ui| {
+    layout::grid(ui, egui::Grid::new("years").striped(true), narrow, |ui| {
         for year in &years {
-            ui.label(year.label.to_string());
+            title_cell(ui, narrow, &year.label.to_string());
             ui.label(state_label(year.state));
             match &year.calendar {
                 Some(calendar) => {
@@ -345,10 +361,10 @@ fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, to
                 }
                 None => {
                     ui.colored_label(tokens.text_muted, "sem ciclos");
-                    ui.label("");
+                    empty_cell(ui, narrow);
                 }
             }
-            ui.end_row();
+            layout::end_row(ui, narrow);
         }
     });
     ui.add_space(6.0);
@@ -364,12 +380,12 @@ fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, to
             .fill(tokens.bg_card)
             .show(ui, |ui| {
                 ui.label("Novo exercício");
-                ui.horizontal(|ui| {
+                layout::row(ui, narrow, |ui| {
                     ui.label("Ano");
                     ui.add(egui::TextEdit::singleline(&mut draft.label).desired_width(60.0));
                 });
-                cycles_editor(ui, &mut draft, "new_year_cycles", 0, &[]);
-                ui.horizontal(|ui| {
+                cycles_editor(ui, &mut draft, "new_year_cycles", 0, &[], narrow);
+                layout::row(ui, narrow, |ui| {
                     if ui.button("Criar exercício").clicked() {
                         send(session, state, "year.create", draft.year_params());
                     }
@@ -384,36 +400,72 @@ fn years(ui: &mut egui::Ui, session: &mut Session, state: &mut SettingsState, to
     }
 }
 
+/// The first cell of a table's row: on a phone, the title of the lines below it.
+fn title_cell(ui: &mut egui::Ui, narrow: bool, text: &str) {
+    if narrow {
+        ui.strong(text);
+    } else {
+        ui.label(text);
+    }
+}
+
+/// An empty cell, which a phone does without.
+fn empty_cell(ui: &mut egui::Ui, narrow: bool) {
+    if !narrow {
+        ui.label("");
+    }
+}
+
 /// Rows of start and end dates, with buttons to add and remove cycles. The first `kept` cycles
 /// are not removed (a reopened year keeps them) and those `closed` keep their dates.
-fn cycles_editor(ui: &mut egui::Ui, draft: &mut YearDraft, id: &str, kept: usize, closed: &[bool]) {
+fn cycles_editor(
+    ui: &mut egui::Ui,
+    draft: &mut YearDraft,
+    id: &str,
+    kept: usize,
+    closed: &[bool],
+    narrow: bool,
+) {
     let mut remove = None;
-    egui::Grid::new(id).show(ui, |ui| {
-        ui.label("Ciclo");
-        ui.label("Início (dd/mm/aaaa)");
-        ui.label("Fim");
-        ui.end_row();
-        for (index, cycle) in draft.cycles.iter_mut().enumerate() {
-            ui.label((index + 1).to_string());
-            // A fixed size: a grid cell is only as wide as its column was, and a column under a
-            // short header ("Fim") would squeeze a date field down to a few digits.
-            let size = egui::vec2(100.0, ui.spacing().interact_size.y);
-            let open = !closed.get(index).copied().unwrap_or(false);
-            for date in [&mut cycle.start, &mut cycle.end] {
-                ui.add_enabled_ui(open, |ui| date_field(ui, date, size.x, false));
-            }
-            if !open {
-                ui.label("fechado");
-            } else if index >= kept && ui.small_button("Remover").clicked() {
-                remove = Some(index);
-            }
-            ui.end_row();
+    let mut cells = |ui: &mut egui::Ui, index: usize, cycle: &mut CycleDraft| {
+        ui.label((index + 1).to_string());
+        // A fixed size: a grid cell is only as wide as its column was, and a column under a
+        // short header ("Fim") would squeeze a date field down to a few digits.
+        let size = egui::vec2(100.0, ui.spacing().interact_size.y);
+        let open = !closed.get(index).copied().unwrap_or(false);
+        for date in [&mut cycle.start, &mut cycle.end] {
+            ui.add_enabled_ui(open, |ui| date_field(ui, date, size.x, false));
         }
-    });
+        if !open {
+            ui.label("fechado");
+        } else if index >= kept && layout::row_button(ui, narrow, "Remover").clicked() {
+            remove = Some(index);
+        }
+    };
+    if narrow {
+        // The grid's least column width would push Remover past the edge. The dates' own hint
+        // says the format.
+        for (index, cycle) in draft.cycles.iter_mut().enumerate() {
+            ui.push_id((id, index), |ui| {
+                layout::row(ui, narrow, |ui| cells(ui, index, cycle));
+            });
+        }
+    } else {
+        egui::Grid::new(id).show(ui, |ui| {
+            ui.label("Ciclo");
+            ui.label("Início (dd/mm/aaaa)");
+            ui.label("Fim");
+            ui.end_row();
+            for (index, cycle) in draft.cycles.iter_mut().enumerate() {
+                cells(ui, index, cycle);
+                ui.end_row();
+            }
+        });
+    }
     if let Some(index) = remove {
         draft.cycles.remove(index);
     }
-    if ui.small_button("Adicionar ciclo").clicked() {
+    if layout::row_button(ui, narrow, "Adicionar ciclo").clicked() {
         draft.add_cycle();
     }
 }
@@ -425,6 +477,7 @@ fn year(
     tokens: Tokens,
     book: &FiscalYearBook,
 ) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let configuring = book.state() == YearState::Configuring;
     let owner = session.is_owner();
     ui.heading(format!(
@@ -479,7 +532,7 @@ fn year(
              exercício ou, até o fim do último ciclo, reabra este.",
         );
         if owner {
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 match session.check_enabled("year.reopen") {
                     Ok(_) => {
                         if ui.button("Reabrir para ajustes").clicked() {
@@ -522,12 +575,12 @@ fn year(
             .fill(tokens.bg_card)
             .show(ui, |ui| {
                 ui.label("Próximo exercício: cópia das contas, seções e lançamentos recorrentes, para ajustar.");
-                ui.horizontal(|ui| {
+                layout::row(ui, narrow, |ui| {
                     ui.label("Ano");
                     ui.add(egui::TextEdit::singleline(&mut draft.label).desired_width(60.0));
                 });
-                cycles_editor(ui, &mut draft, "copy_cycles", 0, &[]);
-                ui.horizontal(|ui| {
+                cycles_editor(ui, &mut draft, "copy_cycles", 0, &[], narrow);
+                layout::row(ui, narrow, |ui| {
                     if ui.button("Copiar").clicked() {
                         send(session, state, "year.copyToNext", draft.year_params());
                     }
@@ -568,7 +621,8 @@ fn confirm_close(
     }
     let label = book.calendar().label();
     let modal = egui::Modal::new(egui::Id::new("confirm_close_year")).show(ui.ctx(), |ui| {
-        ui.set_max_width(360.0);
+        ui.set_max_width(layout::dialog_width(ui.ctx()));
+        let narrow = layout::is_narrow(ui.ctx(), tokens);
         ui.heading(format!("Encerrar o exercício {label}?"));
         ui.add_space(6.0);
         ui.label(
@@ -577,12 +631,11 @@ fn confirm_close(
         );
         ui.colored_label(tokens.over_budget, "Esta ação não pode ser desfeita.");
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
+        layout::row(ui, narrow, |ui| {
             let cancel = ui.button("Cancelar").clicked();
             let confirm = ui.button(format!("Encerrar {label}")).clicked();
             (cancel, confirm)
         })
-        .inner
     });
     let (cancel, confirm) = modal.inner;
     if confirm {
@@ -637,8 +690,10 @@ fn cycles(
     book: &FiscalYearBook,
     editable: bool,
 ) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let calendar = book.calendar();
-    egui::CollapsingHeader::new(format!("Ciclos ({})", calendar.cycles().len()))
+    let title = layout::block_title(ui, narrow, format!("Ciclos ({})", calendar.cycles().len()));
+    egui::CollapsingHeader::new(title)
         .default_open(true)
         .show(ui, |ui| {
             if let Some(mut draft) = state.cycles.take() {
@@ -653,8 +708,8 @@ fn cycles(
                 } else {
                     (0, Vec::new())
                 };
-                cycles_editor(ui, &mut draft, "edit_cycles", kept, &closed);
-                ui.horizontal(|ui| {
+                cycles_editor(ui, &mut draft, "edit_cycles", kept, &closed, narrow);
+                layout::row(ui, narrow, |ui| {
                     if ui.button("Salvar ciclos").clicked() {
                         send(session, state, "year.setCycles", draft.set_cycles_params());
                     }
@@ -667,15 +722,17 @@ fn cycles(
                 }
                 return;
             }
-            egui::Grid::new("cycles").striped(true).show(ui, |ui| {
+            layout::grid(ui, egui::Grid::new("cycles").striped(true), narrow, |ui| {
                 for (index, cycle) in calendar.cycles().iter().enumerate() {
-                    ui.label((index + 1).to_string());
-                    ui.label(format!(
-                        "{} a {}",
-                        format::date(cycle.start()),
-                        format::date(cycle.end())
-                    ));
-                    ui.colored_label(tokens.text_muted, format!("{} dias", cycle.days()));
+                    let (number, days) = (index + 1, cycle.days());
+                    let (start, end) = (format::date(cycle.start()), format::date(cycle.end()));
+                    if narrow {
+                        ui.label(format!("{number}. {start} a {end} · {days} dias"));
+                        continue;
+                    }
+                    ui.label(number.to_string());
+                    ui.label(format!("{start} a {end}"));
+                    ui.colored_label(tokens.text_muted, format!("{days} dias"));
                     ui.end_row();
                 }
             });
@@ -693,47 +750,55 @@ fn accounts(
     book: &FiscalYearBook,
     editable: bool,
 ) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let list = &book.config().accounts;
-    egui::CollapsingHeader::new(format!("Contas de dinheiro ({})", list.len()))
+    let title = layout::block_title(ui, narrow, format!("Contas de dinheiro ({})", list.len()));
+    egui::CollapsingHeader::new(title)
         .default_open(true)
         .show(ui, |ui| {
-            egui::Grid::new("accounts").striped(true).show(ui, |ui| {
-                for account in list {
-                    ui.label(&account.name);
-                    if editable {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Editar").clicked() {
-                                state.account = Some(AccountDraft::from_account(account));
-                            }
-                            if ui.small_button("Remover").clicked() {
-                                let id = account.id.to_string();
-                                send(session, state, "account.remove", Ok(json!({"id": id})));
-                            }
-                        });
+            layout::grid(
+                ui,
+                egui::Grid::new("accounts").striped(true),
+                narrow,
+                |ui| {
+                    for account in list {
+                        title_cell(ui, narrow, &account.name);
+                        if editable {
+                            layout::row(ui, narrow, |ui| {
+                                layout::touchable(ui, narrow, tokens);
+                                if layout::row_button(ui, narrow, "Editar").clicked() {
+                                    state.account = Some(AccountDraft::from_account(account));
+                                }
+                                if layout::row_button(ui, narrow, "Remover").clicked() {
+                                    let id = account.id.to_string();
+                                    send(session, state, "account.remove", Ok(json!({"id": id})));
+                                }
+                            });
+                        }
+                        let kind = match account.kind {
+                            AccountKind::Checking => "conta corrente".to_string(),
+                            AccountKind::Card {
+                                closing_day,
+                                due_day,
+                                paid_from,
+                            } => format!(
+                                "cartão: fecha dia {closing_day}, vence dia {due_day}, pago por {}",
+                                account_name(list, Some(&paid_from.to_string()))
+                            ),
+                        };
+                        ui.label(kind);
+                        let is_carried = book.state() == YearState::Configuring
+                            && session.is_carried(account.id);
+                        ui.label(opening_text(
+                            account.opening_balance,
+                            is_carried,
+                            session.previous_year_label(),
+                            session.carried_opening(account.id),
+                        ));
+                        layout::end_row(ui, narrow);
                     }
-                    let kind = match account.kind {
-                        AccountKind::Checking => "conta corrente".to_string(),
-                        AccountKind::Card {
-                            closing_day,
-                            due_day,
-                            paid_from,
-                        } => format!(
-                            "cartão: fecha dia {closing_day}, vence dia {due_day}, pago por {}",
-                            account_name(list, Some(&paid_from.to_string()))
-                        ),
-                    };
-                    ui.label(kind);
-                    let is_carried =
-                        book.state() == YearState::Configuring && session.is_carried(account.id);
-                    ui.label(opening_text(
-                        account.opening_balance,
-                        is_carried,
-                        session.previous_year_label(),
-                        session.carried_opening(account.id),
-                    ));
-                    ui.end_row();
-                }
-            });
+                },
+            );
             if !editable {
                 return;
             }
@@ -745,12 +810,12 @@ fn accounts(
                 egui::Frame::group(ui.style())
                     .fill(tokens.bg_card)
                     .show(ui, |ui| {
-                        egui::Grid::new("account_form").show(ui, |ui| {
+                        layout::grid(ui, egui::Grid::new("account_form"), narrow, |ui| {
                             ui.label("Nome");
                             ui.text_edit_singleline(&mut draft.name);
                             ui.end_row();
                             ui.label("Tipo");
-                            ui.horizontal(|ui| {
+                            layout::row(ui, narrow, |ui| {
                                 ui.radio_value(&mut draft.is_card, false, "Conta corrente");
                                 ui.radio_value(&mut draft.is_card, true, "Cartão de crédito");
                             });
@@ -794,7 +859,7 @@ fn accounts(
                             }
                             ui.end_row();
                         });
-                        ui.horizontal(|ui| {
+                        layout::row(ui, narrow, |ui| {
                             if ui.button("Salvar conta").clicked() {
                                 send(session, state, "account.save", draft.params());
                             }
@@ -818,49 +883,61 @@ fn sections(
     book: &FiscalYearBook,
     editable: bool,
 ) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let config = book.config();
     let mut list: Vec<_> = config.sections.iter().collect();
     list.sort_by_key(|s| s.order);
-    egui::CollapsingHeader::new(format!("Seções ({})", list.len()))
+    let title = layout::block_title(ui, narrow, format!("Seções ({})", list.len()));
+    egui::CollapsingHeader::new(title)
         .default_open(true)
         .show(ui, |ui| {
-            egui::Grid::new("sections").striped(true).show(ui, |ui| {
-                for section in &list {
-                    ui.label(section.order.to_string());
-                    ui.label(&section.name);
-                    if editable {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Editar").clicked() {
-                                state.section = Some(SectionDraft::from_section(section));
-                            }
-                            if ui.small_button("Remover").clicked() {
-                                let id = section.id.to_string();
-                                send(session, state, "section.remove", Ok(json!({"id": id})));
-                            }
-                        });
+            layout::grid(
+                ui,
+                egui::Grid::new("sections").striped(true),
+                narrow,
+                |ui| {
+                    for section in &list {
+                        if narrow {
+                            ui.strong(format!("{}. {}", section.order, section.name));
+                        } else {
+                            ui.label(section.order.to_string());
+                            ui.label(&section.name);
+                        }
+                        if editable {
+                            layout::row(ui, narrow, |ui| {
+                                layout::touchable(ui, narrow, tokens);
+                                if layout::row_button(ui, narrow, "Editar").clicked() {
+                                    state.section = Some(SectionDraft::from_section(section));
+                                }
+                                if layout::row_button(ui, narrow, "Remover").clicked() {
+                                    let id = section.id.to_string();
+                                    send(session, state, "section.remove", Ok(json!({"id": id})));
+                                }
+                            });
+                        }
+                        ui.colored_label(
+                            tokens.text_muted,
+                            format!(
+                                "{} · {} · {} · efetivação {}{}{}",
+                                display_label(section.display),
+                                direction_label(section.direction),
+                                account_name(&config.accounts, Some(&section.means.to_string())),
+                                settlement_label(section.settlement),
+                                section.budget.map_or_else(String::new, |b| format!(
+                                    " · orçamento R$ {}",
+                                    format::amount(b)
+                                )),
+                                if section.installments_allowed {
+                                    " · parcelamento"
+                                } else {
+                                    ""
+                                },
+                            ),
+                        );
+                        layout::end_row(ui, narrow);
                     }
-                    ui.colored_label(
-                        tokens.text_muted,
-                        format!(
-                            "{} · {} · {} · efetivação {}{}{}",
-                            display_label(section.display),
-                            direction_label(section.direction),
-                            account_name(&config.accounts, Some(&section.means.to_string())),
-                            settlement_label(section.settlement),
-                            section.budget.map_or_else(String::new, |b| format!(
-                                " · orçamento R$ {}",
-                                format::amount(b)
-                            )),
-                            if section.installments_allowed {
-                                " · parcelamento"
-                            } else {
-                                ""
-                            },
-                        ),
-                    );
-                    ui.end_row();
-                }
-            });
+                },
+            );
             if !editable {
                 return;
             }
@@ -872,7 +949,7 @@ fn sections(
                 egui::Frame::group(ui.style())
                     .fill(tokens.bg_card)
                     .show(ui, |ui| {
-                        egui::Grid::new("section_form").show(ui, |ui| {
+                        layout::grid(ui, egui::Grid::new("section_form"), narrow, |ui| {
                             ui.label("Nome");
                             ui.text_edit_singleline(&mut draft.name);
                             ui.end_row();
@@ -882,7 +959,7 @@ fn sections(
                             );
                             ui.end_row();
                             ui.label("Exibição");
-                            ui.horizontal(|ui| {
+                            layout::row(ui, narrow, |ui| {
                                 for display in
                                     [SectionDisplay::PrincipalRows, SectionDisplay::Subsheet]
                                 {
@@ -895,7 +972,7 @@ fn sections(
                             });
                             ui.end_row();
                             ui.label("Direção");
-                            ui.horizontal(|ui| {
+                            layout::row(ui, narrow, |ui| {
                                 for direction in [Direction::In, Direction::Out, Direction::Both] {
                                     ui.radio_value(
                                         &mut draft.direction,
@@ -922,7 +999,7 @@ fn sections(
                                 });
                             ui.end_row();
                             ui.label("Efetivação");
-                            ui.horizontal(|ui| {
+                            layout::row(ui, narrow, |ui| {
                                 for settlement in [
                                     Settlement::OnExecute,
                                     Settlement::Immediate,
@@ -937,7 +1014,7 @@ fn sections(
                             });
                             ui.end_row();
                             ui.label("Controle de saldo");
-                            ui.horizontal(|ui| {
+                            layout::row(ui, narrow, |ui| {
                                 ui.checkbox(&mut draft.has_budget, "orçamento por ciclo (R$)");
                                 if draft.has_budget {
                                     ui.add(
@@ -954,7 +1031,7 @@ fn sections(
                             );
                             ui.end_row();
                         });
-                        ui.horizontal(|ui| {
+                        layout::row(ui, narrow, |ui| {
                             if ui.button("Salvar seção").clicked() {
                                 send(session, state, "section.save", draft.params());
                             }
@@ -978,35 +1055,43 @@ fn templates(
     book: &FiscalYearBook,
     editable: bool,
 ) {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     let config = book.config();
     let section_name = |id: Option<&str>| {
         id.and_then(|id| config.sections.iter().find(|s| s.id.to_string() == id))
             .map_or_else(|| "(escolha)".to_string(), |s| s.name.clone())
     };
     let title = format!("Lançamentos recorrentes ({})", config.templates.len());
+    let title = layout::block_title(ui, narrow, title);
     egui::CollapsingHeader::new(title)
         .default_open(true)
         .show(ui, |ui| {
-            egui::Grid::new("templates").striped(true).show(ui, |ui| {
-                for template in &config.templates {
-                    ui.label(&template.description);
-                    if editable {
-                        ui.horizontal(|ui| {
-                            if ui.small_button("Editar").clicked() {
-                                state.template = Some(TemplateDraft::from_template(template));
-                            }
-                            if ui.small_button("Remover").clicked() {
-                                let id = template.id.to_string();
-                                send(session, state, "template.remove", Ok(json!({"id": id})));
-                            }
-                        });
+            layout::grid(
+                ui,
+                egui::Grid::new("templates").striped(true),
+                narrow,
+                |ui| {
+                    for template in &config.templates {
+                        title_cell(ui, narrow, &template.description);
+                        if editable {
+                            layout::row(ui, narrow, |ui| {
+                                layout::touchable(ui, narrow, tokens);
+                                if layout::row_button(ui, narrow, "Editar").clicked() {
+                                    state.template = Some(TemplateDraft::from_template(template));
+                                }
+                                if layout::row_button(ui, narrow, "Remover").clicked() {
+                                    let id = template.id.to_string();
+                                    send(session, state, "template.remove", Ok(json!({"id": id})));
+                                }
+                            });
+                        }
+                        ui.label(section_name(Some(&template.section.to_string())));
+                        ui.label(flow_label(template.flow));
+                        ui.label(format!("R$ {}", format::amount(template.estimated)));
+                        layout::end_row(ui, narrow);
                     }
-                    ui.label(section_name(Some(&template.section.to_string())));
-                    ui.label(flow_label(template.flow));
-                    ui.label(format!("R$ {}", format::amount(template.estimated)));
-                    ui.end_row();
-                }
-            });
+                },
+            );
             if !editable {
                 return;
             }
@@ -1018,7 +1103,7 @@ fn templates(
                 egui::Frame::group(ui.style())
                     .fill(tokens.bg_card)
                     .show(ui, |ui| {
-                        egui::Grid::new("template_form").show(ui, |ui| {
+                        layout::grid(ui, egui::Grid::new("template_form"), narrow, |ui| {
                             ui.label("Descrição");
                             ui.text_edit_singleline(&mut draft.description);
                             ui.end_row();
@@ -1036,7 +1121,7 @@ fn templates(
                                 });
                             ui.end_row();
                             ui.label("Movimento");
-                            ui.horizontal(|ui| {
+                            layout::row(ui, narrow, |ui| {
                                 ui.radio_value(&mut draft.flow, Flow::In, "entrada");
                                 ui.radio_value(&mut draft.flow, Flow::Out, "saída");
                             });
@@ -1048,7 +1133,7 @@ fn templates(
                             );
                             ui.end_row();
                         });
-                        ui.horizontal(|ui| {
+                        layout::row(ui, narrow, |ui| {
                             if ui.button("Salvar lançamento recorrente").clicked() {
                                 send(session, state, "template.save", draft.params());
                             }
@@ -1081,7 +1166,8 @@ mod tests {
                 end: "23/01/2027".to_string(),
             }],
         };
-        let mut harness = Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles", 0, &[]));
+        let mut harness =
+            Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles", 0, &[], false));
         harness.run();
         let widths: Vec<f64> = harness
             .query_all_by_role(egui::accesskit::Role::TextInput)
@@ -1109,7 +1195,7 @@ mod tests {
             ],
         };
         let mut harness =
-            Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles", 2, &[true, false]));
+            Harness::new_ui(|ui| cycles_editor(ui, &mut draft, "cycles", 2, &[true, false], false));
         harness.run();
         let disabled: Vec<bool> = harness
             .query_all_by_role(egui::accesskit::Role::TextInput)

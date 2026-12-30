@@ -8,9 +8,12 @@ use std::collections::BTreeSet;
 
 use oeconomicae_engine::{BudgetStatus, EngineError, Session};
 use oeconomicae_model::{FiscalYearBook, SectionId, Settlement};
+use oeconomicae_time::Cycle;
 
 use crate::cycle::money_cell;
+use crate::cycle_list::{block_frame, text_row};
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 
 /// The Orçamentos screen's choices: the cycle and sections whose situation is communicated.
@@ -138,15 +141,27 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut BudgetsState, toke
         );
         return;
     }
-    communicate(ui, session, state, &book, &tables);
-    ui.add_space(6.0);
-    ui.colored_label(
-        tokens.text_muted,
-        "O gasto conta o valor efetivado ou, antes disso, o previsto. Para mudar o orçamento de \
-         um ciclo, use a sub-planilha da seção em Ciclo.",
-    );
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    let width = ui.available_width();
+    let mut top = |ui: &mut egui::Ui| {
+        communicate(ui, session, state, &book, &tables, narrow);
+        ui.add_space(6.0);
+        ui.colored_label(
+            tokens.text_muted,
+            "O gasto conta o valor efetivado ou, antes disso, o previsto. Para mudar o orçamento \
+             de um ciclo, use a sub-planilha da seção em Ciclo.",
+        );
+    };
+    if !narrow {
+        top(ui);
+    }
     let today = session.current_cycle().map(|(index, _)| index);
     egui::ScrollArea::both().show(ui, |ui| {
+        if narrow {
+            ui.set_max_width(width);
+            // It would take most of a phone's height if it did not scroll away.
+            top(ui);
+        }
         for table in &tables {
             ui.add_space(10.0);
             ui.strong(&table.section);
@@ -156,6 +171,10 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut BudgetsState, toke
                     "Compras no cartão contam no ciclo em que a fatura é paga; as feitas hoje, \
                      no ciclo seguinte (fatura aberta).",
                 );
+            }
+            if narrow {
+                budget_list(ui, table, &book, today, tokens);
+                continue;
             }
             egui::Grid::new(format!("budget_{}", table.section))
                 .striped(true)
@@ -170,11 +189,7 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut BudgetsState, toke
                         let Some(cycle) = book.calendar().cycles().get(*index) else {
                             continue;
                         };
-                        let mut label = format::cycle(*index, *cycle);
-                        if today == Some(*index) {
-                            label.push_str(" (atual)");
-                        }
-                        ui.label(label);
+                        ui.label(cycle_label(*index, *cycle, today));
                         money_cell(ui, Some(status.budget), tokens);
                         money_cell(ui, Some(status.spent), tokens);
                         money_cell(ui, Some(status.remaining), tokens);
@@ -188,6 +203,48 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut BudgetsState, toke
     });
 }
 
+fn cycle_label(index: usize, cycle: Cycle, today: Option<usize>) -> String {
+    let mut label = format::cycle(index, cycle);
+    if today == Some(index) {
+        label.push_str(" (atual)");
+    }
+    label
+}
+
+/// A section's cycles on a phone: what is left at the right, the budget and the spent below.
+fn budget_list(
+    ui: &mut egui::Ui,
+    table: &BudgetTable,
+    book: &FiscalYearBook,
+    today: Option<usize>,
+    tokens: Tokens,
+) {
+    block_frame(ui, tokens, |ui| {
+        ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
+            ui.strong("Resta");
+        });
+        for (index, status) in &table.cycles {
+            let Some(cycle) = book.calendar().cycles().get(*index) else {
+                continue;
+            };
+            ui.separator();
+            let mut label = egui::RichText::new(cycle_label(*index, *cycle, today));
+            if today == Some(*index) {
+                label = label.strong();
+            }
+            let mut note = format!(
+                "orçamento {} · gasto {}",
+                format::amount(status.budget),
+                format::amount(status.spent)
+            );
+            if status.remaining.minor() < 0 {
+                note.push_str("\nacima do orçamento");
+            }
+            text_row(ui, tokens, label, Some(status.remaining), &note);
+        }
+    });
+}
+
 /// The cycle and sections to communicate and "Comunicar Situação", which copies their
 /// situation as text (disabled when there is nothing to tell).
 fn communicate(
@@ -196,13 +253,14 @@ fn communicate(
     state: &mut BudgetsState,
     book: &FiscalYearBook,
     tables: &[BudgetTable],
+    narrow: bool,
 ) {
     let cycles = book.calendar().cycles();
     let chosen = *state
         .cycle
         .get_or_insert_with(|| book.calendar().default_cycle_index(session.today()));
     let mut picked = chosen;
-    ui.horizontal_wrapped(|ui| {
+    let choices = |ui: &mut egui::Ui| {
         let shown = cycles
             .get(chosen)
             .map_or_else(String::new, |range| format::cycle(chosen, *range));
@@ -229,7 +287,12 @@ fn communicate(
                 }
             }
         }
-    });
+    };
+    if narrow {
+        layout::pickers(ui, narrow, choices);
+    } else {
+        ui.horizontal_wrapped(choices);
+    }
     if picked != chosen {
         state.copied = false;
     }
@@ -239,7 +302,7 @@ fn communicate(
         .filter(|t| !state.left_out.contains(&t.id))
         .collect();
     let text = situation_text(&included, book, picked);
-    ui.horizontal(|ui| {
+    layout::row(ui, narrow, |ui| {
         let button = ui
             .add_enabled(text.is_some(), egui::Button::new("Comunicar Situação"))
             .on_hover_text(

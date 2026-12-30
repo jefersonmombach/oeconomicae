@@ -41,9 +41,22 @@ fn has_button<S>(harness: &Harness<'_, S>, label: &str) -> bool {
         .is_some()
 }
 
-/// Nothing on screen needs scrolling sideways: every node ends before the window does.
-pub fn assert_nothing_past_the_edge<S>(harness: &Harness<'_, S>) {
-    let edge = harness.ctx.content_rect().right() + 0.5;
+/// The empty border the harness draws, and the margin of the app's panels inside it.
+const HARNESS_MARGIN: f32 = 8.0;
+const PANEL_MARGIN: f32 = 8.0;
+
+/// Nothing in the app needs scrolling sideways: every node ends within its panel.
+pub fn assert_nothing_past_the_edge(harness: &Harness<'_, OeconomicaeApp>) {
+    assert_within(harness, HARNESS_MARGIN + PANEL_MARGIN);
+}
+
+/// The same for a screen drawn without the app's panels.
+pub fn assert_screen_fits<S>(harness: &Harness<'_, S>) {
+    assert_within(harness, HARNESS_MARGIN);
+}
+
+fn assert_within<S>(harness: &Harness<'_, S>, margin: f32) {
+    let edge = harness.ctx.content_rect().right() - margin + 0.5;
     for node in harness.query_all_by(|_| true) {
         let node = node.accesskit_node();
         if let Some(bounds) = node.raw_bounds() {
@@ -183,6 +196,58 @@ fn accounts_and_reports_fit_a_phone_and_keep_every_number() {
     for text in ["Total de saídas", "previsto 634,50", "Saldo inicial"] {
         assert!(harness.query_by_label(text).is_some(), "{text}");
     }
+}
+
+#[test]
+fn every_screen_and_form_fits_a_phone_whatever_the_font() {
+    for size in ["Normal", "Média", "Grande"] {
+        let mut harness = app(360.0);
+        tap(&mut harness, "Mais");
+        tap(&mut harness, "Preferências");
+        harness
+            .get_by_role_and_label(Role::RadioButton, size)
+            .click_accesskit();
+        harness.run();
+        assert_nothing_past_the_edge(&harness);
+        for screen in [
+            "Contas",
+            "Orçamentos",
+            "Relatórios",
+            "Configurações",
+            "Saúde",
+        ] {
+            tap(&mut harness, "Mais");
+            tap(&mut harness, screen);
+            assert_nothing_past_the_edge(&harness);
+        }
+        for (screen, forms) in [
+            ("Lançar", &[][..]),
+            (
+                "Cartão",
+                &["Nova compra", "Cancelar", "Nova compra parcelada"],
+            ),
+            ("Ciclo", &["Novo item no Principal", "Nova transferência"]),
+        ] {
+            tap(&mut harness, screen);
+            assert_nothing_past_the_edge(&harness);
+            for form in forms {
+                tap(&mut harness, form);
+                assert_nothing_past_the_edge(&harness);
+            }
+        }
+    }
+}
+
+#[test]
+fn budgets_and_launches_on_a_phone_keep_every_number() {
+    let mut harness = app(360.0);
+    tap(&mut harness, "Mais");
+    tap(&mut harness, "Orçamentos");
+    let spent = "orçamento 800,00 · gasto 234,50";
+    assert!(harness.query_all_by_label(spent).next().is_some());
+    assert!(harness.query_all_by_label("565,50").next().is_some());
+    tap(&mut harness, "Lançar");
+    assert!(harness.query_by_label("24/12/2026 · efetivado").is_some());
 }
 
 /// The Ciclo screen of the first cycle on a phone, tall enough to draw every row.

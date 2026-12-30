@@ -535,7 +535,7 @@ fn a_new_purchase_starts_in_the_section_that_is_not_for_installments() {
 #[test]
 fn on_a_phone_the_items_fit_and_a_tap_brings_their_actions() {
     let mut harness = screen_sized(session(), egui::vec2(360.0, 1000.0));
-    crate::narrow::assert_nothing_past_the_edge(&harness);
+    crate::narrow::assert_screen_fits(&harness);
     assert!(harness.query_by_label("26/12/2026 · parcela 1/2").is_some());
     let waiting = "05/01/2027 · aguarda a fatura";
     assert!(harness.query_by_label(waiting).is_some());
@@ -545,16 +545,16 @@ fn on_a_phone_the_items_fit_and_a_tap_brings_their_actions() {
 
     assert!(harness.query_by_label("Excluir").is_none());
     click(&mut harness, "Geladeira");
-    crate::narrow::assert_nothing_past_the_edge(&harness);
+    crate::narrow::assert_screen_fits(&harness);
     click(&mut harness, "Excluir");
     assert_eq!(harness.state().1.deleting, Some(EntryId::from_u128(2)));
-    crate::narrow::assert_nothing_past_the_edge(&harness);
+    crate::narrow::assert_screen_fits(&harness);
     click(&mut harness, "Cancelar");
 
     click(&mut harness, "Corrigir valor");
     let correcting = harness.state().1.correcting.clone().unwrap();
     assert_eq!(correcting.1, "150,01");
-    crate::narrow::assert_nothing_past_the_edge(&harness);
+    crate::narrow::assert_screen_fits(&harness);
     click(&mut harness, "Salvar");
     // No Supabase here: the command went out and was refused.
     assert!(harness.state_mut().1.error.take().is_some());

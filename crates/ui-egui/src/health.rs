@@ -11,6 +11,7 @@ use oeconomicae_engine::{
 use oeconomicae_time::{CivilDate, LocalDateTime};
 
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 
 /// How many frames the drawing times are taken over.
@@ -173,7 +174,12 @@ pub fn show(
     tokens: Tokens,
 ) {
     keep_checking(ui.ctx(), session);
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    let width = ui.available_width();
     egui::ScrollArea::both().show(ui, |ui| {
+        if narrow {
+            ui.set_max_width(width);
+        }
         ui.horizontal_wrapped(|ui| {
             let ready = session.check_enabled("health.check").is_ok();
             if ui
@@ -192,10 +198,17 @@ pub fn show(
             );
         });
         ui.add_space(10.0);
-        card(ui, tokens, "Servidor", |ui| servers(ui, session, tokens));
+        card(ui, tokens, "Servidor", |ui| {
+            if narrow {
+                server_list(ui, session, tokens);
+            } else {
+                servers(ui, session, tokens);
+            }
+            failures(ui, session, tokens);
+        });
         ui.add_space(10.0);
         card(ui, tokens, "Página e navegador", |ui| {
-            page_metrics(ui, state, page, tokens);
+            page_metrics(ui, state, page, tokens, narrow);
         });
     });
 }
@@ -268,6 +281,42 @@ fn servers(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
                 ui.end_row();
             }
         });
+}
+
+/// [`servers`] on a phone: a block of lines per service.
+fn server_list(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
+    ui.set_width(ui.available_width());
+    let millis = |value: Option<u64>| value.map_or_else(|| "—".to_string(), format::millis);
+    for service in Service::ALL {
+        ui.separator();
+        ui.strong(service_name(service));
+        if let Some(reason) = session.unchecked_reason(service) {
+            ui.colored_label(tokens.text_muted, reason);
+            continue;
+        }
+        let health = session.service_health(service);
+        let condition = health.condition();
+        ui.colored_label(
+            condition_color(condition, tokens),
+            condition_name(condition),
+        );
+        let answer = health.last().filter(|check| check.failure.is_none());
+        ui.label(format!(
+            "Resposta {} · média {} · mais lenta {}",
+            millis(answer.map(|check| check.millis)),
+            millis(health.average_millis()),
+            millis(health.slowest_millis()),
+        ));
+        ui.label(format!(
+            "Disponibilidade {}",
+            availability(health).unwrap_or_else(|| "—".to_string())
+        ));
+        history(ui, session, health, tokens);
+    }
+}
+
+/// Why each service that failed its last check did.
+fn failures(ui: &mut egui::Ui, session: &Session, tokens: Tokens) {
     for service in Service::ALL {
         if session.unchecked_reason(service).is_none()
             && let Some(failure) = session
@@ -296,7 +345,11 @@ const fn condition_color(condition: Condition, tokens: Tokens) -> egui::Color32 
 /// One bar per check, the latest at the right: as tall as its answer took, against the slowest
 /// one; a failure takes the whole height in the failure colour. Hovering tells each.
 fn history(ui: &mut egui::Ui, session: &Session, health: &ServiceHealth, tokens: Tokens) {
-    let size = egui::vec2(f32::from(BARS) * BAR_STEP, BAR_HEIGHT);
+    let mut width = f32::from(BARS) * BAR_STEP;
+    if layout::is_narrow(ui.ctx(), tokens) {
+        width = width.min(ui.available_width());
+    }
+    let size = egui::vec2(width, BAR_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     ui.painter().hline(
         rect.x_range(),
@@ -313,6 +366,9 @@ fn history(ui: &mut egui::Ui, session: &Session, health: &ServiceHealth, tokens:
         } else {
             (check.millis as f32 / slowest as f32, tokens.accent)
         };
+        if right - BAR_STEP < rect.left() - 0.5 {
+            break;
+        }
         let slot = egui::Rect::from_min_max(
             egui::pos2(right - BAR_STEP, rect.top()),
             egui::pos2(right, rect.bottom()),
@@ -346,7 +402,16 @@ fn check_text(session: &Session, check: &Check) -> String {
     }
 }
 
-fn page_metrics(ui: &mut egui::Ui, state: &HealthState, page: Option<&PageHealth>, tokens: Tokens) {
+fn page_metrics(
+    ui: &mut egui::Ui,
+    state: &HealthState,
+    page: Option<&PageHealth>,
+    tokens: Tokens,
+    narrow: bool,
+) {
+    if narrow {
+        ui.set_width(ui.available_width());
+    }
     let mut rows: Vec<(&str, String, &str)> = Vec::new();
     if let Some(page) = page {
         if let Some(online) = page.online {
@@ -410,17 +475,19 @@ fn page_metrics(ui: &mut egui::Ui, state: &HealthState, page: Option<&PageHealth
             rows.push(("Modo gráfico", graphics.clone(), ""));
         }
     }
-    egui::Grid::new("health_page")
+    let grid = egui::Grid::new("health_page")
         .striped(true)
-        .spacing([20.0, 8.0])
-        .show(ui, |ui| {
-            for (name, value, hint) in rows {
-                ui.label(name);
-                ui.strong(value);
+        .spacing([20.0, 8.0]);
+    layout::grid(ui, grid, narrow, |ui| {
+        for (name, value, hint) in rows {
+            ui.label(name);
+            ui.strong(value);
+            if !(narrow && hint.is_empty()) {
                 ui.colored_label(tokens.text_muted, hint);
-                ui.end_row();
             }
-        });
+            layout::end_row(ui, narrow);
+        }
+    });
     if page.is_none() {
         ui.colored_label(
             tokens.text_muted,

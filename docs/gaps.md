@@ -184,9 +184,8 @@ are copied there), keeps the sign-in in `localStorage`, and reads the browser's 
 a write, resuming the sign-in after a reload, sign-out, and the missing-settings hint.
 
 The layout for narrow screens was done on 2026-12-29 (`ui-egui/src/layout.rs`, `cycle_list.rs`):
-below 600 dp, bottom navigation (Ciclo, Lançar, Cartão, Mais) and the cycle as a list. Cartão,
-Contas and Relatórios became lists on 2026-12-30; the tables of Orçamentos, Configurações and Saúde
-still scroll sideways on a phone.
+below 600 dp, bottom navigation (Ciclo, Lançar, Cartão, Mais) and the cycle as a list. The
+other screens and the forms followed on 2026-12-30: nothing scrolls sideways on a phone.
 
 Still to do: the Android app, and a touch-friendly quick entry. On Android,
 `rustls-platform-verifier` (used by the native transport) must be initialised with the app's JNI
@@ -308,7 +307,7 @@ Applied to the live project on 2026-12-29.
 
 ## Revision history
 
-- 2026-12-30: G14: Cartão, Contas and Relatórios fit a phone.
+- 2026-12-30: G14: every screen and form fits a phone.
 - 2026-12-29: G28 (closing a fiscal year) added and done.
 - 2026-12-29: G10: a cycle closes only with its card purchases paid.
 - 2026-12-29: G14: the layout for narrow screens done; the Android app and quick entry remain.

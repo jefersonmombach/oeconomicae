@@ -10,7 +10,9 @@ use oeconomicae_model::{
 };
 
 use crate::cycle::{EntryDraft, cycle_choice, date_field, money_cell};
+use crate::cycle_list::{block_frame, text_row};
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 use crate::waiting;
 
@@ -93,10 +95,23 @@ pub fn budget_hint(
 
 pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState, tokens: Tokens) {
     // The day's list grows with every launch: the screen scrolls to keep it within reach.
-    egui::ScrollArea::both().show(ui, |ui| screen(ui, session, state, tokens));
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    let width = ui.available_width();
+    egui::ScrollArea::both().show(ui, |ui| {
+        if narrow {
+            ui.set_max_width(width);
+        }
+        screen(ui, session, state, tokens, narrow);
+    });
 }
 
-fn screen(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState, tokens: Tokens) {
+fn screen(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut QuickEntryState,
+    tokens: Tokens,
+    narrow: bool,
+) {
     let Some(book) = session.fiscal_year().cloned() else {
         ui.colored_label(
             tokens.text_muted,
@@ -136,60 +151,61 @@ fn screen(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState,
         .find(|s| draft.section.as_deref() == Some(s.id.to_string().as_str()))
         .copied();
 
-    egui::Grid::new("quick_entry")
+    let grid = egui::Grid::new("quick_entry")
         .num_columns(2)
-        .spacing([12.0, 8.0])
-        .show(ui, |ui| {
-            ui.label("Seção");
-            egui::ComboBox::from_id_salt("quick_entry_section")
-                .selected_text(section.map_or("escolha", |s| s.name.as_str()))
-                .show_ui(ui, |ui| {
-                    for choice in &sections {
-                        let id = choice.id.to_string();
-                        let picked = ui
-                            .selectable_value(&mut draft.section, Some(id), &choice.name)
-                            .clicked();
-                        // Another section goes in its own usual cycle.
-                        if picked && let Some(cycle) = session.suggested_cycle(choice.id) {
-                            draft.cycle = cycle;
-                        }
+        .spacing([12.0, 8.0]);
+    let tight = layout::is_tight(ui, narrow);
+    layout::grid(ui, grid, tight, |ui| {
+        ui.label("Seção");
+        egui::ComboBox::from_id_salt("quick_entry_section")
+            .selected_text(section.map_or("escolha", |s| s.name.as_str()))
+            .show_ui(ui, |ui| {
+                for choice in &sections {
+                    let id = choice.id.to_string();
+                    let picked = ui
+                        .selectable_value(&mut draft.section, Some(id), &choice.name)
+                        .clicked();
+                    // Another section goes in its own usual cycle.
+                    if picked && let Some(cycle) = session.suggested_cycle(choice.id) {
+                        draft.cycle = cycle;
                     }
-                });
-            ui.end_row();
-            ui.label("Ciclo");
-            cycle_choice(ui, session, &book, &mut draft.cycle, "quick_entry_cycle");
-            ui.end_row();
-
-            // A section that only takes one direction fixes it.
-            match section.map(|s| s.direction) {
-                Some(Direction::In) => draft.flow = Flow::In,
-                Some(Direction::Out) => draft.flow = Flow::Out,
-                Some(Direction::Both) | None => {
-                    ui.label("Tipo");
-                    ui.horizontal(|ui| {
-                        ui.radio_value(&mut draft.flow, Flow::Out, "Saída");
-                        ui.radio_value(&mut draft.flow, Flow::In, "Entrada");
-                    });
-                    ui.end_row();
                 }
-            }
+            });
+        ui.end_row();
+        ui.label("Ciclo");
+        cycle_choice(ui, session, &book, &mut draft.cycle, "quick_entry_cycle");
+        ui.end_row();
 
-            ui.label("Data");
-            // While the screen is locked the field cannot keep the focus: it waits.
-            let focus = !waiting::locked(ui) && std::mem::take(&mut state.focus_date);
-            date_field(ui, &mut draft.date, 110.0, focus);
-            ui.end_row();
-            ui.label("Descrição");
-            ui.add(egui::TextEdit::singleline(&mut draft.description).desired_width(260.0));
-            ui.end_row();
-            ui.label("Valor (R$)");
-            ui.add(
-                egui::TextEdit::singleline(&mut draft.planned)
-                    .hint_text("0,00")
-                    .desired_width(110.0),
-            );
-            ui.end_row();
-        });
+        // A section that only takes one direction fixes it.
+        match section.map(|s| s.direction) {
+            Some(Direction::In) => draft.flow = Flow::In,
+            Some(Direction::Out) => draft.flow = Flow::Out,
+            Some(Direction::Both) | None => {
+                ui.label("Tipo");
+                layout::row(ui, narrow, |ui| {
+                    ui.radio_value(&mut draft.flow, Flow::Out, "Saída");
+                    ui.radio_value(&mut draft.flow, Flow::In, "Entrada");
+                });
+                ui.end_row();
+            }
+        }
+
+        ui.label("Data");
+        // While the screen is locked the field cannot keep the focus: it waits.
+        let focus = !waiting::locked(ui) && std::mem::take(&mut state.focus_date);
+        date_field(ui, &mut draft.date, 110.0, focus);
+        ui.end_row();
+        ui.label("Descrição");
+        ui.add(egui::TextEdit::singleline(&mut draft.description).desired_width(260.0));
+        ui.end_row();
+        ui.label("Valor (R$)");
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.planned)
+                .hint_text("0,00")
+                .desired_width(110.0),
+        );
+        ui.end_row();
+    });
 
     if let Some(section) = section {
         if let Some(hint) = budget_hint(session, &book, section.id, draft.cycle) {
@@ -231,7 +247,7 @@ fn screen(ui: &mut egui::Ui, session: &mut Session, state: &mut QuickEntryState,
 
     ui.add_space(14.0);
     if let Some(section) = section {
-        launched(ui, session, &book, section, cycle, tokens);
+        launched(ui, session, &book, section, cycle, tokens, narrow);
     }
 }
 
@@ -250,6 +266,7 @@ fn launched(
     section: &Section,
     cycle: usize,
     tokens: Tokens,
+    narrow: bool,
 ) {
     let place = book
         .calendar()
@@ -262,6 +279,35 @@ fn launched(
         ui.colored_label(tokens.text_muted, "Nenhum lançamento nesta seção e ciclo.");
         return;
     }
+    let signed = |entry: &Entry| match entry.flow {
+        Flow::In => Some(entry.planned),
+        Flow::Out => entry.planned.checked_neg().ok(),
+    };
+    let state = |entry: &Entry| {
+        if entry.is_settled() {
+            "efetivado"
+        } else {
+            "previsto"
+        }
+    };
+    if narrow {
+        block_frame(ui, tokens, |ui| {
+            for (index, entry) in entries.iter().enumerate() {
+                if index > 0 {
+                    ui.separator();
+                }
+                let note = format!("{} · {}", format::date(entry.date), state(entry));
+                text_row(
+                    ui,
+                    tokens,
+                    (&entry.description).into(),
+                    signed(entry),
+                    &note,
+                );
+            }
+        });
+        return;
+    }
     egui::Grid::new("launched")
         .striped(true)
         .min_col_width(90.0)
@@ -269,16 +315,8 @@ fn launched(
             for entry in entries {
                 ui.colored_label(tokens.text_muted, format::date(entry.date));
                 ui.label(&entry.description);
-                let amount = match entry.flow {
-                    Flow::In => Some(entry.planned),
-                    Flow::Out => entry.planned.checked_neg().ok(),
-                };
-                money_cell(ui, amount, tokens);
-                ui.label(if entry.is_settled() {
-                    "efetivado"
-                } else {
-                    "previsto"
-                });
+                money_cell(ui, signed(&entry), tokens);
+                ui.label(state(&entry));
                 ui.end_row();
             }
         });

@@ -117,6 +117,10 @@ pub struct App {
 impl App {
     /// Started with a saved sign-in whose answer has not come yet.
     fn starting() -> Self {
+        Self::starting_sized(1100.0)
+    }
+
+    fn starting_sized(width: f32) -> Self {
         let server = Arc::new(Held::default());
         let mut launch = AppLaunchConfig::new(
             Arc::new(FixedClock(CivilDate::new(2027, 1, 10).unwrap())),
@@ -129,7 +133,7 @@ impl App {
         }));
         launch.token_store = Some(Arc::new(Saved));
         let harness = Harness::builder()
-            .with_size(egui::vec2(1100.0, 700.0))
+            .with_size(egui::vec2(width, 700.0))
             .build_ui_state(
                 |ui, app: &mut OeconomicaeApp| app.show(ui),
                 OeconomicaeApp::new(launch),
@@ -146,7 +150,15 @@ impl App {
 
     /// As `on`, with `year` loaded.
     pub fn on_year(screen: &str, year: &str) -> Self {
-        let mut app = Self::starting();
+        let mut app = Self::signed_in(1100.0, year);
+        app.click(Role::Button, Some(screen));
+        app.server.sent.lock().unwrap().clear();
+        app
+    }
+
+    /// Signed in with `year` loaded, in a window `width` wide.
+    fn signed_in(width: f32, year: &str) -> Self {
+        let mut app = Self::starting_sized(width);
         app.answer(
             200,
             &json!({"access_token": "tok", "refresh_token": "ref", "expires_in": 3600,
@@ -163,8 +175,6 @@ impl App {
         app.answer(200, &years());
         app.answer(200, year);
         assert_eq!(app.waiting(), None);
-        app.click(Role::Button, Some(screen));
-        app.server.sent.lock().unwrap().clear();
         app
     }
 
@@ -374,4 +384,45 @@ fn a_cycle_offers_its_closing_once_the_card_is_paid() {
     app.click(Role::Button, Some("Ciclo"));
     assert!(offered(&app));
     assert!(!app.shows("Para fechar este ciclo"));
+}
+
+/// Configurações of a year being set up, with every form open.
+#[test]
+fn the_setup_of_a_year_fits_a_phone_with_every_form_open() {
+    let setup = json!({
+        "state": "configuring", "statements": [], "entries": [],
+        "recurring_templates": [{"id": "00000000-0000-0000-0000-000000000051",
+            "section_id": DEBIT, "description": "Feira da semana", "flow": "out",
+            "estimated": "80.00", "position": 0}],
+    });
+    let mut loaded: Value = year(false).parse().unwrap();
+    for (key, value) in setup.as_object().unwrap() {
+        loaded[0][key] = value.clone();
+    }
+    // The narrower one is a phone with a large font.
+    for width in [360.0, 200.0] {
+        let mut app = App::signed_in(width, &loaded.to_string());
+        let mut open = |button: &str| {
+            app.harness
+                .get_by_role_and_label(Role::Button, button)
+                .click_accesskit();
+            app.settle();
+            crate::narrow::assert_nothing_past_the_edge(&app.harness);
+        };
+        for button in [
+            "Mais",
+            "Configurações",
+            "Família “Casa”",
+            "Novo exercício",
+            "Editar ciclos",
+            "Nova conta",
+            "Nova seção",
+            "Novo lançamento recorrente",
+        ] {
+            open(button);
+        }
+        for text in ["1. Crédito", "Feira da semana", "Salvar seção"] {
+            assert!(app.harness.query_by_label(text).is_some(), "{text}");
+        }
+    }
 }

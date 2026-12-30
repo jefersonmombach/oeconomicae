@@ -32,12 +32,95 @@ pub fn touch_height(ui: &egui::Ui, tokens: Tokens) -> f32 {
 /// How wide a form's text field is on a phone, so there is room for its label.
 pub const NARROW_FIELD_WIDTH: f32 = 180.0;
 
-/// Lays `add` out in a row, which on a phone wraps to the next line when it does not fit.
-pub(crate) fn row(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui)) {
-    if narrow {
-        ui.horizontal_wrapped(add);
+/// Below this width, in points, a phone's fields do not fit beside their labels (a large font,
+/// or a very small phone).
+const TIGHT_WIDTH: f32 = 290.0;
+
+/// Whether a form of a phone must have its labels above its fields.
+pub(crate) fn is_tight(ui: &egui::Ui, narrow: bool) -> bool {
+    narrow && ui.available_width() < TIGHT_WIDTH
+}
+
+/// How wide a dialog is: inside a phone's screen, its margins included.
+pub(crate) fn dialog_width(ctx: &egui::Context) -> f32 {
+    (ctx.content_rect().width() - 40.0).min(360.0)
+}
+
+/// Lays `add` out in a row, which on a phone wraps to the next line when it does not fit; with a
+/// large font, where one button may take the whole width, it is one per line.
+pub(crate) fn row<R>(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    if is_tight(ui, narrow) {
+        stack(ui, add)
+    } else if narrow {
+        ui.horizontal_wrapped(|ui| {
+            // Inside a `stack`: a button that does not fit goes to the next line whole.
+            ui.style_mut().wrap_mode = None;
+            add(ui)
+        })
+        .inner
     } else {
-        ui.horizontal(add);
+        ui.horizontal(add).inner
+    }
+}
+
+/// Lays `add` out one widget per line, as wide as there is room, texts wrapped.
+fn stack<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.scope(|ui| {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.spacing_mut().text_edit_width = ui.available_width();
+        add(ui)
+    })
+    .inner
+}
+
+/// Shows `add` in `grid` or, when `stacked`, each cell on a line of its own.
+pub(crate) fn grid(
+    ui: &mut egui::Ui,
+    grid: egui::Grid,
+    stacked: bool,
+    add: impl FnOnce(&mut egui::Ui),
+) {
+    if stacked {
+        stack(ui, add);
+    } else {
+        grid.show(ui, add);
+    }
+}
+
+/// Ends a row of a table drawn with [`grid`]: a line sets it apart from the next one's cells.
+pub(crate) fn end_row(ui: &mut egui::Ui, stacked: bool) {
+    if stacked {
+        ui.separator();
+    } else {
+        ui.end_row();
+    }
+}
+
+/// The title of a collapsing block. egui never wraps one, so a phone gets it already wrapped.
+pub(crate) fn block_title(ui: &egui::Ui, narrow: bool, title: String) -> egui::WidgetText {
+    let title = egui::WidgetText::from(title);
+    if !narrow {
+        return title;
+    }
+    let spacing = ui.spacing();
+    let width = ui.available_width() - spacing.indent - 2.0 * spacing.button_padding.x;
+    let wrap = Some(egui::TextWrapMode::Wrap);
+    egui::WidgetText::Galley(title.into_galley(ui, wrap, width, egui::TextStyle::Button))
+}
+
+/// A button in a table's row: small there, a full one on a phone.
+pub(crate) fn row_button(ui: &mut egui::Ui, narrow: bool, label: &str) -> egui::Response {
+    if narrow {
+        ui.button(label)
+    } else {
+        ui.small_button(label)
+    }
+}
+
+/// Makes what follows in `ui` tall enough to touch, on a phone.
+pub(crate) fn touchable(ui: &mut egui::Ui, narrow: bool, tokens: Tokens) {
+    if narrow {
+        ui.spacing_mut().interact_size.y = touch_height(ui, tokens);
     }
 }
 
@@ -45,10 +128,7 @@ pub(crate) fn row(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::U
 /// text wrapped, since with a large font each is about as wide as the screen.
 pub(crate) fn pickers(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui)) {
     if narrow {
-        ui.scope(|ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            add(ui);
-        });
+        stack(ui, add);
     } else {
         ui.horizontal(add);
     }

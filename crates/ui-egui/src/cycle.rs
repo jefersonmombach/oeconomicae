@@ -862,7 +862,9 @@ fn principal_form(
     let form = egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
-            egui::Grid::new("entry_form").show(ui, |ui| {
+            let narrow = layout::is_narrow(ui.ctx(), tokens);
+            let tight = layout::is_tight(ui, narrow);
+            layout::grid(ui, egui::Grid::new("entry_form"), tight, |ui| {
                 if draft.id.is_none() && principal.len() > 1 {
                     ui.label("Seção");
                     egui::ComboBox::from_id_salt("entry_section")
@@ -896,7 +898,7 @@ fn principal_form(
                 date_field(ui, &mut draft.date, 100.0, false);
                 ui.end_row();
                 ui.label("Movimento");
-                ui.horizontal(|ui| {
+                layout::row(ui, narrow, |ui| {
                     ui.radio_value(&mut draft.flow, Flow::In, "entrada");
                     ui.radio_value(&mut draft.flow, Flow::Out, "saída");
                 });
@@ -907,7 +909,7 @@ fn principal_form(
                 );
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 if ui.button("Salvar item").clicked() {
                     let command = draft.command();
                     match command {
@@ -983,7 +985,9 @@ fn transfer_form(
     egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
-            egui::Grid::new("transfer_form").show(ui, |ui| {
+            let narrow = layout::is_narrow(ui.ctx(), tokens);
+            let tight = layout::is_tight(ui, narrow);
+            layout::grid(ui, egui::Grid::new("transfer_form"), tight, |ui| {
                 for (label, slot, salt) in [
                     ("De", &mut draft.from, "transfer_from"),
                     ("Para", &mut draft.to, "transfer_to"),
@@ -1012,7 +1016,7 @@ fn transfer_form(
                 );
                 ui.end_row();
             });
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 if ui.button("Transferir").clicked() {
                     send(session, state, "transfer.add", draft.params());
                 }
@@ -1076,6 +1080,7 @@ fn subsheets(
             false,
         )
         .is_open();
+        let title = layout::block_title(ui, narrow, title);
         let shown = egui::CollapsingHeader::new(title)
             .id_salt(&id)
             .default_open(false)
@@ -1295,6 +1300,7 @@ fn close_form(
     egui::Frame::group(ui.style())
         .fill(tokens.bg_card)
         .show(ui, |ui| {
+            let narrow = layout::is_narrow(ui.ctx(), tokens);
             ui.label(format!(
                 "Fechar o ciclo em {}: o saldo calculado da conta deve bater com o do banco.",
                 format::date(range.end())
@@ -1302,7 +1308,7 @@ fn close_form(
             if let Ok(computed) = computed {
                 ui.label(format!("Saldo calculado: R$ {}", format::amount(computed)));
             }
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 ui.label("Saldo do banco (R$)");
                 ui.add(egui::TextEdit::singleline(&mut draft.bank_balance).desired_width(110.0));
             });
@@ -1322,12 +1328,12 @@ fn close_form(
                         format::amount(difference)
                     ),
                 );
-                ui.horizontal(|ui| {
+                layout::row(ui, narrow, |ui| {
                     ui.label("Motivo");
                     ui.text_edit_singleline(&mut draft.reason);
                 });
             }
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 if ui.button("Fechar ciclo").clicked() {
                     send(session, state, "cycle.close", draft.params(cycle, account));
                 }

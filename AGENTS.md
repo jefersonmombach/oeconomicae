@@ -118,21 +118,23 @@ crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / 
                      and font size in the Auth profile, PostgREST,
                      RPC, households / invites / list_years / load_year), row codec (RowWriter,
                      LoadedYear, entry authorship),
-                     TokenStore (file / localStorage)
+                     TokenStore (file / localStorage), the backup as an SQL script (backup.rs:
+                     a new migration or table goes in its lists)
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
                      cycle_totals, background requests applied by `poll`, token refresh and
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
                      household members and the owner's role; command registry (`commands.rs`:
                      auth (sign-in, sign-up), the profile's theme and font size, household/year, members and invitations, account/section/
                      template configuration, entries/transfers/budgets/cycle close, card
-                     statements and installments); health checks (health.rs); the year boundary (carry.rs: what a year
+                     statements and installments); health checks (health.rs); the backup (backup_cmds.rs); the year boundary (carry.rs: what a year
                      hands over to the copy that starts after it)
 crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta, theme), sidebar shell, Ciclo
                      (cycle.rs), Lançar (quick_entry.rs), Cartão (card.rs), Contas (accounts.rs),
                      Orçamentos (budgets.rs), Relatórios (reports.rs), Configurações
                      (settings.rs, with Família; forms.rs and format.rs turn pt-BR input into
                      command params), Preferências (preferences.rs: theme, font size as the
-                     UI's zoom), Saúde (health.rs: the servers' checks, the page in the browser),
+                     UI's zoom), Saúde (health.rs: the servers' checks, the page in the browser,
+                     the backup),
                      the Colar menu of a pressed text field (paste.rs),
                      theme::Tokens, UiState; below 600 dp, bottom navigation (layout.rs)
                      and the cycle as a list (cycle_list.rs); examples/snapshots.rs saves screens as PNG

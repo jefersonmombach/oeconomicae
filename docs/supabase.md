@@ -210,8 +210,27 @@ callable by signed-in users (intended: each checks membership or ownership itsel
 password protection off in Auth (an Auth setting, the owner's choice), and, for performance,
 composite foreign keys without a covering index and indexes not used yet (an empty database).
 
+## Backup
+
+`SupabaseClient::back_up` (`crates/storage/src/backup.rs`) writes the household's database as one SQL
+script, with the anon key and the user's own access: no database function and no `service_role` key.
+
+- **Structure:** the files of `supabase/migrations/`, compiled into the app, and their versions in
+  `supabase_migrations.schema_migrations`. It is what the repository says, not read from the live
+  project. A unit test fails when a migration or a table is missing from the lists in `backup.rs`.
+- **Users:** the members and whoever `invited_by`, `created_by` or `updated_by` names, without
+  passwords, which the API never shows.
+- **Rows:** each table in pages ordered by key, until an empty page (the API caps a page at
+  `max_rows`), copied from the JSON text to literals. The tables' own triggers are off while they
+  go in; foreign keys and checks still hold.
+- **One moment:** the audit log is read last, and the backup is refused when it grew meanwhile.
+
+Checked on 2026-12-30 by restoring a backup made through PostgREST into an empty PostgreSQL 16 with a
+stand-in for Supabase's `auth` schema: `pg_dump` of the structure and every row came out the same.
+
 ## Revision history
 
+- 2026-12-30: the backup.
 - 2026-12-30: no Android version; its session storage rule removed.
 - 2026-12-29: 0013: `close_fiscal_year`; applied to the live project the same day.
 - 2026-12-10: 0012 applied to the live project (through the SQL Editor).

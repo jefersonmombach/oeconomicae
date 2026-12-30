@@ -1,5 +1,6 @@
 //! Saúde: whether the servers the app depends on answer, and how fast, and how the app does in
 //! this browser. Everything here is measured on this device and kept only while the app is open.
+//! The backup of the database is exported here too.
 
 use std::collections::VecDeque;
 use std::fmt;
@@ -29,6 +30,12 @@ const BARS: u8 = 60;
 /// Reads how the page is doing in the browser, right now.
 pub trait PageProbe: fmt::Debug + Send + Sync {
     fn read(&self) -> PageHealth;
+}
+
+/// Saves a file the app made where the user finds it.
+pub trait FileSaver: fmt::Debug + Send + Sync {
+    /// Saves `contents` as `name` and says where it went, or why it could not.
+    fn save(&self, name: &str, contents: &str) -> Result<String, String>;
 }
 
 /// What the browser tells about the page; `None` where it does not say.
@@ -67,6 +74,8 @@ pub struct HealthState {
     pub on_login: bool,
     /// How long the last frames took to draw, in milliseconds, oldest first.
     frames: VecDeque<f32>,
+    /// How the last backup ended: where it was saved, or why it failed.
+    pub backup: Option<Result<String, String>>,
 }
 
 impl HealthState {
@@ -169,8 +178,9 @@ pub fn download_text(download: Download) -> String {
 pub fn show(
     ui: &mut egui::Ui,
     session: &mut Session,
-    state: &HealthState,
+    state: &mut HealthState,
     page: Option<&PageHealth>,
+    can_save_files: bool,
     tokens: Tokens,
 ) {
     keep_checking(ui.ctx(), session);
@@ -210,7 +220,60 @@ pub fn show(
         card(ui, tokens, "Página e navegador", |ui| {
             page_metrics(ui, state, page, tokens, narrow);
         });
+        // Nothing to back up before signing in.
+        if can_save_files && !state.on_login {
+            ui.add_space(10.0);
+            card(ui, tokens, "Backup do banco de dados", |ui| {
+                backup(ui, session, state, tokens, narrow);
+            });
+        }
     });
+}
+
+/// The button that exports the database, and how the last export ended.
+fn backup(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut HealthState,
+    tokens: Tokens,
+    narrow: bool,
+) {
+    if narrow {
+        ui.set_width(ui.available_width());
+    }
+    ui.label(
+        "Baixa um arquivo SQL com toda a estrutura do banco e todos os dados da família, para \
+         restaurar num projeto novo do Supabase.",
+    );
+    ui.colored_label(
+        tokens.text_muted,
+        "O arquivo não é protegido por senha: guarde num lugar seguro. As senhas de login não \
+         vão nele.",
+    );
+    ui.add_space(6.0);
+    let enabled = session.check_enabled("backup.export");
+    let button = ui.add_enabled(enabled.is_ok(), egui::Button::new("Exportar backup (SQL)"));
+    if button.clicked() {
+        state.backup = session
+            .dispatch("backup.export", &Value::Null)
+            .err()
+            .map(|err| Err(session.explain(&err)));
+    }
+    match (&state.backup, enabled) {
+        (Some(Ok(saved)), _) => {
+            ui.colored_label(tokens.status_online, saved);
+        }
+        (Some(Err(err)), _) => {
+            ui.colored_label(
+                tokens.over_budget,
+                format!("O backup não foi exportado: {err}"),
+            );
+        }
+        (None, Err(reason)) => {
+            ui.colored_label(tokens.text_muted, session.explain(&reason));
+        }
+        (None, Ok(_)) => {}
+    }
 }
 
 /// Starts a round of checks when one is due, and wakes the app up for the next.

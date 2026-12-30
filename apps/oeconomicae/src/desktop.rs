@@ -2,6 +2,8 @@
 //! in a file, and the window opens maximized.
 
 use std::env;
+use std::fs;
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -9,6 +11,7 @@ use std::time::Duration;
 
 use oeconomicae_engine::TokenStore;
 use oeconomicae_storage::{FileTokenStore, SupabaseConfig, platform_transport};
+use oeconomicae_ui_egui::health::FileSaver;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
 use crate::{LocalClock, RandomIds};
@@ -51,6 +54,28 @@ fn session_file() -> Option<PathBuf> {
     Some(base.join("oeconomicae").join("session.json"))
 }
 
+/// Saves files in the user's `Downloads`, or in the home folder when there is none; never over
+/// an existing one.
+#[derive(Debug)]
+struct DownloadsFolder;
+
+impl FileSaver for DownloadsFolder {
+    fn save(&self, name: &str, contents: &str) -> Result<String, String> {
+        let home = ["HOME", "USERPROFILE"]
+            .into_iter()
+            .find_map(|var| env::var_os(var).filter(|value| !value.is_empty()))
+            .map(PathBuf::from)
+            .ok_or("a pasta do usuário não foi encontrada")?;
+        let downloads = home.join("Downloads");
+        let folder = if downloads.is_dir() { downloads } else { home };
+        let path = folder.join(name);
+        fs::File::create_new(&path)
+            .and_then(|mut file| file.write_all(contents.as_bytes()))
+            .map_err(|err| format!("não foi possível gravar '{}': {err}", path.display()))?;
+        Ok(format!("Backup exportado: {}", path.display()))
+    }
+}
+
 fn load_launch_config() -> AppLaunchConfig {
     let mut launch = AppLaunchConfig::new(
         Arc::new(LocalClock),
@@ -61,6 +86,7 @@ fn load_launch_config() -> AppLaunchConfig {
         "Dica: execute com `--config supabase.properties` (veja supabase.properties.example)."
             .to_string();
     launch.demo = env::args().skip(1).any(|arg| arg == "--demo");
+    launch.file_saver = Some(Arc::new(DownloadsFolder));
     launch.token_store =
         session_file().map(|path| Arc::new(FileTokenStore::new(path)) as Arc<dyn TokenStore>);
     let Some(path) = resolve_config_path() else {

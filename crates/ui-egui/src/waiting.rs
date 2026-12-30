@@ -13,6 +13,7 @@ pub const fn label(what: Waiting) -> &'static str {
         Waiting::SigningIn => "Conectando...",
         Waiting::Saving => "Salvando...",
         Waiting::Loading => "Carregando...",
+        Waiting::BackingUp => "Exportando...",
     }
 }
 

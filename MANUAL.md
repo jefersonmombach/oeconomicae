@@ -381,6 +381,21 @@ na tela de entrada, para quando não der para entrar.
 Com a tela aberta, o app verifica os servidores a cada 60 segundos; **Verificar agora** não espera.
 As medidas são só deste aparelho e somem ao fechar ou recarregar o app.
 
+### Backup do banco de dados
+
+Depois de entrar, o fim da tela **Saúde** tem **Exportar backup (SQL)**. O botão baixa o arquivo
+`oeconomicae-backup-AAAA-MM-DD-HHMM.sql` com a estrutura do banco e todos os dados da família, de
+todos os exercícios, inclusive o histórico de alterações. O plano gratuito do Supabase não faz
+backup: exporte de tempos em tempos e guarde o arquivo fora do computador.
+
+- O arquivo não é protegido por senha. Guarde num lugar seguro.
+- Se alguém da família alterar algo durante a exportação, o app avisa e nada é salvo; exporte de novo.
+- **Para restaurar**, crie um projeto **novo e vazio** no Supabase e rode
+  `psql "<connection string>" -v ON_ERROR_STOP=1 -f <arquivo>`, ou cole o conteúdo no SQL Editor se
+  o arquivo for pequeno.
+- As senhas não vão no backup. O começo do arquivo tem o comando que define uma senha nova para
+  cada usuário depois de restaurar. Por fim, aponte o app para o projeto novo.
+
 ## 10. Quem pode fazer o quê
 
 | Ação | Dono | Membro |

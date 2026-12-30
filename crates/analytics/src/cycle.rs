@@ -5,7 +5,7 @@ use oeconomicae_money::Money;
 
 use crate::{Amount, AnalyticsError, Records, budget_status, pick, section_net_outflow};
 
-/// Inflows and outflows, both non-negative.
+/// Inflows and outflows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Column {
     pub inflow: Money,
@@ -71,8 +71,8 @@ pub struct CycleTotals {
     pub reserves: Vec<Reserve>,
     /// Adjustments of the cycle (actual column only).
     pub adjustments: Money,
-    /// Everything above but the carried balance; the closing is the carried balance plus its
-    /// inflow minus its outflow.
+    /// Everything above, the carried balance as an inflow (negative when the account was
+    /// overdrawn); the closing is its inflow minus its outflow.
     pub total_planned: Column,
     pub total_actual: Column,
     pub closing_planned: Money,
@@ -180,8 +180,10 @@ fn one_cycle(
     }
 
     let mut total_planned = principal_planned;
+    total_planned.add(Flow::In, carried_planned)?;
     total_planned.add_column(transfers)?;
     let mut total_actual = principal_actual;
+    total_actual.add(Flow::In, carried_actual)?;
     total_actual.add_column(transfers)?;
     for subsheet in &subsheets {
         total_planned.add(Flow::Out, subsheet.planned)?;
@@ -195,8 +197,8 @@ fn one_cycle(
     } else {
         total_actual.add(Flow::In, adjustments)?;
     }
-    let closing_planned = carried_planned.checked_add(total_planned.net()?)?;
-    let closing_actual = carried_actual.checked_add(total_actual.net()?)?;
+    let closing_planned = total_planned.net()?;
+    let closing_actual = total_actual.net()?;
 
     Ok(CycleTotals {
         account,

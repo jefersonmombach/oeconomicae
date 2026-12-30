@@ -57,7 +57,7 @@ Checked in the code on 2026-12-29. Screens are in `crates/ui-egui/src/`, the num
 | 3 | Principal rows with "Executado"; "Gerar lançamentos recorrentes"; transfers as rows of their own | `the_table_follows_the_spreadsheet`, `a_principal_item_stays_planned_until_executed`, `recurring_items_are_added_once_per_cycle` |
 | 4 | one "Total gasto" row per sub-sheet, planned and actual | `cycle_totals_match_the_hand_computed_spreadsheet` |
 | 5 | one "Saldo restante do orçamento" row per section with a budget, never below zero | `cycle_totals_match_the_hand_computed_spreadsheet` |
-| 6 | row "Total", planned and actual inflow and outflow of the rows above it, without the carried balance; closing adjustments count in it | `the_table_follows_the_spreadsheet`, `cycle_totals_match_the_hand_computed_spreadsheet` |
+| 6 | row "Total", planned and actual inflow and outflow of the rows above it, the carried balance included (unlike the spreadsheet: gemini.md §5, 2026-12-30); closing adjustments count in it | `the_table_follows_the_spreadsheet`, `cycle_totals_match_the_hand_computed_spreadsheet` |
 | 7 | row "Saldo do ciclo", planned and actual | `cycle_totals_match_the_hand_computed_spreadsheet`, `the_actual_closing_matches_the_computed_balance` |
 | 9 | sub-sheet with budget, spent and remaining (may be negative); settles when recorded | `a_spending_in_an_immediate_section_counts_at_once`, `a_cycles_budget_is_set_once_and_then_changed` |
 | 10 | card sub-sheet with a budget; settles when the statement is paid in Cartão. The sub-sheet lists one amount per item; planned and actual are apart in the block's total | `card_purchases_count_against_their_cycles_budget`, `paying_a_statement_settles_it_once` |
@@ -96,6 +96,7 @@ The app avoids all four (checked in the code on 2026-12-29).
 
 ## Revision history
 
+- 2026-12-30: block 6: the Total row counts the carried balance, in every cycle.
 - 2026-12-29: block 6 done: Ciclo has a Total row; all blocks done.
 - 2026-12-29: block 11: recurring card items go on a statement that is already open.
 - 2026-12-29: every block checked against the code: 10 done, block 6 partial; evidence table added.

@@ -173,3 +173,5 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - A conta copiada do exercício anterior não muda o saldo inicial: ele é o saldo final calculado do anterior.
 - 2026-12-30 (sem versão Android):
   - Não haverá versão Android: o app web ficou bom na tela do celular e é ele que se usa lá. Isto substitui as versões Android/iPhone pedidas no `original.txt`.
+- 2026-12-30 (o Total do ciclo soma o saldo transferido):
+  - Na tela Ciclo, a linha **Total** soma o **Saldo Transferido do Ciclo Anterior** nas entradas, previstas e realizadas, em todos os ciclos (no primeiro, o saldo que veio do exercício anterior). O **Saldo do ciclo** não muda: é o total das entradas menos o das saídas. Na planilha, o Total deixava esse saldo de fora.

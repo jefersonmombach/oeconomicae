@@ -122,8 +122,8 @@ Built for one cycle from the fiscal year's sections:
 3. **Subsheet totals**: one row per `subsheet` section (planned and actual totals).
 4. **Budget reserves**: `max(0, budget − spent)` for each section with a budget, planned column
    only.
-5. **Totals and cycle balance**: `carried + in − out`, planned and actual. The whole balance
-   carries over.
+5. **Totals and cycle balance**: the Total counts the carried balance as an inflow; the balance is
+   `carried + in − out`, planned and actual. The whole balance carries over.
 
 A card section's budget in the current cycle is the **next** cycle's (the open statement), so
 purchases made now count against the statement they will be paid in. Inside a subsheet the

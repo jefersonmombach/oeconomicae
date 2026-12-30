@@ -84,8 +84,7 @@ lifetime) and saves the project URL with the rotated refresh token in a `TokenSt
 startup it resumes a token saved for the same project URL. A refused refresh signs out and
 forgets the token; a network or server failure keeps the session and retries in 30 s. Sign-out
 revokes the token on the server (`/auth/v1/logout`) and clears the store. Password reset is not
-done; it is not in this gap's scope. The Android app (G14) must pass a store in its internal
-storage.
+done; it is not in this gap's scope.
 
 ### G9. Async transport — done 2026-12-02
 `oeconomicae-storage` has a non-blocking `HttpTransport` (callback-based, no async runtime):
@@ -176,7 +175,7 @@ household again when a year names an author it does not know yet. Checked with p
 accepts, records an entry and cannot close a cycle) and in the web app (invite, sign-up, accept,
 the member's read-only Configurações, the tooltip).
 
-### G14. Web and Android apps — web app done 2026-12-04
+### G14. Web app, on the phone too — web app done 2026-12-04
 The web app is `apps/oeconomicae` built for `wasm32` with Trunk (`src/web.rs`, `index.html`,
 `Trunk.toml`): it fetches `supabase.properties` from beside the page (only the URL and anon key
 are copied there), keeps the sign-in in `localStorage`, and reads the browser's clock and
@@ -187,10 +186,9 @@ The layout for narrow screens was done on 2026-12-29 (`ui-egui/src/layout.rs`, `
 below 600 dp, bottom navigation (Ciclo, Lançar, Cartão, Mais) and the cycle as a list. The
 other screens and the forms followed on 2026-12-30: nothing scrolls sideways on a phone.
 
-Still to do: the Android app, and a touch-friendly quick entry. On Android,
-`rustls-platform-verifier` (used by the native transport) must be initialised with the app's JNI
-context before the first request. Done: Android builds from the same `ui-egui`, with a
-touch-friendly quick-entry screen for spending. (Reports went to G23.)
+Still to do: a touch-friendly quick entry. Done: a touch-friendly quick-entry screen for
+spending. (Reports went to G23.) The Android app was dropped on 2026-12-30: the web app fits the
+phone.
 
 ### G15. Text and number format — done 2026-12-04
 Amounts are written by `Money::to_br_string` (`-1.234,56`), dates and times by the
@@ -307,6 +305,7 @@ Applied to the live project on 2026-12-29.
 
 ## Revision history
 
+- 2026-12-30: G14: the Android app dropped; quick entry remains.
 - 2026-12-30: G14: every screen and form fits a phone.
 - 2026-12-29: G28 (closing a fiscal year) added and done.
 - 2026-12-29: G10: a cycle closes only with its card purchases paid.

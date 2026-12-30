@@ -7,7 +7,7 @@ Quero desenvolver uma aplicação completa de finanças pessoais/familiares base
 ## 1. Arquitetura e Stack Tecnológica
 
 - **Linguagem base:** Rust (workspace organizado com um crate `core` compartilhado contendo toda a lógica de domínio, cálculos de ciclos/orçamentos e parser de faturas).
-- **Plataformas:** WebApp (acesso via browser) + Android, com a interface também em Rust usando **egui/eframe**: o mesmo código compila para WebAssembly (web) e para Android. Não haverá versão iOS. O build desktop existe só para desenvolvimento. Sem Tauri, Electron ou webview.
+- **Plataformas:** WebApp (acesso via browser, no computador e no celular), com a interface também em Rust usando **egui/eframe**, compilada para WebAssembly. Não haverá versão Android nem iOS (mudado em 2026-12-30, seção 5). O build desktop existe só para desenvolvimento. Sem Tauri, Electron ou webview.
 - **Backend / Banco de Dados / Auth:** **Supabase**, consumido exclusivamente via API (Auth, PostgREST e **funções RPC em PostgreSQL** para garantir atomicidade ACID nas operações que mexem em mais de um registro, como transferências e pagamento de fatura). As regras de negócio ficam no Rust; o banco grava de forma atômica e recusa dados que violem as regras de segurança da seção 2.
 - **Conectividade:** Apenas online (não há requisito de modo offline/sincronização local).
 - **Precisão numérica:** Toda aritmética financeira usa centavos inteiros no Rust e `NUMERIC(14,2)` no PostgreSQL. Nunca usar ponto flutuante (`f64`). Só reais (BRL) por enquanto.
@@ -119,7 +119,7 @@ O sistema **precisa oferecer uma visão operacional equivalente à minha planilh
 
 Antes de sair escrevendo código, quero que você:
 1. Analise a planilha anexada (se disponível) e esta especificação, apontando qualquer lacuna ou risco de modelagem.
-2. Proponha a **arquitetura detalhada do repositório** (workspace Rust, estrutura do frontend egui para Web e Android, e estrutura de migrations/RPCs no Supabase).
+2. Proponha a **arquitetura detalhada do repositório** (workspace Rust, estrutura do frontend egui para Web, e estrutura de migrations/RPCs no Supabase).
 3. Desenhe o **Schema do Banco de Dados (PostgreSQL/Supabase)** cobrindo: famílias/usuários (RLS), configuração por exercício (seções, contas de dinheiro, ciclos, lançamentos recorrentes), lançamentos, transferências, orçamentos, parcelamentos e conciliação de faturas.
 4. Sugira um **plano de implementação em fases (MVP → completo)** para executarmos passo a passo.
 
@@ -130,7 +130,7 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
 ## 5. Decisões registradas
 
 - 2026-12-02:
-  - Interface em egui/eframe (web e Android), não Tauri v2. Sem versão iOS.
+  - Interface em egui/eframe (web e Android), não Tauri v2. Sem versão iOS. (Android mudado em 2026-12-30, abaixo.)
   - Apenas online, como na seção 1.
   - A linha "Poupança" da planilha não é mais usada.
   - A Prestação é um item normal (entra no Realizado). O Fundo de Reserva vem de outra conta corrente (transferência entre contas de dinheiro).
@@ -171,3 +171,5 @@ Fique à vontade para fazer perguntas técnicas antes de começarmos a Fase 1.
   - Com o exercício reaberto e o primeiro ciclo ainda aberto, o dono corrige o saldo inicial de uma conta mesmo que ela já tenha movimentos. Nenhum lançamento muda: o saldo é calculado, então o previsto e o realizado de todos os ciclos se acertam.
   - Depois que o primeiro ciclo fecha, o saldo inicial trava de novo: o fechamento já conferiu o saldo com o banco, e uma diferença daí em diante é um ajuste com motivo, no fechamento do ciclo.
   - A conta copiada do exercício anterior não muda o saldo inicial: ele é o saldo final calculado do anterior.
+- 2026-12-30 (sem versão Android):
+  - Não haverá versão Android: o app web ficou bom na tela do celular e é ele que se usa lá. Isto substitui as versões Android/iPhone pedidas no `original.txt`.

@@ -1,5 +1,5 @@
 //! Non-blocking HTTP. A request goes out and a callback receives the response later: on a
-//! worker thread natively (desktop, Android), on the browser's event loop on the web. Nothing
+//! worker thread natively (desktop), on the browser's event loop on the web. Nothing
 //! here blocks the UI thread, and no async runtime is needed.
 
 use std::fmt;

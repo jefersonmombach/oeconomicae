@@ -45,8 +45,7 @@ model; the requirements are `docs/sheets/gemini.md` §2.
    fiscal year) go through database functions, so they happen completely or not at all.
 4. Storage buckets (statement PDFs, later) are **private**; object paths start with the household
    id and policies check membership.
-5. Passwords are never stored. On the web, the session lives in browser storage; on Android, in
-   the platform's secure storage.
+5. Passwords are never stored. On the web, the session lives in browser storage.
 6. Changes to the live project (schema, policies, functions, buckets, keys) are made through
    migrations in the repository and need the owner's approval.
 
@@ -213,6 +212,7 @@ composite foreign keys without a covering index and indexes not used yet (an emp
 
 ## Revision history
 
+- 2026-12-30: no Android version; its session storage rule removed.
 - 2026-12-29: 0013: `close_fiscal_year`; applied to the live project the same day.
 - 2026-12-10: 0012 applied to the live project (through the SQL Editor).
 - 2026-12-10: 0012: a reopened year's account in use corrects its typed opening balance while

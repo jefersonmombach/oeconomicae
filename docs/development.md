@@ -14,7 +14,6 @@ Build, run, configure and test Oeconomicae. Rules are in `AGENTS.md` and `docs/c
   ```sh
   cargo install --locked trunk
   ```
-  Android build instructions arrive with the Android app (gaps G14).
 - For the database: Docker and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
 
 ## Build and run
@@ -25,8 +24,8 @@ cargo run -p oeconomicae -- --config supabase.properties   # with a Supabase pro
 cargo run -p oeconomicae -- --demo                         # synthetic demo household, no sign-in
 ```
 
-The app targets the browser and Android; the desktop build is the quickest way to run it while
-developing. The Android app does not exist yet (gaps G14).
+The app targets the browser, on the computer and on the phone; the desktop build is the quickest
+way to run it while developing.
 
 The desktop build looks for its Supabase configuration in this order:
 
@@ -216,6 +215,7 @@ cargo xtask wasm
 
 ## Revision history
 
+- 2026-12-30: no Android target.
 - 2026-12-04: the `snapshots` example pictures every screen (G24).
 - 2026-12-04: the `snapshots` example (gaps G16).
 - 2026-12-04: CI; `rust-toolchain.toml` brings clippy, rustfmt and the wasm target.

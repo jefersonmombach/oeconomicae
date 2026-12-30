@@ -58,8 +58,8 @@ SHOULD, say so and why in the PR.
     registry in `crates/engine/src/commands.rs`). Colours and sizes come from `theme::Tokens`.
 11. **Dates go through `oeconomicae-time`,** which should wrap `chrono`; do not add hand-rolled
     calendar math elsewhere, and do not read the system clock below `engine`.
-12. **Rust only, `egui` everywhere.** The UI is `egui`/`eframe` for the web (`wasm32-unknown-unknown`)
-    and Android; there is no iOS version. No JavaScript or TypeScript, and no Tauri, Electron or webview shell.
+12. **Rust only, `egui` everywhere.** The UI is `egui`/`eframe` for the web (`wasm32-unknown-unknown`),
+    used on the phone too; there is no Android or iOS version. No JavaScript or TypeScript, and no Tauri, Electron or webview shell.
     Crates up to `engine` must build for `wasm32-unknown-unknown` (`cargo xtask wasm`).
 13. **Do not present unsupported or placeholder behaviour as success.** Return an "unsupported"
     error and show it to the user.
@@ -95,7 +95,7 @@ SHOULD, say so and why in the PR.
 ## This repository
 
 Oeconomicae turns a family finance spreadsheet into an app with the same per-cycle view, built
-from sections configured per fiscal year: Rust and `egui` on the web and Android, Supabase for login
+from sections configured per fiscal year: Rust and `egui` on the web, Supabase for login
 and data. The product name is **Oeconomicae**; crates, binaries and file names are lowercase
 (`oeconomicae-*`). Stage: **M6** (see `ROADMAP.md`).
 

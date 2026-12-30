@@ -1,7 +1,7 @@
 # UI design
 
 Design tokens, screens and conventions for the `egui` UI (`crates/ui-egui`), which runs in the
-browser and on Android from one code base. The UI is thin: it draws what `Session` returns and
+browser, on the computer and on the phone, from one code base. The UI is thin: it draws what `Session` returns and
 sends changes through `Session`.
 
 ## Goals
@@ -130,6 +130,7 @@ description.
 
 ## Revision history
 
+- 2026-12-30: no Android version: the phone uses the web app.
 - 2026-12-30: every screen and form fits a phone, up to the font size Grande.
 - 2026-12-30: Cartão, Contas and Relatórios are lists on a phone.
 - 2026-12-29: the narrow layout: bottom navigation and the cycle as a list below 600 dp.

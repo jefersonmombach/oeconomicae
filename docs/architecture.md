@@ -22,8 +22,6 @@ says how the code meets them.
 | `xtask` | tool | `layers`, `ci`, `wasm`, `version` |
 | `supabase/` | database | Migrations: schema, RLS by household, invariants (frozen configuration, closed-cycle locks, audit log) and functions (`create_household`, `start_fiscal_year`, `copy_fiscal_year`, `pay_statement`, `close_cycle`); pgTAP tests. Local only; the app does not use them yet |
 
-No Android app.
-
 ## Target design
 
 ### Principles
@@ -46,8 +44,8 @@ No Android app.
 - **Exact money.** Integer centavos in Rust, `NUMERIC(14,2)` in PostgreSQL. BRL only.
 - **Everything is a command.** Each user action has a stable id (`<domain>.<noun>.<verb>`), JSON
   params, an `enabled` predicate and a `run` function, so the UI and tests use the same path.
-- **One UI code base.** `egui`/`eframe` compiled to WebAssembly for the browser and to Android.
-  No iOS version. A desktop build exists for development.
+- **One UI code base.** `egui`/`eframe` compiled to WebAssembly for the browser, on the computer
+  and on the phone. No Android or iOS version. A desktop build exists for development.
 
 ### Domain model
 
@@ -159,7 +157,6 @@ L5  engine               built: command registry, session over a loaded year, lo
 L6  ui-egui              built: shell, login, Ciclo, Cartão, Configurações
     testkit              planned: synthetic households for tests
 app oeconomicae          built: web (wasm32, Trunk) and desktop (for development)
-    oeconomicae-android  planned: Android build
 ```
 
 Rules:
@@ -168,8 +165,8 @@ Rules:
    `storage` only for its tests: the screens reach Supabase through `engine`.
 2. Everything up to `engine` builds for `wasm32-unknown-unknown`. Native-only code sits behind
    `cfg(not(target_arch = "wasm32"))`.
-3. Network calls go through a transport trait the app injects, so the same code runs natively, in
-   the browser and on Android. The UI never blocks on the network.
+3. Network calls go through a transport trait the app injects, so the same code runs natively
+   and in the browser. The UI never blocks on the network.
 
 ### Engine / UI seam
 
@@ -204,6 +201,7 @@ None at the moment. Settled decisions are listed in `docs/sheets/gemini.md` › 
 
 ## Revision history
 
+- 2026-12-30: no Android version: the web app fits the phone.
 - 2026-12-29: closing a fiscal year: `year.close`, `Session::open_cycles`.
 - 2026-12-29: the Saúde screen: `health.check`, `Session::service_health`,
   `Clock::now_unix_millis`, `PageProbe`.

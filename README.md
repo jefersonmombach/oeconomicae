@@ -5,15 +5,15 @@ view, with sections configured each year.
 
 > **Status: pre-alpha.** The web app covers the spreadsheet's yearly routine: it sets up a fiscal
 > year, records entries, transfers, budgets and card purchases in Supabase, pays card statements
-> and closes cycles against the bank balance. Still missing: the Android app. See
+> and closes cycles against the bank balance, on the computer and on the phone. See
 > [ROADMAP.md](ROADMAP.md) and the [spreadsheet parity](docs/target-app-parity.md).
 
 - **The spreadsheet, made safe:** each pay cycle shows planned and actual amounts, budgets and
   card statements; balances are computed, transfers are atomic and closed cycles are locked.
 - **Configurable:** sections (budgeted or not, debit or card) are set up before the year starts
   and can be adjusted every year.
-- **One Rust code base:** `egui`/`eframe` in the browser (WebAssembly) and on Android (planned).
-  No Electron, no web view.
+- **One Rust code base:** `egui`/`eframe` in the browser (WebAssembly), on the computer and on
+  the phone. No Electron, no web view.
 - **Exact money:** integer centavos; no floating point.
 - **Supabase:** login and data for the whole household, online only.
 

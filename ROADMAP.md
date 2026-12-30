@@ -1,10 +1,10 @@
 # Oeconomicae roadmap
 
-**Stage: M6, Platforms** · Last reviewed: 2026-12-03
+**Stage: M6, Platforms** · Last reviewed: 2026-12-30
 
 Oeconomicae turns a family finance spreadsheet into an app that keeps its per-cycle view, built
-from sections the family configures per fiscal year: Rust and `egui` in the browser and on
-Android, Supabase for login and data, online only.
+from sections the family configures per fiscal year: Rust and `egui` in the browser, on the
+computer and on the phone, Supabase for login and data, online only.
 
 What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.md) and
 [`docs/sheets/original.txt`](docs/sheets/original.txt). How far along it is:
@@ -21,7 +21,7 @@ What the app must do is defined in [`docs/sheets/gemini.md`](docs/sheets/gemini.
 | **M3** Configuration | Fiscal-year setup screens: money accounts, sections, cycles, templates; start the year; copy to the next year | a fiscal year is configured and started in the app | **done** |
 | **M4** Cycle view | The spreadsheet screen: Principal with "Executado", budgets, subsheet totals, transfers, carried balance, cycle closing against the bank balance | a cycle is planned, executed and closed in the app | **done** |
 | **M5** Cards | Statements, move item to next statement, manual checking, automatic installments, statement payment | a card statement is checked and paid in the app | **done** |
-| **M6** Platforms | Web build, Android build, quick entry on the phone, household members, reports, CI | the app is used on the phone and in the browser | planned |
+| **M6** Platforms | Web build, quick entry on the phone, household members, reports, CI | the web app is used on the phone and on the computer | planned |
 
 **Parity with the spreadsheet is reached at the end of M5**; M6 ships it.
 
@@ -32,8 +32,8 @@ stack first; applied to the live project on 2026-12-04), the client, and the Con
 Cartão screens, where a fiscal year is configured, its cycles planned, executed and closed, and
 its card statements checked and paid. Next, for M6:
 
-1. The Android app and a touch-friendly quick entry (gaps G14); the layout for narrow screens
-   was done on 2026-12-29. The web app and `cargo xtask wasm`
+1. A touch-friendly quick entry (gaps G14); the layout for narrow screens was done on
+   2026-12-29 and every screen and form fits a phone since 2026-12-30. The web app and `cargo xtask wasm`
    passing (G6) were done on 2026-12-04, and so was the year boundary (G21).
 2. Done on 2026-12-04: CI (G5), household members (G13), the pt-BR number and date format
    (G15), the visual check example (G16), reports (G23), and the Lançar, Contas and Orçamentos
@@ -44,10 +44,12 @@ its card statements checked and paid. Next, for M6:
 
 Not scheduled: card statement PDF import with suggested matches, always approved by the user.
 
-Not planned: importing the 2027 spreadsheet (the app starts from zero) and an iOS version.
+Not planned: importing the 2027 spreadsheet (the app starts from zero) and Android
+and iOS versions (the web app is used on the phone).
 
 ## Revision history
 
+- 2026-12-30: no Android version: the web app fits the phone.
 - 2026-12-05: G25 (reopening a fiscal year) done; migrations 0008–0009 applied to the live project.
 - 2026-12-04: migrations 0001–0007 applied to the live project.
 - 2026-12-04: G24 done.

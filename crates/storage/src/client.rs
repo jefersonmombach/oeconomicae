@@ -364,11 +364,37 @@ impl SupabaseClient {
         body: Option<&Value>,
         on_done: OnDone<Value>,
     ) {
+        match self.table_url(table, query) {
+            Ok(url) => self.send_json(access_token, method, url, body, on_done),
+            Err(err) => on_done(Err(err)),
+        }
+    }
+
+    /// Reads `table` as [`Self::rest`] does, leaving the JSON as the server wrote it.
+    pub(crate) fn get_bytes(
+        &self,
+        access_token: &str,
+        table: &str,
+        query: &[(&str, &str)],
+        on_done: OnDone<Vec<u8>>,
+    ) {
+        match self.table_url(table, query) {
+            Ok(url) => self.send(
+                access_token,
+                Method::Get,
+                url,
+                None,
+                Box::new(move |result| on_done(result.and_then(api_body))),
+            ),
+            Err(err) => on_done(Err(err)),
+        }
+    }
+
+    fn table_url(&self, table: &str, query: &[(&str, &str)]) -> Result<String, StorageError> {
         if !is_identifier(table) {
-            on_done(Err(StorageError::InvalidRequest(format!(
+            return Err(StorageError::InvalidRequest(format!(
                 "nome de tabela inválido: {table:?}"
-            ))));
-            return;
+            )));
         }
         let mut url = format!("{}/rest/v1/{table}", self.config.url);
         for (index, (key, value)) in query.iter().enumerate() {
@@ -377,7 +403,7 @@ impl SupabaseClient {
             url.push('=');
             percent_encode_into(&mut url, value);
         }
-        self.send_json(access_token, method, url, body, on_done);
+        Ok(url)
     }
 
     /// The households the signed-in user belongs to, with their members and pending
@@ -456,6 +482,24 @@ impl SupabaseClient {
                 return;
             }
         };
+        self.send(
+            access_token,
+            method,
+            url,
+            body,
+            Box::new(move |result| on_done(result.and_then(parse_api_response))),
+        );
+    }
+
+    /// Sends a PostgREST request as the signed-in user.
+    fn send(
+        &self,
+        access_token: &str,
+        method: Method,
+        url: String,
+        body: Option<Vec<u8>>,
+        on_done: OnDone<HttpResponse>,
+    ) {
         let mut headers = vec![
             ("apikey".to_string(), self.config.anon_key.clone()),
             (
@@ -476,10 +520,7 @@ impl SupabaseClient {
             headers,
             body,
         };
-        self.transport.fetch(
-            request,
-            Box::new(move |result| on_done(result.and_then(parse_api_response))),
-        );
+        self.transport.fetch(request, on_done);
     }
 }
 
@@ -611,12 +652,18 @@ fn auth_error(status: u16, body: &str) -> StorageError {
 
 /// Reads a PostgREST response: its JSON on success (`null` when empty), the error otherwise.
 fn parse_api_response(response: HttpResponse) -> Result<Value, StorageError> {
+    let body = api_body(response)?;
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Value::Null);
+    }
+    serde_json::from_slice(&body)
+        .map_err(|e| StorageError::InvalidResponse(format!("JSON inválido: {e}")))
+}
+
+/// The body of a PostgREST response on success, the error otherwise.
+fn api_body(response: HttpResponse) -> Result<Vec<u8>, StorageError> {
     if (200..300).contains(&response.status) {
-        if response.body.iter().all(u8::is_ascii_whitespace) {
-            return Ok(Value::Null);
-        }
-        return serde_json::from_slice(&response.body)
-            .map_err(|e| StorageError::InvalidResponse(format!("JSON inválido: {e}")));
+        return Ok(response.body);
     }
     let parsed = serde_json::from_slice::<ApiErrorResponse>(&response.body).ok();
     let (code, message, hint) = match parsed {
@@ -636,7 +683,7 @@ fn parse_api_response(response: HttpResponse) -> Result<Value, StorageError> {
 
 /// A PostgreSQL identifier the app uses for tables and functions: `[a-z_][a-z0-9_]*`, at most
 /// 63 characters.
-fn is_identifier(name: &str) -> bool {
+pub(crate) fn is_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     name.len() <= 63
         && chars

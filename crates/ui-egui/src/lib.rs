@@ -28,7 +28,7 @@ pub mod waiting;
 use std::sync::Arc;
 use std::time::Duration;
 
-use health::PageProbe;
+use health::{FileSaver, PageProbe};
 use layout::Tab;
 use oeconomicae_engine::{
     Clock, FontSize, HttpTransport, IdSource, OverviewSummary, Session, SessionEvent,
@@ -59,6 +59,8 @@ pub struct AppLaunchConfig {
     pub site_url: Option<String>,
     /// Reads how the page does in the browser, for Saúde; `None` outside one.
     pub page_probe: Option<Arc<dyn PageProbe>>,
+    /// Saves the backup exported in Saúde as a file; `None` leaves the backup out.
+    pub file_saver: Option<Arc<dyn FileSaver>>,
     /// Reads the clipboard for the menu that pastes into a pressed field; `None` leaves the
     /// menu out (the desktop build, which pastes with the keyboard).
     pub clipboard: Option<Arc<dyn ClipboardReader>>,
@@ -82,6 +84,7 @@ impl AppLaunchConfig {
             token_store: None,
             site_url: None,
             page_probe: None,
+            file_saver: None,
             clipboard: None,
             demo: false,
         }
@@ -93,6 +96,7 @@ pub struct OeconomicaeApp {
     session: Session,
     ui_state: UiState,
     page_probe: Option<Arc<dyn PageProbe>>,
+    file_saver: Option<Arc<dyn FileSaver>>,
     paste_menu: Option<PasteMenu>,
     /// The theme whose colours the egui context has (`None` before the first frame).
     visuals_dark: Option<bool>,
@@ -135,6 +139,7 @@ impl OeconomicaeApp {
             session,
             ui_state,
             page_probe: launch.page_probe,
+            file_saver: launch.file_saver,
             paste_menu: launch.clipboard.map(PasteMenu::new),
             visuals_dark: None,
             zoom: None,
@@ -212,6 +217,7 @@ impl OeconomicaeApp {
                     self.ui_state.login_error = None;
                     self.ui_state.auth_state = AuthScreenState::Authenticated;
                     self.ui_state.health.on_login = false;
+                    self.ui_state.health.backup = None;
                     // The theme kept in the profile wins over this device's.
                     let overview = self.session.overview();
                     if let Some(dark) = overview.dark_theme {
@@ -268,6 +274,16 @@ impl OeconomicaeApp {
                 SessionEvent::PreferenceNotSaved(err) => {
                     self.ui_state.last_error =
                         Some(format!("A preferência não ficou salva: {err}"));
+                }
+                SessionEvent::BackupReady(backup) => {
+                    let saved = self.file_saver.as_ref().map_or_else(
+                        || Err("este aparelho não salva arquivos".to_string()),
+                        |saver| saver.save(&backup.file_name, &backup.sql),
+                    );
+                    self.ui_state.health.backup = Some(saved);
+                }
+                SessionEvent::BackupFailed(err) => {
+                    self.ui_state.health.backup = Some(Err(err));
                 }
                 SessionEvent::YearLoadFailed(err) => {
                     self.ui_state.last_error =
@@ -397,8 +413,9 @@ impl OeconomicaeApp {
         health::show(
             ui,
             &mut self.session,
-            &self.ui_state.health,
+            &mut self.ui_state.health,
             page.as_ref(),
+            self.file_saver.is_some(),
             tokens,
         );
     }

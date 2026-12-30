@@ -64,7 +64,7 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 | Relatórios | inflows and outflows by section and item, per cycle and fiscal year; balance history per money account | §3.4 |
 | Configurações | fiscal year setup before operation (money accounts and opening balances, sections and their attributes, cycles, recurring templates), start the year, copy to next year; household members. Year setup is read-only while the year operates; the owner can reopen it for adjustments until its last cycle ends ("Reabrir para ajustes"), which pauses entries until "Retomar operação", and closes it for good once every cycle is closed ("Encerrar exercício", confirmed first) | §2.2, §2.3, §3.1 |
 | Preferências | the user's own settings, kept in their profile: Tela (theme Claro/Escuro; font size Pequena, Normal, Média, Grande, Muito grande) | asked by the owner on 2026-12-05 |
-| Saúde | whether the site, Auth and the database answer, how fast and how often (checked every 60 s while the screen is open, kept in memory); the page in this browser: opening time, download, memory, drawing time, published version. Also opens from the login screen, for when signing in fails | asked by the owner on 2026-12-29 |
+| Saúde | whether the site, Auth and the database answer, how fast and how often (checked every 60 s while the screen is open, kept in memory); the page in this browser: opening time, download, memory, drawing time, published version. Also opens from the login screen, for when signing in fails. Signed in, it ends with the backup of the database | asked by the owner on 2026-12-29 |
 
 ## Layout
 
@@ -134,6 +134,7 @@ description.
 - 2026-12-30: every screen and form fits a phone, up to the font size Grande.
 - 2026-12-30: Cartão, Contas and Relatórios are lists on a phone.
 - 2026-12-29: the narrow layout: bottom navigation and the cycle as a list below 600 dp.
+- 2026-12-30: the backup in Saúde.
 - 2026-12-29: the Saúde screen, also reached from the login screen.
 - 2026-12-29: Preferências: font size Média, between Normal and Grande.
 - 2026-12-29: Cartão: Nova compra, beside Nova compra parcelada, enters a purchase on the chosen

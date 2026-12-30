@@ -45,6 +45,7 @@ pub fn registry() -> &'static [CommandSpec] {
         v.extend(crate::record_cmds::specs());
         v.extend(crate::card_cmds::specs());
         v.extend(crate::health::specs());
+        v.extend(crate::backup_cmds::specs());
         v
     })
 }

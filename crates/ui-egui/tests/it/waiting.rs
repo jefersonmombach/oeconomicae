@@ -12,6 +12,7 @@ use oeconomicae_engine::{
 use oeconomicae_storage::{HttpRequest, HttpResponse, OnDone, StorageError};
 use oeconomicae_time::CivilDate;
 use oeconomicae_ui_egui::cycle::unpaid_cards_note;
+use oeconomicae_ui_egui::health::FileSaver;
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
 const URL: &str = "https://demo.supabase.test";
@@ -65,6 +66,18 @@ impl TokenStore for Saved {
     }
 }
 
+/// Keeps the files the app saves.
+#[derive(Debug, Default)]
+struct Files(Mutex<Vec<(String, String)>>);
+
+impl FileSaver for Files {
+    fn save(&self, name: &str, contents: &str) -> Result<String, String> {
+        let mut files = self.0.lock().unwrap();
+        files.push((name.to_string(), contents.to_string()));
+        Ok(format!("Backup exportado: {name}"))
+    }
+}
+
 /// Operating year 2027 in one cycle, with a Débito section and a card whose statement has the
 /// purchase "Mercado", checked or not.
 pub fn year(checked: bool) -> String {
@@ -112,6 +125,7 @@ fn years() -> String {
 pub struct App {
     harness: Harness<'static, OeconomicaeApp>,
     server: Arc<Held>,
+    files: Arc<Files>,
 }
 
 impl App {
@@ -132,13 +146,19 @@ impl App {
             anon_key: "sb_publishable_test".to_string(),
         }));
         launch.token_store = Some(Arc::new(Saved));
+        let files = Arc::new(Files::default());
+        launch.file_saver = Some(files.clone());
         let harness = Harness::builder()
             .with_size(egui::vec2(width, 700.0))
             .build_ui_state(
                 |ui, app: &mut OeconomicaeApp| app.show(ui),
                 OeconomicaeApp::new(launch),
             );
-        let mut app = Self { harness, server };
+        let mut app = Self {
+            harness,
+            server,
+            files,
+        };
         app.settle();
         app
     }
@@ -230,13 +250,18 @@ impl App {
 
     /// What the lock says, when the app is locked.
     fn waiting(&self) -> Option<&'static str> {
-        ["Conectando...", "Salvando...", "Carregando..."]
-            .into_iter()
-            .find(|label| {
-                self.harness
-                    .query_all_by_label(label)
-                    .any(|node| node.accesskit_node().role() == Role::Label)
-            })
+        [
+            "Conectando...",
+            "Salvando...",
+            "Carregando...",
+            "Exportando...",
+        ]
+        .into_iter()
+        .find(|label| {
+            self.harness
+                .query_all_by_label(label)
+                .any(|node| node.accesskit_node().role() == Role::Label)
+        })
     }
 
     pub fn shows(&self, text: &str) -> bool {
@@ -424,5 +449,62 @@ fn the_setup_of_a_year_fits_a_phone_with_every_form_open() {
         for text in ["1. Crédito", "Feira da semana", "Salvar seção"] {
             assert!(app.harness.query_by_label(text).is_some(), "{text}");
         }
+    }
+}
+
+/// Answers each table of a backup with one user and nothing else, until it ends or `rounds`
+/// answers were given.
+fn answer_backup(app: &mut App, rounds: usize) {
+    for _ in 0..rounds {
+        if app.waiting().is_none() {
+            return;
+        }
+        let url = app.sent_urls().last().unwrap().clone();
+        let member = url.contains("/household_members?") && !url.contains("gt.");
+        let body = json!([{"user_id": USER, "email": "ana@example.test"}]).to_string();
+        app.answer(200, if member { &body } else { "[]" });
+    }
+}
+
+#[test]
+fn the_backup_is_exported_from_saude_and_saved_as_a_file() {
+    for width in [1100.0, 360.0] {
+        let mut app = App::signed_in(width, &year(false));
+        if width < 600.0 {
+            app.click(Role::Button, Some("Mais"));
+        }
+        app.click(Role::Button, Some("Saúde"));
+        // The screen's own checks of Auth and the database.
+        for on_done in std::mem::take(&mut *app.server.waiting.lock().unwrap()) {
+            on_done(Ok(HttpResponse {
+                status: 200,
+                body: b"[]".to_vec(),
+            }));
+        }
+        app.settle();
+        if width < 600.0 {
+            crate::narrow::assert_nothing_past_the_edge(&app.harness);
+        }
+        app.harness
+            .query_all_by_label("Exportar backup (SQL)")
+            .next()
+            .unwrap()
+            .scroll_to_me();
+        app.settle();
+
+        app.click(Role::Button, Some("Exportar backup (SQL)"));
+        assert_eq!(app.waiting(), Some("Exportando..."));
+        app.answer(503, r#"{"message":"fora do ar"}"#);
+        assert_eq!(app.waiting(), None);
+        assert!(app.shows("O backup não foi exportado: fora do ar"));
+        assert!(app.files.0.lock().unwrap().is_empty());
+
+        app.click(Role::Button, Some("Exportar backup (SQL)"));
+        assert!(!app.shows("fora do ar"));
+        answer_backup(&mut app, 40);
+        assert!(app.shows("Backup exportado: oeconomicae-backup-"));
+        let files = app.files.0.lock().unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].1.contains("create table public.households"));
     }
 }

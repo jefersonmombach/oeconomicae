@@ -298,6 +298,13 @@ It is the last state: the year is only read, does not reopen, and still hands it
 to the next one. Tests in `close_year.test.sql` and the `close_year.rs` of the engine and the UI.
 Applied to the live project on 2026-12-29.
 
+### G29. Backup — done 2026-12-30
+Asked by the owner on 2026-12-30: Supabase's free plan keeps no backups. "Exportar backup (SQL)" in
+Saúde (command `backup.export`, `storage/src/backup.rs`) downloads one SQL script with the
+structure and the household's rows, which rebuilds the database on an empty project
+(`docs/supabase.md` › Backup). It is made by hand: a scheduled one would need a service outside the
+app.
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -305,6 +312,7 @@ Applied to the live project on 2026-12-29.
 
 ## Revision history
 
+- 2026-12-30: G29 (backup) added and done.
 - 2026-12-30: G14: the Android app dropped; quick entry remains.
 - 2026-12-30: G14: every screen and form fits a phone.
 - 2026-12-29: G28 (closing a fiscal year) added and done.

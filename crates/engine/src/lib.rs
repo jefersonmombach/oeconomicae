@@ -8,6 +8,7 @@
 )]
 
 mod auth_cmds;
+mod backup_cmds;
 mod card_cmds;
 mod carry;
 mod clock;
@@ -26,6 +27,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
+pub use backup_cmds::Backup;
 pub use card_cmds::default_statement_dates;
 pub use clock::{Clock, FixedClock};
 pub use health::{Check, Condition, HEALTH_INTERVAL_SECONDS, Service, ServiceHealth};
@@ -206,6 +208,9 @@ pub enum SessionEvent {
     /// A display preference (theme, font size) could not be kept in the user's profile; it
     /// applies until sign-out.
     PreferenceNotSaved(String),
+    /// The backup asked for is complete, to be saved as a file.
+    BackupReady(Backup),
+    BackupFailed(String),
 }
 
 /// What the user is waiting for from Supabase ([`Session::waiting`]).
@@ -217,6 +222,8 @@ pub enum Waiting {
     Saving,
     /// The household or a fiscal year being read, also after each change.
     Loading,
+    /// Everything the household has being read for a backup: a change meanwhile would spoil it.
+    BackingUp,
 }
 
 /// Why an Auth request was made.
@@ -283,6 +290,10 @@ enum Completion {
     /// A service answered a health check, or failed to. Not tied to the sign-in's epoch: it
     /// says nothing about the user.
     Health { service: Service, check: Check },
+    Backup {
+        epoch: u64,
+        result: Result<Backup, StorageError>,
+    },
     /// The year the loaded one (`for_year`) was copied from.
     Previous {
         epoch: u64,
@@ -361,6 +372,8 @@ pub struct Session {
     years: Vec<YearSummary>,
     /// A write is on its way.
     saving: bool,
+    /// A backup is being read.
+    backing_up: bool,
     /// The year to load once the year list comes back (after a write), instead of choosing.
     open_after_list: Option<FiscalYearId>,
     /// How the services the app depends on have been answering.
@@ -411,6 +424,7 @@ impl Session {
             authorship: BTreeMap::new(),
             years: Vec::new(),
             saving: false,
+            backing_up: false,
             open_after_list: None,
             health: health::Health::default(),
             supabase,
@@ -535,6 +549,15 @@ impl Session {
                     }
                 }
                 Completion::Health { service, check } => self.health.record(service, check),
+                Completion::Backup { epoch, result } => {
+                    if epoch == self.auth_epoch {
+                        self.backing_up = false;
+                        events.push(match result {
+                            Ok(backup) => SessionEvent::BackupReady(backup),
+                            Err(err) => SessionEvent::BackupFailed(err.to_string()),
+                        });
+                    }
+                }
                 Completion::Previous {
                     epoch,
                     for_year,
@@ -562,6 +585,7 @@ impl Session {
             || self.refreshing
             || self.loading_year
             || self.saving
+            || self.backing_up
             || self.refreshing_members
             || self.saving_profile > 0
             || self.health.is_checking()
@@ -577,6 +601,8 @@ impl Session {
             Some(Waiting::Saving)
         } else if self.loading_year {
             Some(Waiting::Loading)
+        } else if self.backing_up {
+            Some(Waiting::BackingUp)
         } else {
             None
         }
@@ -1113,7 +1139,7 @@ impl Session {
             Err("Supabase não configurado".to_string())
         } else if self.supabase_session.is_none() {
             Err("nenhuma sessão ativa".to_string())
-        } else if self.saving || self.loading_year || self.signing_in {
+        } else if self.saving || self.loading_year || self.signing_in || self.backing_up {
             Err("aguarde a operação em andamento".to_string())
         } else {
             Ok(())

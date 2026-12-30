@@ -3,13 +3,13 @@
 
 use std::sync::{Arc, OnceLock};
 
-use eframe::wasm_bindgen::{self, JsCast};
+use eframe::wasm_bindgen::{self, JsCast, JsValue, closure::Closure};
 use oeconomicae_engine::TokenStore;
 use oeconomicae_storage::{
     BrowserTokenStore, HttpRequest, HttpResponse, HttpTransport, Method, StorageError,
     SupabaseConfig, platform_transport,
 };
-use oeconomicae_ui_egui::health::{Download, PageHealth, PageProbe};
+use oeconomicae_ui_egui::health::{Download, FileSaver, PageHealth, PageProbe};
 use oeconomicae_ui_egui::paste::{ClipboardReader, OnRead};
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
@@ -59,6 +59,7 @@ fn launch_config(
     );
     launch.token_store = Some(Arc::new(BrowserTokenStore::new(SESSION_KEY)) as Arc<dyn TokenStore>);
     launch.site_url = Some(SITE_URL.to_string());
+    launch.file_saver = Some(Arc::new(BrowserDownload));
     launch.clipboard = Some(Arc::new(BrowserClipboard));
     launch.supabase_config = answer
         .and_then(|response| SupabaseConfig::from_http_response(&response))
@@ -142,6 +143,47 @@ impl ClipboardReader for BrowserClipboard {
             });
         });
     }
+}
+
+/// Hands a file to the browser as a download, so it goes where the user's downloads go.
+#[derive(Debug)]
+struct BrowserDownload;
+
+impl FileSaver for BrowserDownload {
+    fn save(&self, name: &str, contents: &str) -> Result<String, String> {
+        download(name, contents)
+            .map(|()| format!("Backup exportado: {name}, nos downloads do navegador."))
+            .map_err(|err| format!("o navegador não baixou o arquivo ({err:?})"))
+    }
+}
+
+/// How long the browser has to read a download before its memory is let go.
+const DOWNLOAD_MILLIS: i32 = 60_000;
+
+fn download(name: &str, contents: &str) -> Result<(), JsValue> {
+    let window = web_sys::window().ok_or("sem janela")?;
+    let document = window.document().ok_or("sem página")?;
+    let body = document.body().ok_or("sem página")?;
+    let options = web_sys::BlobPropertyBag::new();
+    options.set_type("application/sql");
+    let parts = js_sys::Array::of1(&js_sys::Uint8Array::from(contents.as_bytes()));
+    let blob = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &options)?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)?;
+    let link: web_sys::HtmlAnchorElement = document.create_element("a")?.dyn_into()?;
+    link.set_href(&url);
+    link.set_download(name);
+    // Some browsers only follow a link that is in the page.
+    body.append_child(&link)?;
+    link.click();
+    link.remove();
+    let release = Closure::once_into_js(move || {
+        let _ = web_sys::Url::revoke_object_url(&url);
+    });
+    window.set_timeout_with_callback_and_timeout_and_arguments_0(
+        release.unchecked_ref(),
+        DOWNLOAD_MILLIS,
+    )?;
+    Ok(())
 }
 
 /// Reads the page's health from the browser's own measurements.

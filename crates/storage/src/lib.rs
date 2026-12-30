@@ -9,8 +9,9 @@
 
 //! The boundary to Supabase: configuration, a non-blocking HTTP transport for every platform
 //! (`http`), the Auth, PostgREST and RPC client on top of it (`client`), and where the sign-in
-//! is remembered between runs (`token_store`).
+//! is remembered between runs (`token_store`). `backup` writes the database as an SQL script.
 
+mod backup;
 mod client;
 pub mod http;
 mod rows;

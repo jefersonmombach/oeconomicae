@@ -80,6 +80,66 @@ fn block(kind: &RowKind) -> &'static str {
     }
 }
 
+/// Draws `label` over a muted `note` (none when empty), the amount at the right.
+pub(crate) fn text_row(
+    ui: &mut egui::Ui,
+    tokens: Tokens,
+    label: egui::RichText,
+    amount: Option<Money>,
+    note: &str,
+) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        if let Some(amount) = amount {
+            let mut text = egui::RichText::new(format::amount(amount));
+            if amount.minor() < 0 {
+                text = text.color(tokens.over_budget);
+            }
+            ui.add(egui::Label::new(text).extend());
+        }
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.add(egui::Label::new(label).wrap());
+            if !note.is_empty() {
+                let note = egui::RichText::new(note).color(tokens.text_muted);
+                ui.add(egui::Label::new(note).wrap());
+            }
+        });
+    });
+}
+
+/// A card as wide as the screen, for a block of rows.
+pub(crate) fn block_frame(ui: &mut egui::Ui, tokens: Tokens, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::group(ui.style())
+        .fill(tokens.bg_card)
+        .corner_radius(tokens.radius_md)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui);
+        });
+    ui.add_space(4.0);
+}
+
+/// A row's checkbox, large enough to touch, `name` for screen readers; whether it was ticked
+/// or cleared.
+pub(crate) fn tick(
+    ui: &mut egui::Ui,
+    tokens: Tokens,
+    name: &str,
+    enabled: bool,
+    checked: &mut bool,
+) -> bool {
+    let height = touch_height(ui, tokens);
+    let response = ui
+        .scope(|ui| {
+            ui.spacing_mut().interact_size.y = height;
+            ui.add_enabled(enabled, egui::Checkbox::new(checked, ""))
+        })
+        .inner;
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, enabled, *checked, name)
+    });
+    response.changed()
+}
+
 /// Draws a row to tap: `label` over a muted `note`, the amount at the right.
 pub(crate) fn tap_row(
     ui: &mut egui::Ui,
@@ -105,22 +165,7 @@ pub(crate) fn tap_row(
                 let text = 2.0 * ui.text_style_height(&egui::TextStyle::Body)
                     + ui.spacing().item_spacing.y;
                 ui.add_space(((height - text) / 2.0).max(0.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-                    if let Some(amount) = amount {
-                        let mut text = egui::RichText::new(format::amount(amount));
-                        if amount.minor() < 0 {
-                            text = text.color(tokens.over_budget);
-                        }
-                        ui.add(egui::Label::new(text).extend());
-                    }
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                        ui.add(egui::Label::new(label).wrap());
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(note).color(tokens.text_muted))
-                                .wrap(),
-                        );
-                    });
-                });
+                text_row(ui, tokens, label, amount, note);
             },
         )
         .response;
@@ -165,24 +210,19 @@ pub(crate) fn show(
         let Some(first) = group.first() else {
             continue;
         };
-        egui::Frame::group(ui.style())
-            .fill(tokens.bg_card)
-            .corner_radius(tokens.radius_md)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.strong(block(&first.kind));
-                for (index, row) in group.iter().enumerate() {
-                    for (part, line) in lines(row).iter().enumerate() {
-                        ui.separator();
-                        ui.push_id((index, part), |ui| {
-                            line_row(
-                                ui, session, state, tokens, row, line, range, today, editable,
-                            );
-                        });
-                    }
+        block_frame(ui, tokens, |ui| {
+            ui.strong(block(&first.kind));
+            for (index, row) in group.iter().enumerate() {
+                for (part, line) in lines(row).iter().enumerate() {
+                    ui.separator();
+                    ui.push_id((index, part), |ui| {
+                        line_row(
+                            ui, session, state, tokens, row, line, range, today, editable,
+                        );
+                    });
                 }
-            });
-        ui.add_space(4.0);
+            }
+        });
     }
 }
 
@@ -215,22 +255,8 @@ fn line_row(
             } = &row.kind
             {
                 let mut checked = *executed;
-                let height = touch_height(ui, tokens);
-                let response = ui
-                    .scope(|ui| {
-                        ui.spacing_mut().interact_size.y = height;
-                        ui.add_enabled(editable, egui::Checkbox::new(&mut checked, ""))
-                    })
-                    .inner;
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::WidgetType::Checkbox,
-                        editable,
-                        checked,
-                        format!("Executado: {}", line.label),
-                    )
-                });
-                if response.changed() {
+                let name = format!("Executado: {}", line.label);
+                if tick(ui, tokens, &name, editable, &mut checked) {
                     set_executed(session, state, id, checked, range, today);
                 }
             }

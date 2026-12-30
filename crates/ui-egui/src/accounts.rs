@@ -8,7 +8,9 @@ use oeconomicae_money::Money;
 use oeconomicae_time::CivilDate;
 
 use crate::cycle::{default_account, money_cell};
+use crate::cycle_list::{block_frame, text_row};
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 
 /// The Contas screen's choices.
@@ -120,8 +122,22 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut AccountsState, tok
         return;
     };
     let today = session.today();
+    let width = ui.available_width();
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
     egui::ScrollArea::both().show(ui, |ui| {
-        summary(ui, session, &book, tokens);
+        if narrow {
+            ui.set_max_width(width);
+        }
+        if narrow {
+            summary_list(ui, session, &book, tokens);
+        } else {
+            summary(ui, session, &book, tokens);
+        }
+        ui.colored_label(
+            tokens.text_muted,
+            "O saldo conta só o que já foi efetivado. Compras no cartão entram na conta que paga a \
+             fatura, quando ela é paga.",
+        );
         ui.add_space(12.0);
         statement(ui, session, state, &book, today, tokens);
     });
@@ -152,11 +168,41 @@ fn summary(ui: &mut egui::Ui, session: &Session, book: &FiscalYearBook, tokens: 
                 ui.end_row();
             }
         });
-    ui.colored_label(
-        tokens.text_muted,
-        "O saldo conta só o que já foi efetivado. Compras no cartão entram na conta que paga a \
-         fatura, quando ela é paga.",
-    );
+}
+
+/// [`summary`] on a phone: one row per account, its current balance at the right.
+fn summary_list(ui: &mut egui::Ui, session: &Session, book: &FiscalYearBook, tokens: Tokens) {
+    block_frame(ui, tokens, |ui| {
+        ui.strong("Saldo atual");
+        for account in &book.config().accounts {
+            ui.separator();
+            let (amount, note) = match card_terms(book, account.kind) {
+                Some(terms) => (None, terms),
+                None => (
+                    session.balance(account.id, usize::MAX).ok(),
+                    format!("saldo inicial {}", format::amount(account.opening_balance)),
+                ),
+            };
+            text_row(ui, tokens, (&account.name).into(), amount, &note);
+        }
+    });
+}
+
+/// The movements on a phone: one row each, with the balance after it below.
+fn movement_list(ui: &mut egui::Ui, lines: &[MovementLine], tokens: Tokens) {
+    block_frame(ui, tokens, |ui| {
+        for (index, line) in lines.iter().enumerate() {
+            if index > 0 {
+                ui.separator();
+            }
+            let mut note = format::date(line.date);
+            if !line.origin.is_empty() {
+                note.push_str(&format!(" · {}", line.origin));
+            }
+            note.push_str(&format!("\nsaldo {}", format::amount(line.balance)));
+            text_row(ui, tokens, (&line.label).into(), Some(line.amount), &note);
+        }
+    });
 }
 
 /// The movements of the chosen account in the chosen cycle or the whole year.
@@ -184,7 +230,8 @@ fn statement(
             .map_or_else(String::new, |cycle| format::cycle(index, *cycle)),
     };
     ui.heading("Movimentos");
-    ui.horizontal(|ui| {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    layout::pickers(ui, narrow, |ui| {
         egui::ComboBox::from_id_salt("movements_account")
             .selected_text(account_name(account))
             .show_ui(ui, |ui| {
@@ -217,6 +264,10 @@ fn statement(
     let lines = movement_lines(book, &movements, period);
     if lines.is_empty() {
         ui.colored_label(tokens.text_muted, "Nenhum movimento neste período.");
+        return;
+    }
+    if narrow {
+        movement_list(ui, &lines, tokens);
         return;
     }
     egui::Grid::new("movements")

@@ -3,12 +3,14 @@
 //! account at the end of every cycle so far.
 
 use oeconomicae_engine::{Column, Period, Report, Session};
-use oeconomicae_model::{FiscalYearBook, Flow};
+use oeconomicae_model::{AccountId, FiscalYearBook, Flow};
 use oeconomicae_money::Money;
 use oeconomicae_time::CivilDate;
 
 use crate::cycle::money_cell;
+use crate::cycle_list::{block_frame, text_row};
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 
 /// The Relatórios screen's choices.
@@ -127,20 +129,24 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut ReportsState, toke
             .get(index)
             .map_or_else(String::new, |cycle| format::cycle(index, *cycle)),
     };
-    egui::ComboBox::from_id_salt("report_period")
-        .selected_text(period_label(period))
-        .show_ui(ui, |ui| {
-            let choices = std::iter::once(Period::Year)
-                .chain((0..book.calendar().cycles().len()).map(Period::Cycle));
-            for choice in choices {
-                if ui
-                    .selectable_label(choice == period, period_label(choice))
-                    .clicked()
-                {
-                    state.period = Some(choice);
+    let width = ui.available_width();
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    layout::pickers(ui, narrow, |ui| {
+        egui::ComboBox::from_id_salt("report_period")
+            .selected_text(period_label(period))
+            .show_ui(ui, |ui| {
+                let choices = std::iter::once(Period::Year)
+                    .chain((0..book.calendar().cycles().len()).map(Period::Cycle));
+                for choice in choices {
+                    if ui
+                        .selectable_label(choice == period, period_label(choice))
+                        .clicked()
+                    {
+                        state.period = Some(choice);
+                    }
                 }
-            }
-        });
+            });
+    });
     ui.add_space(8.0);
 
     let report = match session.report(period) {
@@ -153,7 +159,10 @@ pub fn show(ui: &mut egui::Ui, session: &Session, state: &mut ReportsState, toke
         }
     };
     egui::ScrollArea::both().show(ui, |ui| {
-        tables(ui, session, &book, &report, today, tokens);
+        if narrow {
+            ui.set_max_width(width);
+        }
+        tables(ui, session, &book, &report, today, tokens, narrow);
     });
 }
 
@@ -164,8 +173,28 @@ fn tables(
     report: &Report,
     today: CivilDate,
     tokens: Tokens,
+    narrow: bool,
 ) {
-    let net = |column: Column| column.inflow.checked_sub(column.outflow).ok();
+    if narrow {
+        flow_lists(ui, book, report, tokens);
+    } else {
+        flow_table(ui, book, report, tokens);
+    }
+    ui.colored_label(
+        tokens.text_muted,
+        "Transferências entre contas e ajustes de saldo não são entradas nem saídas; \
+         aparecem nos saldos abaixo.",
+    );
+    ui.add_space(12.0);
+    balances(ui, session, book, today, tokens, narrow);
+}
+
+/// Inflows minus outflows.
+fn net(column: Column) -> Option<Money> {
+    column.inflow.checked_sub(column.outflow).ok()
+}
+
+fn flow_table(ui: &mut egui::Ui, book: &FiscalYearBook, report: &Report, tokens: Tokens) {
     // One grid, so the inflow and outflow amounts line up.
     egui::Grid::new("report")
         .striped(true)
@@ -199,13 +228,42 @@ fn tables(
             money_cell(ui, net(report.totals.actual), tokens);
             ui.end_row();
         });
-    ui.colored_label(
-        tokens.text_muted,
-        "Transferências entre contas e ajustes de saldo não são entradas nem saídas; \
-         aparecem nos saldos abaixo.",
-    );
-    ui.add_space(12.0);
-    balances(ui, session, book, today, tokens);
+}
+
+/// [`flow_table`] on a phone: a block for the inflows and one for the outflows, the actual
+/// amount at the right and the planned one below the name.
+fn flow_lists(ui: &mut egui::Ui, book: &FiscalYearBook, report: &Report, tokens: Tokens) {
+    let planned = |amount: Money| format!("previsto {}", format::amount(amount));
+    for (title, flow) in [("Entradas", Flow::In), ("Saídas", Flow::Out)] {
+        block_frame(ui, tokens, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(title).heading());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.strong("Realizado");
+                });
+            });
+            for line in lines(book, report, flow) {
+                let (name, note) = (egui::RichText::new(&line.label), planned(line.planned));
+                match line.kind {
+                    LineKind::Section | LineKind::Total => {
+                        ui.separator();
+                        text_row(ui, tokens, name.strong(), Some(line.actual), &note);
+                    }
+                    LineKind::Item => {
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(16.0);
+                            text_row(ui, tokens, name, Some(line.actual), &note);
+                        });
+                    }
+                }
+            }
+        });
+    }
+    block_frame(ui, tokens, |ui| {
+        let name = egui::RichText::new("Entradas − saídas").strong();
+        let note = net(report.totals.planned).map_or_else(String::new, planned);
+        text_row(ui, tokens, name, net(report.totals.actual), &note);
+    });
 }
 
 fn balances(
@@ -214,6 +272,7 @@ fn balances(
     book: &FiscalYearBook,
     today: CivilDate,
     tokens: Tokens,
+    narrow: bool,
 ) {
     ui.heading("Saldos por conta");
     let history = match session.balance_history() {
@@ -224,36 +283,61 @@ fn balances(
         }
     };
     let started = started_cycles(book, today);
-    egui::Grid::new("report_balances")
-        .striped(true)
-        .min_col_width(120.0)
-        .show(ui, |ui| {
-            ui.strong("Fim do ciclo");
-            for account in &history {
-                let name = book
-                    .config()
-                    .account(account.account)
-                    .map_or("?", |a| a.name.as_str());
-                ui.strong(name);
-            }
-            ui.end_row();
-            ui.label("Saldo inicial");
-            for account in &history {
-                money_cell(ui, Some(account.opening), tokens);
-            }
-            ui.end_row();
-            for (index, cycle) in book.calendar().cycles().iter().enumerate().take(started) {
-                ui.label(format::cycle(index, *cycle));
+    let name_of = |id| book.config().account(id).map_or("?", |a| a.name.as_str());
+    if narrow {
+        // One block per cycle: with an account per column, two already pass a phone's edge.
+        let opening = history.iter().map(|a| (a.account, Some(a.opening)));
+        balance_block(ui, tokens, "Saldo inicial", opening, name_of);
+        for (index, cycle) in book.calendar().cycles().iter().enumerate().take(started) {
+            let closing = history
+                .iter()
+                .map(|a| (a.account, a.closing.get(index).copied()));
+            balance_block(ui, tokens, &format::cycle(index, *cycle), closing, name_of);
+        }
+    } else {
+        egui::Grid::new("report_balances")
+            .striped(true)
+            .min_col_width(120.0)
+            .show(ui, |ui| {
+                ui.strong("Fim do ciclo");
                 for account in &history {
-                    money_cell(ui, account.closing.get(index).copied(), tokens);
+                    ui.strong(name_of(account.account));
                 }
                 ui.end_row();
-            }
-        });
+                ui.label("Saldo inicial");
+                for account in &history {
+                    money_cell(ui, Some(account.opening), tokens);
+                }
+                ui.end_row();
+                for (index, cycle) in book.calendar().cycles().iter().enumerate().take(started) {
+                    ui.label(format::cycle(index, *cycle));
+                    for account in &history {
+                        money_cell(ui, account.closing.get(index).copied(), tokens);
+                    }
+                    ui.end_row();
+                }
+            });
+    }
     if started < book.calendar().cycles().len() {
         ui.colored_label(
             tokens.text_muted,
             "Os ciclos que ainda não começaram não têm saldo.",
         );
     }
+}
+
+/// The balances of every account at one point of the year, on a phone.
+fn balance_block<'a>(
+    ui: &mut egui::Ui,
+    tokens: Tokens,
+    title: &str,
+    balances: impl Iterator<Item = (AccountId, Option<Money>)>,
+    name_of: impl Fn(AccountId) -> &'a str,
+) {
+    block_frame(ui, tokens, |ui| {
+        ui.strong(title);
+        for (account, balance) in balances {
+            text_row(ui, tokens, name_of(account).into(), balance, "");
+        }
+    });
 }

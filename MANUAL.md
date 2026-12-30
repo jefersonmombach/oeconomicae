@@ -265,6 +265,9 @@ Escolha o cartão e o ciclo. A tela lista as compras e as parcelas que a fatura 
 5. **Pagar fatura (R$ ...)**: informe a data em **Pagar em**. O pagamento efetiva tudo de uma vez
    e debita o total da conta que paga o cartão.
 
+No celular, os itens aparecem em lista. Marque a caixa ao lado do item para conferir e toque no item
+para ver quem lançou e usar **Corrigir valor**, **Mover para a próxima fatura** ou **Excluir**.
+
 ### 5.2 Nova compra
 
 **Nova compra** lança uma compra à vista na fatura escolhida no início da tela.

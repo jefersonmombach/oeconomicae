@@ -41,6 +41,18 @@ fn has_button<S>(harness: &Harness<'_, S>, label: &str) -> bool {
         .is_some()
 }
 
+/// Nothing on screen needs scrolling sideways: every node ends before the window does.
+pub fn assert_nothing_past_the_edge<S>(harness: &Harness<'_, S>) {
+    let edge = harness.ctx.content_rect().right() + 0.5;
+    for node in harness.query_all_by(|_| true) {
+        let node = node.accesskit_node();
+        if let Some(bounds) = node.raw_bounds() {
+            let (right, name) = (bounds.x1 as f32, node.label().or(node.value()));
+            assert!(right <= edge, "{:?} {name:?} ends at {right}", node.role());
+        }
+    }
+}
+
 /// Through accesskit: a pointer click lands where the node would be without the UI's zoom.
 fn tap<S>(harness: &mut Harness<'_, S>, label: &str) {
     harness
@@ -149,6 +161,27 @@ fn with_a_large_font_the_amounts_of_the_cycle_stay_on_a_phones_screen() {
     };
     for label in ["Gerar lançamentos recorrentes", "-400,00"] {
         assert!(right(label) <= window.right(), "{label}: {}", right(label));
+    }
+}
+
+#[test]
+fn accounts_and_reports_fit_a_phone_and_keep_every_number() {
+    let mut harness = app(360.0);
+    tap(&mut harness, "Mais");
+    tap(&mut harness, "Contas");
+    assert_nothing_past_the_edge(&harness);
+    for text in [
+        "saldo inicial 1.500,00",
+        "fatura fecha dia 20 e vence dia 28; paga pela Conta Corrente",
+        "24/12/2026 · Principal\nsaldo 6.500,00",
+    ] {
+        assert!(harness.query_by_label(text).is_some(), "{text}");
+    }
+    tap(&mut harness, "Mais");
+    tap(&mut harness, "Relatórios");
+    assert_nothing_past_the_edge(&harness);
+    for text in ["Total de saídas", "previsto 634,50", "Saldo inicial"] {
+        assert!(harness.query_by_label(text).is_some(), "{text}");
     }
 }
 

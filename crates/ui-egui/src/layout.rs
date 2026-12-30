@@ -29,6 +29,31 @@ pub fn touch_height(ui: &egui::Ui, tokens: Tokens) -> f32 {
     (tokens.touch_target / ui.ctx().zoom_factor()).max(ui.spacing().interact_size.y)
 }
 
+/// How wide a form's text field is on a phone, so there is room for its label.
+pub const NARROW_FIELD_WIDTH: f32 = 180.0;
+
+/// Lays `add` out in a row, which on a phone wraps to the next line when it does not fit.
+pub(crate) fn row(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui)) {
+    if narrow {
+        ui.horizontal_wrapped(add);
+    } else {
+        ui.horizontal(add);
+    }
+}
+
+/// Lays out the pickers at the top of a screen: side by side; on a phone one per line, their
+/// text wrapped, since with a large font each is about as wide as the screen.
+pub(crate) fn pickers(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui)) {
+    if narrow {
+        ui.scope(|ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            add(ui);
+        });
+    } else {
+        ui.horizontal(add);
+    }
+}
+
 /// What was tapped in the bottom navigation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {

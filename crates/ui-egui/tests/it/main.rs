@@ -19,6 +19,8 @@ mod health;
 #[cfg(test)]
 mod narrow;
 #[cfg(test)]
+mod paste;
+#[cfg(test)]
 mod reports;
 #[cfg(test)]
 mod screens;

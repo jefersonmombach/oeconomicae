@@ -10,6 +10,7 @@ use oeconomicae_storage::{
     SupabaseConfig, platform_transport,
 };
 use oeconomicae_ui_egui::health::{Download, PageHealth, PageProbe};
+use oeconomicae_ui_egui::paste::{ClipboardReader, OnRead};
 use oeconomicae_ui_egui::{AppLaunchConfig, OeconomicaeApp};
 
 use crate::{LocalClock, RandomIds};
@@ -58,6 +59,7 @@ fn launch_config(
     );
     launch.token_store = Some(Arc::new(BrowserTokenStore::new(SESSION_KEY)) as Arc<dyn TokenStore>);
     launch.site_url = Some(SITE_URL.to_string());
+    launch.clipboard = Some(Arc::new(BrowserClipboard));
     launch.supabase_config = answer
         .and_then(|response| SupabaseConfig::from_http_response(&response))
         .map_err(|err| format!("{CONFIG_FILE}: {err}"));
@@ -108,6 +110,37 @@ fn show_failure(reason: &str) {
         loading.set_text_content(Some(&format!(
             "Não foi possível abrir o Oeconomicae: {reason}"
         )));
+    }
+}
+
+/// The browser's clipboard. The browser may ask the user before giving its text.
+#[derive(Debug)]
+struct BrowserClipboard;
+
+impl ClipboardReader for BrowserClipboard {
+    fn read(&self, on_read: OnRead) {
+        let clipboard = web_sys::window().map(|window| window.navigator().clipboard());
+        // Missing outside https and in older browsers, where calling it would throw.
+        let Some(clipboard) = clipboard.filter(|clipboard| {
+            js_sys::Reflect::get(clipboard, &"readText".into())
+                .is_ok_and(|read_text| read_text.is_function())
+        }) else {
+            on_read(Err(
+                "Este navegador não permite colar por aqui; use a opção de colar do teclado."
+                    .to_string(),
+            ));
+            return;
+        };
+        // Asked for now, while the browser still counts this as the answer to the user's tap.
+        let text = wasm_bindgen_futures::JsFuture::from(clipboard.read_text());
+        wasm_bindgen_futures::spawn_local(async move {
+            on_read(match text.await {
+                Ok(text) => Ok(text.as_string().unwrap_or_default()),
+                Err(_) => Err("O navegador não deixou colar: permita o acesso à área de \
+                     transferência para este site e tente de novo."
+                    .to_string()),
+            });
+        });
     }
 }
 

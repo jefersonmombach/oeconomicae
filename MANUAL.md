@@ -51,7 +51,9 @@ flowchart LR
 ## 2. Entrar e criar a família
 
 1. Na tela de entrada, use **Criar conta** com seu e-mail e uma senha. Confirme o e-mail pelo link
-   recebido e depois use **Entrar**.
+   recebido e depois use **Entrar**. Para colar a senha no celular, mantenha o dedo no campo e
+   toque em **Colar** (vale para qualquer campo de texto do app). Se o navegador perguntar,
+   permita o acesso à área de transferência.
 2. Quem ainda não faz parte de uma família vai direto para **Configurações**:
    - para começar a sua, informe o **Nome da família** e clique em **Criar família**. Você será o
      dono;

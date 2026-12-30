@@ -133,6 +133,7 @@ crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta, theme), 
                      (settings.rs, with Família; forms.rs and format.rs turn pt-BR input into
                      command params), Preferências (preferences.rs: theme, font size as the
                      UI's zoom), Saúde (health.rs: the servers' checks, the page in the browser),
+                     the Colar menu of a pressed text field (paste.rs),
                      theme::Tokens, UiState; below 600 dp, bottom navigation (layout.rs)
                      and the cycle as a list (cycle_list.rs); examples/snapshots.rs saves screens as PNG
 apps/oeconomicae     the web app (Trunk: index.html, src/web.rs) and the desktop binary used for

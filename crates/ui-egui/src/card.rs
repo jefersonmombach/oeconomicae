@@ -19,7 +19,9 @@ use oeconomicae_money::{CurrencyCode, Money};
 use oeconomicae_time::CivilDate;
 
 use crate::cycle::{EntryDraft, date_field, execute_date, hover_authorship, sort_key};
+use crate::cycle_list;
 use crate::format;
+use crate::layout;
 use crate::theme::Tokens;
 
 /// Longest search text accepted.
@@ -282,6 +284,8 @@ pub struct CardState {
     /// The text the listed items must match.
     pub search: String,
     pub order: ItemOrder,
+    /// The item of the phone's list whose details are open (its id).
+    pub open_row: Option<String>,
     pub error: Option<String>,
 }
 
@@ -360,7 +364,9 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
     let editable = book.state() == YearState::Operating;
     let config = book.config();
 
-    ui.horizontal(|ui| {
+    let narrow = layout::is_narrow(ui.ctx(), tokens);
+    let width = ui.available_width();
+    layout::pickers(ui, narrow, |ui| {
         let cards: Vec<_> = config.accounts.iter().filter(|a| a.is_card()).collect();
         if cards.len() > 1 {
             egui::ComboBox::from_id_salt("card_picker")
@@ -417,15 +423,21 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CardState, tok
         }
     };
     egui::ScrollArea::both().show(ui, |ui| {
-        statement_header(ui, session, state, tokens, &view, card, cycle, editable);
+        if narrow {
+            ui.spacing_mut().text_edit_width = layout::NARROW_FIELD_WIDTH;
+            ui.set_max_width(width);
+        }
+        statement_header(
+            ui, session, state, tokens, &view, card, cycle, editable, narrow,
+        );
         ui.add_space(6.0);
-        items(ui, session, state, tokens, &view, editable);
+        items(ui, session, state, tokens, &view, editable, narrow);
         ui.add_space(6.0);
-        pay(ui, session, state, tokens, &view, editable);
+        pay(ui, session, state, tokens, &view, editable, narrow);
         if editable {
             ui.add_space(10.0);
             let paid = view.statement.is_some_and(|s| s.paid().is_some());
-            new_purchase_buttons(ui, state, &book, card, cycle, range, today, paid);
+            new_purchase_buttons(ui, state, &book, card, cycle, range, today, paid, narrow);
             purchase_form(ui, session, state, tokens, &book, card);
             installment_form(ui, session, state, tokens, &book, card);
         }
@@ -455,7 +467,8 @@ fn confirm_delete(
         return;
     };
     let modal = egui::Modal::new(egui::Id::new("confirm_delete_entry")).show(ui.ctx(), |ui| {
-        ui.set_max_width(360.0);
+        // Inside a phone's screen, the dialog's margins included.
+        ui.set_max_width((ui.ctx().content_rect().width() - 40.0).min(360.0));
         ui.heading("Excluir lançamento?");
         ui.add_space(6.0);
         let sign = if entry.flow == Flow::In { "-" } else { "" };
@@ -504,6 +517,7 @@ fn statement_header(
     card: AccountId,
     cycle: usize,
     editable: bool,
+    narrow: bool,
 ) {
     match view.statement {
         Some(statement) => {
@@ -537,11 +551,17 @@ fn statement_header(
                 .open
                 .take()
                 .unwrap_or_else(|| OpenDraft::from_dates(view.default_dates));
-            ui.horizontal(|ui| {
+            layout::row(ui, narrow, |ui| {
                 ui.label("Fechamento");
                 date_field(ui, &mut draft.closing, 90.0, false);
+                if narrow {
+                    ui.end_row();
+                }
                 ui.label("Vencimento");
                 date_field(ui, &mut draft.due, 90.0, false);
+                if narrow {
+                    ui.end_row();
+                }
                 let label = match view.waiting() {
                     0 => "Abrir fatura".to_string(),
                     1 => "Abrir fatura (com 1 item)".to_string(),
@@ -561,6 +581,7 @@ fn statement_header(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn items(
     ui: &mut egui::Ui,
     session: &mut Session,
@@ -568,12 +589,13 @@ fn items(
     tokens: Tokens,
     view: &StatementView,
     editable: bool,
+    narrow: bool,
 ) {
     if view.items.is_empty() {
         ui.colored_label(tokens.text_muted, "Nenhuma compra nesta fatura.");
         return;
     }
-    search_field(ui, &mut state.search);
+    search_field(ui, &mut state.search, narrow);
     let listed = listed_items(&view.items, &state.search, state.order);
     if !state.search.trim().is_empty() {
         let zero = Money::zero(CurrencyCode::BRL);
@@ -591,7 +613,9 @@ fn items(
         };
         ui.colored_label(tokens.text_muted, text);
     }
-    if !listed.is_empty() {
+    if !listed.is_empty() && narrow {
+        item_list(ui, session, state, tokens, &listed, editable);
+    } else if !listed.is_empty() {
         item_rows(ui, session, state, &listed, editable);
     }
     ui.label(format!(
@@ -603,13 +627,17 @@ fn items(
     ));
 }
 
-fn search_field(ui: &mut egui::Ui, search: &mut String) {
-    ui.horizontal(|ui| {
+fn search_field(ui: &mut egui::Ui, search: &mut String, narrow: bool) {
+    layout::row(ui, narrow, |ui| {
         let label = ui.label("Buscar");
         ui.add(
             egui::TextEdit::singleline(search)
                 .hint_text("Data, descrição ou valor")
-                .desired_width(260.0)
+                .desired_width(if narrow {
+                    layout::NARROW_FIELD_WIDTH
+                } else {
+                    260.0
+                })
                 .char_limit(MAX_SEARCH_CHARS),
         )
         .labelled_by(label.id);
@@ -619,14 +647,21 @@ fn search_field(ui: &mut egui::Ui, search: &mut String) {
     });
 }
 
-/// A column title that orders the items when clicked, with an arrow on the current one.
-fn sort_title(ui: &mut egui::Ui, order: &mut ItemOrder, column: SortColumn, title: &str) {
+/// A column title that orders the items when clicked, with an arrow on the current one;
+/// with a `frame` where it is not a column's title.
+fn sort_title(
+    ui: &mut egui::Ui,
+    order: &mut ItemOrder,
+    column: SortColumn,
+    title: &str,
+    frame: bool,
+) {
     let text = match (order.column == column, order.descending) {
         (false, _) => title.to_string(),
         (true, false) => format!("{title} ⏶"),
         (true, true) => format!("{title} ⏷"),
     };
-    let button = egui::Button::new(egui::RichText::new(text).strong()).frame(false);
+    let button = egui::Button::new(egui::RichText::new(text).strong()).frame(frame);
     if ui
         .add(button)
         .on_hover_text(format!("Ordenar por {}", title.to_lowercase()))
@@ -647,10 +682,16 @@ fn item_rows(
         .striped(true)
         .show(ui, |ui| {
             ui.strong("Conferido");
-            sort_title(ui, &mut state.order, SortColumn::Date, "Data");
-            sort_title(ui, &mut state.order, SortColumn::Description, "Descrição");
+            sort_title(ui, &mut state.order, SortColumn::Date, "Data", false);
+            sort_title(
+                ui,
+                &mut state.order,
+                SortColumn::Description,
+                "Descrição",
+                false,
+            );
             ui.strong("Parcela");
-            sort_title(ui, &mut state.order, SortColumn::Amount, "Valor");
+            sort_title(ui, &mut state.order, SortColumn::Amount, "Valor", false);
             ui.end_row();
             for &entry in listed {
                 let id = entry.id.to_string();
@@ -675,38 +716,20 @@ fn item_rows(
                 };
                 hover_authorship(response, session, entry.id);
                 ui.label(parcel_label(entry));
-                let amount = entry.settled().map_or(entry.planned, |s| s.amount);
                 match state.correcting.take() {
                     Some((editing, mut text)) if editing == id => {
                         ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0));
                         ui.horizontal(|ui| {
-                            if ui.small_button("Salvar").clicked() {
-                                let params = correction_params(entry, &text);
-                                send(session, state, "entry.update", params);
-                            }
-                            if !ui.small_button("Cancelar").clicked() {
-                                state.correcting = Some((editing, text));
-                            }
+                            correction_buttons(ui, session, state, entry, text, false);
                         });
                     }
                     other => {
                         state.correcting = other;
                         let sign = if entry.flow == Flow::In { "-" } else { "" };
-                        ui.label(format!("{sign}{}", format::amount(amount)));
+                        ui.label(format!("{sign}{}", format::amount(shown_amount(entry))));
                         ui.horizontal(|ui| {
-                            if open && ui.small_button("Corrigir valor").clicked() {
-                                state.correcting = Some((id.clone(), format::amount(amount)));
-                            }
-                            if open && ui.small_button("Mover para a próxima fatura").clicked() {
-                                send(
-                                    session,
-                                    state,
-                                    "entry.moveToNextStatement",
-                                    Ok(json!({"id": id})),
-                                );
-                            }
-                            if open && ui.small_button("Excluir").clicked() {
-                                state.deleting = Some(entry.id);
+                            if open {
+                                item_actions(ui, session, state, entry, false);
                             }
                         });
                     }
@@ -716,6 +739,166 @@ fn item_rows(
         });
 }
 
+/// A button of an item: small in the table's rows, large enough to touch on a phone.
+fn item_button(ui: &mut egui::Ui, narrow: bool, label: &str) -> bool {
+    if narrow {
+        ui.button(label).clicked()
+    } else {
+        ui.small_button(label).clicked()
+    }
+}
+
+/// What can be done with an item that is not paid.
+fn item_actions(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    entry: &Entry,
+    narrow: bool,
+) {
+    let id = entry.id.to_string();
+    if item_button(ui, narrow, "Corrigir valor") {
+        let amount = format::amount(shown_amount(entry));
+        state.correcting = Some((id.clone(), amount));
+    }
+    if item_button(ui, narrow, "Mover para a próxima fatura") {
+        send(
+            session,
+            state,
+            "entry.moveToNextStatement",
+            Ok(json!({"id": id})),
+        );
+    }
+    if item_button(ui, narrow, "Excluir") {
+        state.deleting = Some(entry.id);
+    }
+}
+
+/// Salvar and Cancelar of the amount being corrected, which stays open until one is clicked.
+fn correction_buttons(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    entry: &Entry,
+    text: String,
+    narrow: bool,
+) {
+    if item_button(ui, narrow, "Salvar") {
+        let params = correction_params(entry, &text);
+        send(session, state, "entry.update", params);
+    }
+    if !item_button(ui, narrow, "Cancelar") {
+        state.correcting = Some((entry.id.to_string(), text));
+    }
+}
+
+/// The items on a phone: a list where a tap on an item opens who entered it and its actions.
+fn item_list(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    listed: &[&Entry],
+    editable: bool,
+) {
+    let height = layout::touch_height(ui, tokens);
+    ui.colored_label(tokens.text_muted, "Ordenar por");
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        for (column, title) in [
+            (SortColumn::Date, "Data"),
+            (SortColumn::Description, "Descrição"),
+            (SortColumn::Amount, "Valor"),
+        ] {
+            sort_title(ui, &mut state.order, column, title, true);
+        }
+    });
+    if editable && listed.iter().any(|e| !e.is_settled()) {
+        ui.colored_label(
+            tokens.text_muted,
+            "Marque o que já conferiu. Toque num item para corrigir, mover ou excluir.",
+        );
+    }
+    cycle_list::block_frame(ui, tokens, |ui| {
+        for (index, &entry) in listed.iter().enumerate() {
+            if index > 0 {
+                ui.separator();
+            }
+            ui.push_id(entry.id, |ui| {
+                item_row(ui, session, state, tokens, entry, editable);
+            });
+        }
+    });
+}
+
+fn item_row(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CardState,
+    tokens: Tokens,
+    entry: &Entry,
+    editable: bool,
+) {
+    let id = entry.id.to_string();
+    let open = editable && !entry.is_settled();
+    let mut note = format::date(entry.date);
+    if entry.installment.is_some() {
+        note.push_str(&format!(" · parcela {}", parcel_label(entry)));
+    }
+    if entry.statement.is_none() {
+        note.push_str(" · aguarda a fatura");
+    }
+    let tapped = ui
+        .horizontal_top(|ui| {
+            let mut checked = entry.checked;
+            let name = format!("Conferido: {}", entry.description);
+            if cycle_list::tick(ui, tokens, &name, open, &mut checked) {
+                send(
+                    session,
+                    state,
+                    "entry.check",
+                    Ok(json!({"id": id, "checked": checked})),
+                );
+            }
+            let label = egui::RichText::new(&entry.description);
+            cycle_list::tap_row(ui, tokens, label, statement_amount(entry).ok(), &note).clicked()
+        })
+        .inner;
+    if tapped {
+        cycle_list::toggle(&mut state.open_row, &id);
+    }
+    if state.open_row.as_deref() != Some(id.as_str()) {
+        return;
+    }
+    cycle_list::authorship(ui, session, entry.id, tokens);
+    if !open {
+        return;
+    }
+    let height = layout::touch_height(ui, tokens);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = height;
+        match state.correcting.take() {
+            Some((editing, mut text)) if editing == id => {
+                let label = ui.label("Valor (R$)");
+                ui.add(egui::TextEdit::singleline(&mut text).desired_width(90.0))
+                    .labelled_by(label.id);
+                ui.end_row();
+                correction_buttons(ui, session, state, entry, text, true);
+            }
+            other => {
+                state.correcting = other;
+                item_actions(ui, session, state, entry, true);
+            }
+        }
+    });
+}
+
+/// The amount an item is listed with: the settled one once paid, the planned one before.
+fn shown_amount(entry: &Entry) -> Money {
+    entry.settled().map_or(entry.planned, |s| s.amount)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn pay(
     ui: &mut egui::Ui,
     session: &mut Session,
@@ -723,6 +906,7 @@ fn pay(
     tokens: Tokens,
     view: &StatementView,
     editable: bool,
+    narrow: bool,
 ) {
     let Some(statement) = view.statement else {
         return;
@@ -740,7 +924,7 @@ fn pay(
         .pay_date
         .take()
         .unwrap_or_else(|| format::date(statement.due()));
-    ui.horizontal(|ui| {
+    layout::row(ui, narrow, |ui| {
         ui.label("Pagar em");
         date_field(ui, &mut date, 90.0, false);
         let label = format!("Pagar fatura (R$ {})", format::amount(view.total));
@@ -776,6 +960,7 @@ fn new_purchase_buttons(
     range: oeconomicae_time::Cycle,
     today: CivilDate,
     paid: bool,
+    narrow: bool,
 ) {
     if state.purchase.is_some() || state.installment.is_some() {
         return;
@@ -786,7 +971,7 @@ fn new_purchase_buttons(
         .iter()
         .find(|s| !s.installments_allowed)
         .or(sections.first());
-    ui.horizontal(|ui| {
+    layout::row(ui, narrow, |ui| {
         if let Some(section) = usual
             && ui
                 .add_enabled(!paid, egui::Button::new("Nova compra"))

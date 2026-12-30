@@ -215,18 +215,20 @@ fn a_reloaded_year_keeps_the_card_and_cycle() {
 
 /// The Cartão screen on cycle 2's statement: Geladeira 1/2, Farmácia, Mercado.
 fn screen(session: Session) -> Harness<'static, (Session, CardState)> {
+    screen_sized(session, egui::vec2(1200.0, 700.0))
+}
+
+fn screen_sized(session: Session, size: egui::Vec2) -> Harness<'static, (Session, CardState)> {
     let state = CardState {
         cycle: Some(1),
         ..CardState::default()
     };
-    let mut harness = Harness::builder()
-        .with_size(egui::vec2(1200.0, 700.0))
-        .build_ui_state(
-            |ui, (session, state): &mut (Session, CardState)| {
-                show(ui, session, state, Tokens::light());
-            },
-            (session, state),
-        );
+    let mut harness = Harness::builder().with_size(size).build_ui_state(
+        |ui, (session, state): &mut (Session, CardState)| {
+            show(ui, session, state, Tokens::light());
+        },
+        (session, state),
+    );
     harness.run();
     harness
 }
@@ -528,4 +530,53 @@ fn a_new_purchase_starts_in_the_section_that_is_not_for_installments() {
         (draft.section, draft.flow),
         (Some(daily.to_string()), Flow::In)
     );
+}
+
+#[test]
+fn on_a_phone_the_items_fit_and_a_tap_brings_their_actions() {
+    let mut harness = screen_sized(session(), egui::vec2(360.0, 1000.0));
+    crate::narrow::assert_nothing_past_the_edge(&harness);
+    assert!(harness.query_by_label("26/12/2026 · parcela 1/2").is_some());
+    let waiting = "05/01/2027 · aguarda a fatura";
+    assert!(harness.query_by_label(waiting).is_some());
+    // The titles that order the table order the list too.
+    click(&mut harness, "Valor");
+    assert_eq!(harness.state().1.order.column, SortColumn::Amount);
+
+    assert!(harness.query_by_label("Excluir").is_none());
+    click(&mut harness, "Geladeira");
+    crate::narrow::assert_nothing_past_the_edge(&harness);
+    click(&mut harness, "Excluir");
+    assert_eq!(harness.state().1.deleting, Some(EntryId::from_u128(2)));
+    crate::narrow::assert_nothing_past_the_edge(&harness);
+    click(&mut harness, "Cancelar");
+
+    click(&mut harness, "Corrigir valor");
+    let correcting = harness.state().1.correcting.clone().unwrap();
+    assert_eq!(correcting.1, "150,01");
+    crate::narrow::assert_nothing_past_the_edge(&harness);
+    click(&mut harness, "Salvar");
+    // No Supabase here: the command went out and was refused.
+    assert!(harness.state_mut().1.error.take().is_some());
+    // What was typed stays for another try.
+    assert_eq!(harness.state().1.correcting, Some(correcting));
+
+    harness.run();
+    click(&mut harness, "Conferido: Geladeira");
+    assert!(harness.state().1.error.is_some());
+}
+
+#[test]
+fn a_paid_statement_on_a_phone_offers_no_actions() {
+    let mut session = session();
+    let book = session.fiscal_year().unwrap().clone();
+    let mut data = session.year_data().unwrap().clone();
+    data.entries.retain(|e| e.description == "Geladeira");
+    data.entries[0].settle(d(2027, 1, 28), brl(15_001)).unwrap();
+    session.show_year(book, data);
+    let mut harness = screen_sized(session, egui::vec2(360.0, 1000.0));
+    click(&mut harness, "Geladeira");
+    assert!(harness.query_by_label("Autoria não registrada").is_some());
+    assert!(harness.query_by_label("Corrigir valor").is_none());
+    assert!(harness.query_by_label("Excluir").is_none());
 }

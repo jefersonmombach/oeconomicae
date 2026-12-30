@@ -593,18 +593,6 @@ pub(crate) fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Token
     );
 }
 
-/// How wide a form's text field is on a phone.
-const NARROW_FIELD_WIDTH: f32 = 180.0;
-
-/// Lays `add` out in a row, which on a phone wraps to the next line when it does not fit.
-fn row(ui: &mut egui::Ui, narrow: bool, add: impl FnOnce(&mut egui::Ui)) {
-    if narrow {
-        ui.horizontal_wrapped(add);
-    } else {
-        ui.horizontal(add);
-    }
-}
-
 pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, tokens: Tokens) {
     let Some(book) = session.fiscal_year().cloned() else {
         ui.colored_label(
@@ -646,17 +634,9 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     let narrow = layout::is_narrow(ui.ctx(), tokens);
 
     let width = ui.available_width();
-    if narrow {
-        // One control per line, wrapped: with a large font each is about as wide as the phone.
-        ui.scope(|ui| {
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-            header(ui, session, state, tokens, &book, cycle, range, closed);
-        });
-    } else {
-        ui.horizontal(|ui| {
-            header(ui, session, state, tokens, &book, cycle, range, closed);
-        });
-    }
+    layout::pickers(ui, narrow, |ui| {
+        header(ui, session, state, tokens, &book, cycle, range, closed);
+    });
     // Another cycle or account was picked: what follows would still be drawn for the old one,
     // and its forms would keep the old dates. Draw it next frame instead.
     if state.cycle != Some(cycle) || state.account != Some(account) {
@@ -671,7 +651,7 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     egui::ScrollArea::both().show(ui, |ui| {
         if narrow {
             // The forms' fields leave room for their labels.
-            ui.spacing_mut().text_edit_width = NARROW_FIELD_WIDTH;
+            ui.spacing_mut().text_edit_width = layout::NARROW_FIELD_WIDTH;
             ui.set_max_width(width);
         }
         match rows(session, account, cycle) {
@@ -1207,7 +1187,7 @@ fn spending_form(
         .remove(section)
         .unwrap_or_else(|| EntryDraft::new_in(Some(section.to_string()), cycle, today, Flow::Out));
     let focus = state.take_focus(ui, &CycleFocus::SpendingDate(section.to_string()));
-    row(ui, narrow, |ui| {
+    layout::row(ui, narrow, |ui| {
         date_field(ui, &mut draft.date, 90.0, focus);
         ui.add(
             egui::TextEdit::singleline(&mut draft.description)
@@ -1243,7 +1223,7 @@ fn budget_form(
     match state.budget.take() {
         Some((id, mut amount)) if id == section => {
             let mut keep = true;
-            row(ui, narrow, |ui| {
+            layout::row(ui, narrow, |ui| {
                 ui.label("Orçamento deste ciclo (R$)");
                 ui.add(egui::TextEdit::singleline(&mut amount).desired_width(90.0));
                 if ui.button("Salvar orçamento").clicked() {

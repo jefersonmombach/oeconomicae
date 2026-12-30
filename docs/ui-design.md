@@ -78,7 +78,11 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 the list. The width is measured without the font size's zoom, so a large font does not turn a wide
 window into a phone's. Mais lists the other screens and the account (who is signed in, Sair). On a
 phone the status bar shows only when there is an error. An outflow is a negative amount in the
-list, which has one amount column. The other screens keep their tables, which scroll sideways.
+list, which has one amount column. Cartão, Contas and Relatórios are lists too, built from the same
+rows (`cycle_list.rs`: `text_row`, `tap_row`, `block_frame`): in Cartão a tap on an item opens its
+actions; Contas shows each movement's balance below it; Relatórios shows the actual amount with the
+planned one below, and the balances in a block per cycle. The remaining screens keep their tables,
+which scroll sideways.
 
 ## Waiting for Supabase
 
@@ -124,6 +128,7 @@ description.
 
 ## Revision history
 
+- 2026-12-30: Cartão, Contas and Relatórios are lists on a phone.
 - 2026-12-29: the narrow layout: bottom navigation and the cycle as a list below 600 dp.
 - 2026-12-29: the Saúde screen, also reached from the login screen.
 - 2026-12-29: Preferências: font size Média, between Normal and Grande.

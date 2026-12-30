@@ -16,6 +16,7 @@ pub mod format;
 pub mod forms;
 pub mod health;
 pub mod layout;
+pub mod paste;
 pub mod preferences;
 pub mod quick_entry;
 pub mod reports;
@@ -33,6 +34,7 @@ use oeconomicae_engine::{
     Clock, FontSize, HttpTransport, IdSource, OverviewSummary, Session, SessionEvent,
     SupabaseClient, SupabaseConfig, TokenStore, Value, json,
 };
+use paste::{ClipboardReader, PasteMenu};
 use state::{AuthScreenState, Screen, UiState};
 use theme::Tokens;
 
@@ -57,6 +59,9 @@ pub struct AppLaunchConfig {
     pub site_url: Option<String>,
     /// Reads how the page does in the browser, for Saúde; `None` outside one.
     pub page_probe: Option<Arc<dyn PageProbe>>,
+    /// Reads the clipboard for the menu that pastes into a pressed field; `None` leaves the
+    /// menu out (the desktop build, which pastes with the keyboard).
+    pub clipboard: Option<Arc<dyn ClipboardReader>>,
     /// Load the synthetic demo household and skip sign-in (development only).
     pub demo: bool,
 }
@@ -77,6 +82,7 @@ impl AppLaunchConfig {
             token_store: None,
             site_url: None,
             page_probe: None,
+            clipboard: None,
             demo: false,
         }
     }
@@ -87,6 +93,7 @@ pub struct OeconomicaeApp {
     session: Session,
     ui_state: UiState,
     page_probe: Option<Arc<dyn PageProbe>>,
+    paste_menu: Option<PasteMenu>,
     /// The theme whose colours the egui context has (`None` before the first frame).
     visuals_dark: Option<bool>,
     /// The zoom the egui context has for the chosen font size (`None` before the first frame).
@@ -128,6 +135,7 @@ impl OeconomicaeApp {
             session,
             ui_state,
             page_probe: launch.page_probe,
+            paste_menu: launch.clipboard.map(PasteMenu::new),
             visuals_dark: None,
             zoom: None,
         }
@@ -403,10 +411,28 @@ impl OeconomicaeApp {
         if self.session.waiting().is_some() {
             waiting::ignore_actions(&ctx);
         }
+        self.deliver_paste(&ctx);
         self.screens(ui);
+        let tokens = self.tokens();
+        if let Some(menu) = &mut self.paste_menu {
+            menu.show(&ctx, tokens);
+        }
         // After the screens, so a change sent in this frame locks them from the next one on.
         if let Some(what) = self.session.waiting() {
             waiting::show(&ctx, what);
+        }
+    }
+
+    /// Pastes what the clipboard answered, or shows why it could not, where the screen shows its
+    /// errors.
+    fn deliver_paste(&mut self, ctx: &egui::Context) {
+        let Some(Err(err)) = self.paste_menu.as_ref().map(|menu| menu.deliver(ctx)) else {
+            return;
+        };
+        if self.ui_state.auth_state == AuthScreenState::Login {
+            self.ui_state.login_error = Some(err);
+        } else {
+            self.ui_state.last_error = Some(err);
         }
     }
 

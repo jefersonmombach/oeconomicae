@@ -16,13 +16,13 @@ oeconomicae-ui-egui = { path = "../../crates/ui-egui" }
 uuid.workspace = true
 
 # The web app: the browser's clock and time zone, `crypto.getRandomValues`, starting on the
-# page's canvas, and the page's own timings (the versions eframe already brings).
+# page's canvas, the clipboard, and the page's own timings (the versions eframe already brings).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 chrono = { workspace = true, features = ["clock", "wasmbind"] }
 getrandom = { version = "0.4.3", features = ["wasm_js"] }
 js-sys = "0.3.106"
 wasm-bindgen-futures = "0.4.80"
-web-sys = { version = "0.3.106", features = ["Document", "Element", "Navigator", "Performance", "PerformanceEntry", "PerformanceNavigationTiming", "PerformanceResourceTiming", "Window"] }
+web-sys = { version = "0.3.106", features = ["Clipboard", "Document", "Element", "Navigator", "Performance", "PerformanceEntry", "PerformanceNavigationTiming", "PerformanceResourceTiming", "Window"] }
 
 [lints]
 workspace = true

@@ -90,6 +90,13 @@ state to a button. Requests the session makes on its own (a token refresh, the m
 not lock. A request fails after 30 seconds without an answer, which unlocks the app and shows
 the error. A field that takes the focus after a save waits for the unlock (`waiting::locked`).
 
+## Pasting
+
+The browser does not know the fields egui draws, so it never offers its own menu on them. A long
+touch (or a right click) on any text field opens the app's, with Colar (`paste.rs`). It follows
+what was pressed, so a new field is covered without code of its own. The browser may ask the user
+before giving the clipboard's text; when it refuses, or there is no text, the screen says so.
+
 ## Language and number format
 
 - UI text is Brazilian Portuguese, written directly in the code for now.
@@ -124,6 +131,7 @@ description.
   statement.
 - 2026-12-29: Cartão: the items are ordered by clicking Data, Descrição or Valor, and searched by
   the same three in one field.
+- 2026-12-30: a long touch on a text field opens a menu with Colar.
 - 2026-12-29: every action that goes to Supabase locks the app, with a spinner, until its answer
   is loaded; requests on the web give up after 30 seconds, as the native ones did.
 - 2026-12-29: Cartão: Excluir on each unpaid item, with a confirmation dialog.

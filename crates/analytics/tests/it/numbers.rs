@@ -30,11 +30,11 @@ fn cycle_totals_match_the_hand_computed_spreadsheet() {
     assert_eq!(reserve(&first, DEBIT), reais(35_000));
     assert_eq!(reserve(&first, CREDIT), reais(120_000));
     assert_eq!(reserve(&first, FUEL), reais(0)); // overspent: the reserve stops at zero
-    // The Total row: 5.000 + 2.000 in; 1.342 + (450 + 700) + (350 + 1.200 + 0) out.
-    assert_eq!(first.total_planned.inflow, reais(700_000));
+    // The Total row: 1.500 carried + 5.000 + 2.000 in; 1.342 + (450 + 700) + (350 + 1.200 + 0) out.
+    assert_eq!(first.total_planned.inflow, reais(850_000));
     assert_eq!(first.total_planned.outflow, reais(404_200));
-    // 5.000 + 2.000 in; 342 + (450 + 700) + 12,50 out.
-    assert_eq!(first.total_actual.inflow, reais(700_000));
+    // 1.500 carried + 5.000 + 2.000 in; 342 + (450 + 700) + 12,50 out.
+    assert_eq!(first.total_actual.inflow, reais(850_000));
     assert_eq!(first.total_actual.outflow, reais(150_450));
     // 1.500 + 5.000 − 1.342 + 2.000 − (450 + 700) − (350 + 1.200 + 0)
     assert_eq!(first.closing_planned, reais(445_800));
@@ -44,6 +44,9 @@ fn cycle_totals_match_the_hand_computed_spreadsheet() {
     let second = cycle_totals(&year, &records, CHECKING, 1).unwrap();
     assert_eq!(second.carried_planned, first.closing_planned);
     assert_eq!(second.carried_actual, first.closing_actual);
+    // Nothing else comes in: the Total's inflow is what the first cycle left.
+    assert_eq!(second.total_planned.inflow, first.closing_planned);
+    assert_eq!(second.total_actual.inflow, first.closing_actual);
     assert_eq!(subsheet(&second, CREDIT).actual, reais(25_000));
     assert_eq!(subsheet(&second, INSTALLMENTS).actual, reais(7_000));
     assert_eq!(reserve(&second, DEBIT), reais(50_000)); // per-cycle override

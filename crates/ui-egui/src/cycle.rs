@@ -37,7 +37,7 @@ pub enum RowKind {
     /// What a budget still reserves (`max(0, budget − spent)`).
     Reserve,
     Adjustments,
-    /// The sums of the rows above but the carried balance.
+    /// The sums of the rows above, the carried balance included.
     Total,
     Balance,
 }

@@ -4,9 +4,9 @@
 //! sub-sheets with their spendings, and closing the cycle against the bank balance. Every change
 //! goes through `Session::dispatch`; the numbers come from the engine.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use oeconomicae_engine::{EngineError, Session, Value, json};
+use oeconomicae_engine::{BudgetStatus, EngineError, Session, Value, json};
 use oeconomicae_model::{
     AccountId, Entry, EntryId, FiscalYearBook, Flow, SectionDisplay, Settlement, YearState,
 };
@@ -15,7 +15,9 @@ use oeconomicae_time::{CivilDate, Cycle};
 
 use crate::cycle_list;
 use crate::format;
+use crate::health::FileSaver;
 use crate::layout;
+use crate::print;
 use crate::theme::Tokens;
 use crate::waiting;
 
@@ -399,6 +401,10 @@ pub struct CycleState {
     pub after_save: Option<AfterSave>,
     /// The row of the phone's list whose details are open (its id or label).
     pub open_row: Option<String>,
+    /// The cycles ticked in the dialog of Imprimir, while it is open.
+    pub printing: Option<BTreeSet<usize>>,
+    /// Where the cycles last printed were saved.
+    pub printed: Option<String>,
     /// The Principal item's form scrolls into sight on the next frame it is drawn.
     pub reveal_entry: bool,
 }
@@ -593,7 +599,14 @@ pub(crate) fn money_cell(ui: &mut egui::Ui, amount: Option<Money>, tokens: Token
     );
 }
 
-pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, tokens: Tokens) {
+/// Draws the screen; `files` saves the printed cycles, and without it there is no Imprimir.
+pub fn show(
+    ui: &mut egui::Ui,
+    session: &mut Session,
+    state: &mut CycleState,
+    files: Option<&dyn FileSaver>,
+    tokens: Tokens,
+) {
     let Some(book) = session.fiscal_year().cloned() else {
         ui.colored_label(
             tokens.text_muted,
@@ -634,9 +647,19 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     let narrow = layout::is_narrow(ui.ctx(), tokens);
 
     let width = ui.available_width();
-    layout::pickers(ui, narrow, |ui| {
+    let top = |ui: &mut egui::Ui| {
         header(ui, session, state, tokens, &book, cycle, range, closed);
-    });
+        if files.is_some() && ui.button("Imprimir").clicked() {
+            state.printed = None;
+            state.printing = Some((0..book.calendar().cycles().len()).collect());
+        }
+    };
+    if narrow {
+        layout::pickers(ui, narrow, top);
+    } else {
+        // With a large font they do not fit in one line of a laptop's window.
+        ui.horizontal_wrapped(top);
+    }
     // Another cycle or account was picked: what follows would still be drawn for the old one,
     // and its forms would keep the old dates. Draw it next frame instead.
     if state.cycle != Some(cycle) || state.account != Some(account) {
@@ -645,6 +668,12 @@ pub fn show(ui: &mut egui::Ui, session: &mut Session, state: &mut CycleState, to
     }
     if let Some(error) = &state.error {
         ui.colored_label(tokens.status_offline, error);
+    }
+    if let Some(printed) = &state.printed {
+        ui.colored_label(tokens.status_online, printed);
+    }
+    if let Some(files) = files {
+        print::dialog(ui, session, state, files, &book, account, tokens);
     }
     ui.add_space(6.0);
 
@@ -1059,21 +1088,9 @@ fn subsheets(
         let card = section.settlement == Settlement::OnStatementPayment;
         let entries = session.entries_in(section.id, cycle);
         let status = session.budget_status(section.id, cycle).ok().flatten();
-        let mut title = section.name.clone();
-        if let Some(status) = status {
-            // Too long for one line on a phone.
-            let (before_budget, before_spent) = if narrow {
-                ("\n", "\n")
-            } else {
-                (" · ", " · ")
-            };
-            title.push_str(&format!(
-                "{before_budget}orçamento R$ {}{before_spent}gasto R$ {} · resta R$ {}",
-                format::amount(status.budget),
-                format::amount(status.spent),
-                format::amount(status.remaining)
-            ));
-        }
+        // Too long for one line on a phone.
+        let break_with = if narrow { "\n" } else { " · " };
+        let title = subsheet_title(&section.name, status, break_with);
         let was_open = egui::collapsing_header::CollapsingState::load_with_default_open(
             ui.ctx(),
             ui.make_persistent_id(&id),
@@ -1139,8 +1156,22 @@ fn subsheets(
     }
 }
 
+/// A sub-sheet's name and, when it has a budget, how much of it is used; `break_with` goes
+/// before the budget and before the spent.
+pub(crate) fn subsheet_title(name: &str, status: Option<BudgetStatus>, break_with: &str) -> String {
+    let Some(status) = status else {
+        return name.to_string();
+    };
+    format!(
+        "{name}{break_with}orçamento R$ {}{break_with}gasto R$ {} · resta R$ {}",
+        format::amount(status.budget),
+        format::amount(status.spent),
+        format::amount(status.remaining)
+    )
+}
+
 /// What `entry` adds to its sub-sheet's spending: an inflow (a refund) takes from it.
-fn spent(entry: &Entry) -> Money {
+pub(crate) fn spent(entry: &Entry) -> Money {
     match entry.flow {
         Flow::Out => entry.planned,
         Flow::In => entry.planned.checked_neg().unwrap_or(entry.planned),

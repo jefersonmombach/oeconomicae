@@ -8,6 +8,7 @@ license.workspace = true
 eframe.workspace = true
 egui.workspace = true
 oeconomicae-engine = { path = "../engine" }
+oeconomicae-exporters = { path = "../exporters" }
 oeconomicae-model = { path = "../model" }
 oeconomicae-money = { path = "../money" }
 oeconomicae-time = { path = "../time" }

@@ -1,7 +1,6 @@
 //! The backup of the household's database as an SQL script. The session builds it; the UI hands
 //! it to the user, since where a file goes depends on the platform.
 
-use oeconomicae_time::Timestamp;
 use serde_json::Value;
 
 use crate::commands::{CommandSpec, no_params};
@@ -54,9 +53,7 @@ fn export(session: &mut Session, params: &Value) -> Result<Value, EngineError> {
         return Err(EngineError::Auth("nenhuma sessão ativa".to_string()));
     };
     let now = session
-        .local_time(Timestamp::from_unix_seconds(
-            session.clock.now_unix_seconds(),
-        ))
+        .now()
         .ok_or_else(|| EngineError::InvalidParams("a data do aparelho é inválida".to_string()))?;
     let file_name = format!(
         "oeconomicae-backup-{}-{:02}{:02}.sql",

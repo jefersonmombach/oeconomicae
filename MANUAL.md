@@ -184,9 +184,12 @@ negativo. Toque na linha para ver o previsto, o realizado e quem lançou, e para
 botão **Sair**, ficam em **Mais**.
 
 **Imprimir**, no topo, abre a lista dos ciclos do exercício, todos marcados. Desmarque os que não
-quer (**Desmarcar todos** ajuda a imprimir um só) e clique em **Imprimir**: o app baixa um PDF com um ciclo por página (ou mais, se for
-comprido), com as mesmas linhas da tela, da conta escolhida, e os gastos de cada sub-planilha.
-**Cancelar** fecha a lista sem imprimir.
+quer (**Desmarcar todos** ajuda a imprimir um só) e clique em **Imprimir**: o app baixa um PDF com
+uma capa (o nome da família, os e-mails dos integrantes e a data e a hora da impressão) e um ciclo
+por página (ou mais, se for comprido), com as mesmas linhas da tela, da conta escolhida, e os
+gastos de cada sub-planilha. Para deixar esses gastos de fora, desmarque **Imprimir as
+sub-planilhas de cada ciclo**; os totais delas continuam na tabela. **Cancelar** fecha a lista sem
+imprimir.
 
 ### 4.2 Principal
 

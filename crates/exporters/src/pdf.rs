@@ -1,4 +1,4 @@
-//! Tables of text as an A4 PDF: each part starts on a new page, a table that does not fit goes
+//! Tables of text as an A4 PDF: a cover, when there is one, then each part starts on a new page, a table that does not fit goes
 //! on in the next one with its column titles repeated, and every page is numbered.
 
 use std::fmt;
@@ -13,6 +13,10 @@ const PAGE_HEIGHT: f32 = 842.0;
 const MARGIN: f32 = 40.0;
 const TITLE_SIZE: f32 = 14.0;
 const TEXT_SIZE: f32 = 9.0;
+const COVER_TITLE_SIZE: f32 = 28.0;
+const COVER_TEXT_SIZE: f32 = 12.0;
+/// Where the cover starts, from the top of the page.
+const COVER_TOP: f32 = 230.0;
 const FOOTER_SIZE: f32 = 8.0;
 const LINE_HEIGHT: f32 = 12.0;
 /// Above and below a row's text, and at each side of a cell's.
@@ -32,9 +36,18 @@ const LINE: f32 = 0.75;
 pub struct Document {
     /// The file's title, as a reader's window shows it.
     pub title: String,
-    /// At the foot of every page, beside its number.
+    /// At the foot of every page but the cover, beside its number.
     pub footer: String,
+    pub cover: Option<Cover>,
     pub parts: Vec<Part>,
+}
+
+/// The first page, its texts centred.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Cover {
+    pub title: String,
+    /// Under the title: a heading, when not empty, over its lines.
+    pub blocks: Vec<(String, Vec<String>)>,
 }
 
 /// What starts on a page of its own.
@@ -103,6 +116,9 @@ impl std::error::Error for PdfError {}
 /// The bytes of `document` as a PDF file.
 pub fn render(document: &Document) -> Result<Vec<u8>, PdfError> {
     let mut pages = Pages::default();
+    if let Some(cover) = &document.cover {
+        pages.cover(cover)?;
+    }
     for part in &document.parts {
         pages.start()?;
         pages.lines(&part.title, TITLE_SIZE, true, INK);
@@ -150,6 +166,39 @@ impl Pages {
                 write(page, MARGIN, y, &line, size, bold, grey);
             }
         }
+    }
+
+    fn cover(&mut self, cover: &Cover) -> Result<(), PdfError> {
+        self.start()?;
+        self.y = PAGE_HEIGHT - COVER_TOP;
+        self.centred(&cover.title, COVER_TITLE_SIZE, true)?;
+        for (heading, lines) in &cover.blocks {
+            self.y -= 2.0 * TABLE_GAP;
+            if !heading.is_empty() {
+                self.centred(heading, COVER_TEXT_SIZE, true)?;
+            }
+            for line in lines {
+                self.centred(line, COVER_TEXT_SIZE, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes `text` in the middle of the page, wrapped, and moves below it; goes on in the
+    /// next page when this one ends.
+    fn centred(&mut self, text: &str, size: f32, bold: bool) -> Result<(), PdfError> {
+        for line in text::wrap(text, bold, size, PAGE_WIDTH - 2.0 * MARGIN) {
+            let height = size * 1.4;
+            if !self.fits(height) {
+                self.start()?;
+            }
+            self.y -= height;
+            let (x, y) = ((PAGE_WIDTH - text::width(&line, bold, size)) / 2.0, self.y);
+            if let Some(page) = self.done.last_mut() {
+                write(page, x, y, &line, size, bold, INK);
+            }
+        }
+        Ok(())
     }
 
     fn table(&mut self, table: &Table) -> Result<(), PdfError> {
@@ -240,27 +289,30 @@ impl Pages {
         for (index, (mut content, (page_id, content_id))) in
             self.done.into_iter().zip(ids).enumerate()
         {
-            let number = text::encode(&format!("Página {} de {total}", index.saturating_add(1)));
-            let right = PAGE_WIDTH - MARGIN - text::width(&number, false, FOOTER_SIZE);
-            let footer = text::encode(&document.footer);
-            write(
-                &mut content,
-                MARGIN,
-                MARGIN - 6.0,
-                &footer,
-                FOOTER_SIZE,
-                false,
-                MUTED,
-            );
-            write(
-                &mut content,
-                right,
-                MARGIN - 6.0,
-                &number,
-                FOOTER_SIZE,
-                false,
-                MUTED,
-            );
+            if index > 0 || document.cover.is_none() {
+                let number =
+                    text::encode(&format!("Página {} de {total}", index.saturating_add(1)));
+                let right = PAGE_WIDTH - MARGIN - text::width(&number, false, FOOTER_SIZE);
+                let footer = text::encode(&document.footer);
+                write(
+                    &mut content,
+                    MARGIN,
+                    MARGIN - 6.0,
+                    &footer,
+                    FOOTER_SIZE,
+                    false,
+                    MUTED,
+                );
+                write(
+                    &mut content,
+                    right,
+                    MARGIN - 6.0,
+                    &number,
+                    FOOTER_SIZE,
+                    false,
+                    MUTED,
+                );
+            }
 
             let mut page = pdf.page(page_id);
             page.media_box(Rect::new(0.0, 0.0, PAGE_WIDTH, PAGE_HEIGHT));

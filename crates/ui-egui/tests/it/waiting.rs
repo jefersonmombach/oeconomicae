@@ -583,7 +583,11 @@ fn imprimir_exports_only_the_ticked_cycles_as_a_pdf() {
             let hex: String = text.bytes().map(|b| format!("{b:02X}")).collect();
             pdf.contains(&hex)
         };
-        assert!(has("de 2") && has("28/Fev") && !has("28/Jan"));
+        // The cover and one page per cycle.
+        assert!(has("de 3") && has("28/Fev") && !has("28/Jan"));
+        assert!(pdf.contains("(Casa)") && pdf.contains("(Ciclos 1 e 3)"));
+        assert!(pdf.contains("(ana@example.test (dono))"));
+        assert!(pdf.contains("(Impresso em 10/01/2027 00:00)"));
     }
 }
 
@@ -629,4 +633,29 @@ fn one_cycle_is_printed_by_unticking_all_and_ticking_it() {
     assert_eq!(app.button("Marcar todos"), Some(true));
     confirm_print(&mut app);
     assert!(app.shows("PDF exportado: oeconomicae-2027-ciclo-2.pdf"));
+}
+
+#[test]
+fn the_subsheets_are_printed_unless_unticked() {
+    const SUBSHEETS: &str = "Imprimir as sub-planilhas de cada ciclo";
+    for width in [1100.0, 360.0] {
+        let mut app = App::signed_in(width, &year(false));
+        app.click(Role::Button, Some("Ciclo"));
+        app.click(Role::Button, Some("Imprimir"));
+        if width < 600.0 {
+            crate::narrow::assert_nothing_past_the_edge(&app.harness);
+        }
+        confirm_print(&mut app);
+        app.click(Role::Button, Some("Imprimir"));
+        app.click(Role::CheckBox, Some(SUBSHEETS));
+        confirm_print(&mut app);
+
+        let files = app.files.0.lock().unwrap();
+        let has = |index: usize, text: &str| files[index].1.contains(text);
+        assert_eq!(files.len(), 2);
+        assert!(has(0, "(Mercado)"));
+        assert!(!has(1, "(Mercado)"));
+        // The cycle's own table is there all the same.
+        assert!(has(1, "(Saldo do ciclo)"));
+    }
 }

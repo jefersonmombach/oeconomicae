@@ -55,7 +55,7 @@ line, puts the cursor in its date. The target set, from `docs/sheets/gemini.md`:
 | Screen | Content | Requirement |
 |---|---|---|
 | Login | e-mail/password sign-in; clear error when offline | gemini.md §1 |
-| **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; subsheet totals; budget reserves; transfers; totals and cycle balance; close cycle against the bank balance; Imprimir: a dialog with the year's cycles, all ticked, exports the ticked ones as one PDF | §2.4, §3.2, `docs/target-app-parity.md` |
+| **Ciclo** (main) | cycle picker; Saldo Transferido; Principal with Executado, Entrada/Saída Prevista and Realizada; subsheet totals; budget reserves; transfers; totals and cycle balance; close cycle against the bank balance; Imprimir: a dialog with the year's cycles, all ticked, exports the ticked ones as one PDF, after a cover with the family and its members, with or without the sub-sheets' spendings | §2.4, §3.2, `docs/target-app-parity.md` |
 | Seção | one subsheet section (e.g. Débito, Crédito, Combustível, Parceladas): budget if it has one, entries, total, balance (may be negative) | §2.2, §3.2 |
 | Cartão | statements; purchases and parcels per statement; check against the statement (corrects planned amounts); move to next statement; pay (settles everything on it); order (column titles) and search by date, description and amount, which never change the statement's totals; new purchase on the chosen statement, or in installments from it on | §3.2.3, §3.3 |
 | Lançar | quick entry: amount, description, section, date (defaults to today). A card purchase goes to the open statement's budget and shows what is left, e.g. "Crédito — fatura de 28-Fev: restam R$ 312,40" | original.txt (entry in the field), gemini.md §3.2.2 |
@@ -130,6 +130,7 @@ description.
 
 ## Revision history
 
+- 2026-12-31: Imprimir: a checkbox leaves the sub-sheets out; a cover, and the time of printing.
 - 2026-12-31: Ciclo: Imprimir exports the chosen cycles as a PDF.
 - 2026-12-30: no Android version: the phone uses the web app.
 - 2026-12-30: every screen and form fits a phone, up to the font size Grande.

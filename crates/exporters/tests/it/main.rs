@@ -1,5 +1,5 @@
 use oeconomicae_exporters::pdf::{
-    Column, Document, Part, PdfError, Row, Style, Table, Width, render,
+    Column, Cover, Document, Part, PdfError, Row, Style, Table, Width, render,
 };
 
 fn table(rows: usize) -> Table {
@@ -30,6 +30,7 @@ fn document(parts: &[usize]) -> Document {
     Document {
         title: "Título".to_string(),
         footer: "rodapé".to_string(),
+        cover: None,
         parts: parts
             .iter()
             .map(|rows| Part {
@@ -75,4 +76,20 @@ fn a_long_table_goes_on_in_the_next_page_with_its_titles() {
 fn an_empty_document_is_a_blank_page_and_an_endless_one_is_refused() {
     assert_eq!(count(&render(&document(&[])).unwrap(), &hex("de 1")), 1);
     assert_eq!(render(&document(&[0; 2001])), Err(PdfError::TooLong));
+}
+
+#[test]
+fn the_cover_comes_first_without_a_footer_and_counts_as_a_page() {
+    let mut with_cover = document(&[1]);
+    with_cover.cover = Some(Cover {
+        title: "Capa".to_string(),
+        blocks: vec![("Integrantes".to_string(), vec!["Ana".to_string()])],
+    });
+    let pdf = render(&with_cover).unwrap();
+    for text in ["(Capa)", "(Integrantes)", "(Ana)"] {
+        assert_eq!(count(&pdf, text.as_bytes()), 1, "{text}");
+    }
+    assert_eq!(count(&pdf, &hex("1 de 2")), 0);
+    assert_eq!(count(&pdf, &hex("2 de 2")), 1);
+    assert_eq!(count(&pdf, &hex("rodap")), 1);
 }

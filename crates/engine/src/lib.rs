@@ -1293,6 +1293,11 @@ impl Session {
         self.clock.today()
     }
 
+    /// Now on the user's wall clock; `None` when it is out of the calendar's range.
+    pub fn now(&self) -> Option<LocalDateTime> {
+        self.local_time(Timestamp::from_unix_seconds(self.clock.now_unix_seconds()))
+    }
+
     /// `at` on the user's wall clock; `None` when it is out of the calendar's range.
     pub fn local_time(&self, at: Timestamp) -> Option<LocalDateTime> {
         at.local(self.clock.utc_offset_seconds(at)).ok()

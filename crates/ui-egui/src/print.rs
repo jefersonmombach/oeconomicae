@@ -1,11 +1,11 @@
 //! Imprimir, in Ciclo: a dialog with the year's cycles, all ticked, and the ticked ones exported
-//! as one PDF, each on its own page with the same rows the screen shows and the spendings of its
-//! sub-sheets. Nothing is changed or sent, so no command is involved.
+//! as one PDF: a cover with the family and its members, then each on its own page with the same rows the screen shows and, unless unticked, the
+//! spendings of its sub-sheets. Nothing is changed or sent, so no command is involved.
 
 use std::collections::BTreeSet;
 
-use oeconomicae_engine::{EngineError, Session};
-use oeconomicae_exporters::pdf::{self, Column, Document, Part, Style, Table, Width};
+use oeconomicae_engine::{EngineError, MemberRole, Session};
+use oeconomicae_exporters::pdf::{self, Column, Cover, Document, Part, Style, Table, Width};
 use oeconomicae_model::{AccountId, FiscalYearBook, SectionDisplay};
 
 use crate::cycle::{self, CycleState, Row, RowKind};
@@ -16,6 +16,25 @@ use crate::theme::Tokens;
 
 /// How much of the window's height the list of cycles takes before it scrolls.
 const LIST_SHARE: f32 = 0.5;
+
+/// What to print.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// The cycles, by index.
+    pub cycles: BTreeSet<usize>,
+    /// Whether the spendings of each cycle's sub-sheets go too.
+    pub subsheets: bool,
+}
+
+impl Choice {
+    /// Every cycle of the year, with its sub-sheets.
+    pub fn everything(book: &FiscalYearBook) -> Self {
+        Self {
+            cycles: (0..book.calendar().cycles().len()).collect(),
+            subsheets: true,
+        }
+    }
+}
 
 /// The dialog, while it is open: which cycles to print. Esc, a click outside and Cancelar close
 /// it with nothing printed.
@@ -28,9 +47,10 @@ pub(crate) fn dialog(
     account: AccountId,
     tokens: Tokens,
 ) {
-    let Some(mut chosen) = state.printing.take() else {
+    let Some(mut choice) = state.printing.take() else {
         return;
     };
+    let chosen = &mut choice.cycles;
     let ctx = ui.ctx();
     let narrow = layout::is_narrow(ctx, tokens);
     let modal = egui::Modal::new(egui::Id::new("print_cycles")).show(ctx, |ui| {
@@ -47,7 +67,7 @@ pub(crate) fn dialog(
             "Marcar todos"
         };
         if ui.button(label).clicked() {
-            chosen = if all {
+            *chosen = if all {
                 BTreeSet::new()
             } else {
                 (0..count).collect()
@@ -73,6 +93,15 @@ pub(crate) fn dialog(
                     }
                 }
             });
+        ui.separator();
+        ui.scope(|ui| {
+            layout::touchable(ui, narrow, tokens);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            ui.checkbox(
+                &mut choice.subsheets,
+                "Imprimir as sub-planilhas de cada ciclo",
+            );
+        });
         ui.add_space(6.0);
         layout::row(ui, narrow, |ui| {
             let cancel = ui.button("Cancelar").clicked();
@@ -84,7 +113,7 @@ pub(crate) fn dialog(
     });
     let (cancel, print) = modal.inner;
     if print {
-        match export(session, files, book, account, &chosen) {
+        match export(session, files, book, account, &choice) {
             Ok(place) => {
                 state.error = None;
                 state.printed = Some(format!("PDF exportado: {place}"));
@@ -92,21 +121,21 @@ pub(crate) fn dialog(
             Err(err) => state.error = Some(format!("O PDF não foi exportado: {err}")),
         }
     } else if !(cancel || modal.should_close()) {
-        state.printing = Some(chosen);
+        state.printing = Some(choice);
     }
 }
 
-/// Saves the PDF of `cycles`; says where it went.
+/// Saves the PDF of `choice`; says where it went.
 fn export(
     session: &Session,
     files: &dyn FileSaver,
     book: &FiscalYearBook,
     account: AccountId,
-    cycles: &BTreeSet<usize>,
+    choice: &Choice,
 ) -> Result<String, String> {
-    let document = document(session, account, cycles).map_err(|err| session.explain(&err))?;
+    let document = document(session, account, choice).map_err(|err| session.explain(&err))?;
     let bytes = pdf::render(&document).map_err(|err| err.to_string())?;
-    let name = file_name(book.calendar().label(), cycles);
+    let name = file_name(book.calendar().label(), &choice.cycles);
     files.save(&name, "application/pdf", &bytes)
 }
 
@@ -118,11 +147,11 @@ pub fn file_name(year: i32, cycles: &BTreeSet<usize>) -> String {
     }
 }
 
-/// What is printed of `cycles`, as `account` sees them.
+/// What is printed of `choice`, as `account` sees them.
 pub fn document(
     session: &Session,
     account: AccountId,
-    cycles: &BTreeSet<usize>,
+    choice: &Choice,
 ) -> Result<Document, EngineError> {
     let book = session.fiscal_year().ok_or(EngineError::NoFiscalYear)?;
     let year = book.calendar().label();
@@ -130,8 +159,11 @@ pub fn document(
         .config()
         .account(account)
         .map_or("?", |account| account.name.as_str());
+    let printed_at = session
+        .now()
+        .map_or_else(|| format::date(session.today()), |now| now.to_br_string());
     let mut parts = Vec::new();
-    for &index in cycles {
+    for &index in &choice.cycles {
         let Some(range) = book.calendar().cycles().get(index) else {
             continue;
         };
@@ -141,7 +173,9 @@ pub fn document(
             "ciclo aberto"
         };
         let mut tables = vec![cycle_table(&cycle::rows(session, account, index)?)];
-        tables.extend(subsheets(session, book, account, index));
+        if choice.subsheets {
+            tables.extend(subsheets(session, book, account, index));
+        }
         parts.push(Part {
             title: format::cycle(index, *range),
             notes: vec![format!(
@@ -152,12 +186,64 @@ pub fn document(
     }
     Ok(Document {
         title: format!("Oeconomicae - ciclos de {year}"),
-        footer: format!(
-            "Oeconomicae · impresso em {}",
-            format::date(session.today())
-        ),
+        footer: format!("Oeconomicae · impresso em {printed_at}"),
+        cover: Some(cover(
+            session,
+            book,
+            account_name,
+            &choice.cycles,
+            &printed_at,
+        )),
         parts,
     })
+}
+
+/// The family and its members (known by their e-mails), what is printed and when. The demo has
+/// no family.
+fn cover(
+    session: &Session,
+    book: &FiscalYearBook,
+    account: &str,
+    cycles: &BTreeSet<usize>,
+    printed_at: &str,
+) -> Cover {
+    let year = book.calendar().label();
+    let household = session.household();
+    let mut blocks = vec![(
+        format!("Exercício {year}"),
+        vec![
+            cycles_text(cycles, book.calendar().cycles().len()),
+            account.to_string(),
+        ],
+    )];
+    if let Some(household) = household {
+        let members = household.members.iter().map(|member| match member.role {
+            MemberRole::Owner => format!("{} (dono)", member.email),
+            MemberRole::Member => member.email.clone(),
+        });
+        blocks.push(("Integrantes".to_string(), members.collect()));
+    }
+    blocks.push((String::new(), vec![format!("Impresso em {printed_at}")]));
+    Cover {
+        title: household.map_or_else(|| "Oeconomicae".to_string(), |h| h.name.clone()),
+        blocks,
+    }
+}
+
+/// `Ciclo 3`, `Ciclos 1, 3 e 4` or, for every one of the `total`, `Todos os 12 ciclos`.
+pub fn cycles_text(cycles: &BTreeSet<usize>, total: usize) -> String {
+    let mut numbers: Vec<String> = cycles
+        .iter()
+        .map(|index| index.saturating_add(1).to_string())
+        .collect();
+    let last = numbers.pop().unwrap_or_default();
+    if numbers.is_empty() {
+        format!("Ciclo {last}")
+    } else if cycles.len() == total {
+        format!("Todos os {total} ciclos")
+    } else {
+        format!("Ciclos {} e {last}", numbers.join(", "))
+    }
 }
 
 fn column(title: &str, width: Width, right: bool) -> Column {

@@ -4,7 +4,7 @@
 //! sub-sheets with their spendings, and closing the cycle against the bank balance. Every change
 //! goes through `Session::dispatch`; the numbers come from the engine.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use oeconomicae_engine::{BudgetStatus, EngineError, Session, Value, json};
 use oeconomicae_model::{
@@ -401,8 +401,8 @@ pub struct CycleState {
     pub after_save: Option<AfterSave>,
     /// The row of the phone's list whose details are open (its id or label).
     pub open_row: Option<String>,
-    /// The cycles ticked in the dialog of Imprimir, while it is open.
-    pub printing: Option<BTreeSet<usize>>,
+    /// What is ticked in the dialog of Imprimir, while it is open.
+    pub printing: Option<print::Choice>,
     /// Where the cycles last printed were saved.
     pub printed: Option<String>,
     /// The Principal item's form scrolls into sight on the next frame it is drawn.
@@ -651,7 +651,7 @@ pub fn show(
         header(ui, session, state, tokens, &book, cycle, range, closed);
         if files.is_some() && ui.button("Imprimir").clicked() {
             state.printed = None;
-            state.printing = Some((0..book.calendar().cycles().len()).collect());
+            state.printing = Some(print::Choice::everything(&book));
         }
     };
     if narrow {

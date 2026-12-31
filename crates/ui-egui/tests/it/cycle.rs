@@ -331,11 +331,19 @@ fn a_subsheets_new_line_starts_on_today_in_its_date_and_goes_back_there_after_a_
 
 #[test]
 fn a_printed_cycle_has_the_rows_of_the_screen_and_the_spendings() {
-    use oeconomicae_ui_egui::print::{document, file_name};
+    use oeconomicae_ui_egui::print::{Choice, cycles_text, document, file_name};
 
     let session = demo();
     let account = default_account(session.fiscal_year().unwrap()).unwrap();
-    let printed = document(&session, account, &[0, 1].into()).unwrap();
+    let printed = document(
+        &session,
+        account,
+        &Choice {
+            cycles: [0, 1].into(),
+            subsheets: true,
+        },
+    )
+    .unwrap();
     assert_eq!(printed.parts.len(), 2);
     let part = &printed.parts[0];
     assert_eq!(part.title, "Ciclo 1 · 24/Dez a 23/Jan");
@@ -359,6 +367,9 @@ fn a_printed_cycle_has_the_rows_of_the_screen_and_the_spendings() {
         "Gastos Dia-a-Dia - Débito · orçamento R$ 800,00 · gasto R$ 234,50 · resta R$ 565,50"
     );
 
+    assert_eq!(cycles_text(&[2].into(), 12), "Ciclo 3");
+    assert_eq!(cycles_text(&[0, 2, 3].into(), 12), "Ciclos 1, 3 e 4");
+    assert_eq!(cycles_text(&[0, 1].into(), 2), "Todos os 2 ciclos");
     assert_eq!(file_name(2027, &[2].into()), "oeconomicae-2027-ciclo-3.pdf");
     assert_eq!(
         file_name(2027, &[0, 2].into()),

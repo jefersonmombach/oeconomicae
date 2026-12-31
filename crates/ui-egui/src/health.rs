@@ -34,8 +34,9 @@ pub trait PageProbe: fmt::Debug + Send + Sync {
 
 /// Saves a file the app made where the user finds it.
 pub trait FileSaver: fmt::Debug + Send + Sync {
-    /// Saves `contents` as `name` and says where it went, or why it could not.
-    fn save(&self, name: &str, contents: &str) -> Result<String, String>;
+    /// Saves `contents`, of type `mime`, as `name` and says where it went (after "exportado:"),
+    /// or why it could not.
+    fn save(&self, name: &str, mime: &str, contents: &[u8]) -> Result<String, String>;
 }
 
 /// What the browser tells about the page; `None` where it does not say.

@@ -120,6 +120,7 @@ crates/storage   L4  SupabaseConfig (.properties), HttpTransport (ureq thread / 
                      LoadedYear, entry authorship),
                      TokenStore (file / localStorage), the backup as an SQL script (backup.rs:
                      a new migration or table goes in its lists)
+crates/exporters L4  tables of text as an A4 PDF (pdf.rs), with the readers' own Helvetica
 crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo household, overview,
                      cycle_totals, background requests applied by `poll`, token refresh and
                      saved sign-in, the fiscal year loaded after sign-in, injected IdSource);
@@ -129,7 +130,7 @@ crates/engine    L5  Session (injected Clock, loaded fiscal year + records, demo
                      statements and installments); health checks (health.rs); the backup (backup_cmds.rs); the year boundary (carry.rs: what a year
                      hands over to the copy that starts after it)
 crates/ui-egui   L6  OeconomicaeApp: login screen (Entrar, Criar conta, theme), sidebar shell, Ciclo
-                     (cycle.rs), Lançar (quick_entry.rs), Cartão (card.rs), Contas (accounts.rs),
+                     (cycle.rs; print.rs: Imprimir, the chosen cycles as a PDF), Lançar (quick_entry.rs), Cartão (card.rs), Contas (accounts.rs),
                      Orçamentos (budgets.rs), Relatórios (reports.rs), Configurações
                      (settings.rs, with Família; forms.rs and format.rs turn pt-BR input into
                      command params), Preferências (preferences.rs: theme, font size as the

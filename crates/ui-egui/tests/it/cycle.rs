@@ -251,7 +251,7 @@ fn cycle_two() -> Harness<'static, CycleState> {
         .with_size((1200.0, 2400.0))
         .build_ui_state(
             move |ui, state: &mut CycleState| {
-                show(ui, &mut session, state, Tokens::light());
+                show(ui, &mut session, state, None, Tokens::light());
             },
             CycleState::default(),
         );
@@ -327,4 +327,41 @@ fn a_subsheets_new_line_starts_on_today_in_its_date_and_goes_back_there_after_a_
     harness.run();
     assert_eq!(focused(&harness), [Some("10/01/2027".to_string())]);
     assert_eq!(harness.state().spending[&section].date, "10/01/2027");
+}
+
+#[test]
+fn a_printed_cycle_has_the_rows_of_the_screen_and_the_spendings() {
+    use oeconomicae_ui_egui::print::{document, file_name};
+
+    let session = demo();
+    let account = default_account(session.fiscal_year().unwrap()).unwrap();
+    let printed = document(&session, account, &[0, 1].into()).unwrap();
+    assert_eq!(printed.parts.len(), 2);
+    let part = &printed.parts[0];
+    assert_eq!(part.title, "Ciclo 1 · 24/Dez a 23/Jan");
+
+    let shown = rows(&session, account, 0).unwrap();
+    let table = &part.tables[0];
+    let labels: Vec<_> = table.rows.iter().map(|row| row.cells[1].clone()).collect();
+    assert_eq!(
+        labels,
+        shown.iter().map(|r| r.label.clone()).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        table.rows[2].cells,
+        ["Sim", "Salário", "5.000,00", "", "5.000,00", ""]
+    );
+    assert_eq!(table.rows[1].cells, ["", "Luz", "", "400,00", "", ""]);
+    // Only the sub-sheets with spendings, under their budget.
+    assert_eq!(part.tables.len(), 2);
+    assert_eq!(
+        part.tables[1].title,
+        "Gastos Dia-a-Dia - Débito · orçamento R$ 800,00 · gasto R$ 234,50 · resta R$ 565,50"
+    );
+
+    assert_eq!(file_name(2027, &[2].into()), "oeconomicae-2027-ciclo-3.pdf");
+    assert_eq!(
+        file_name(2027, &[0, 2].into()),
+        "oeconomicae-2027-ciclos.pdf"
+    );
 }

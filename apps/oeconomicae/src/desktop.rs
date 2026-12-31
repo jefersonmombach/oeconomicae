@@ -60,7 +60,7 @@ fn session_file() -> Option<PathBuf> {
 struct DownloadsFolder;
 
 impl FileSaver for DownloadsFolder {
-    fn save(&self, name: &str, contents: &str) -> Result<String, String> {
+    fn save(&self, name: &str, _mime: &str, contents: &[u8]) -> Result<String, String> {
         let home = ["HOME", "USERPROFILE"]
             .into_iter()
             .find_map(|var| env::var_os(var).filter(|value| !value.is_empty()))
@@ -70,9 +70,9 @@ impl FileSaver for DownloadsFolder {
         let folder = if downloads.is_dir() { downloads } else { home };
         let path = folder.join(name);
         fs::File::create_new(&path)
-            .and_then(|mut file| file.write_all(contents.as_bytes()))
+            .and_then(|mut file| file.write_all(contents))
             .map_err(|err| format!("não foi possível gravar '{}': {err}", path.display()))?;
-        Ok(format!("Backup exportado: {}", path.display()))
+        Ok(path.display().to_string())
     }
 }
 

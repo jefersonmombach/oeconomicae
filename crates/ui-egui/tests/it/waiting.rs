@@ -71,10 +71,12 @@ impl TokenStore for Saved {
 struct Files(Mutex<Vec<(String, String)>>);
 
 impl FileSaver for Files {
-    fn save(&self, name: &str, contents: &str) -> Result<String, String> {
+    fn save(&self, name: &str, _mime: &str, contents: &[u8]) -> Result<String, String> {
         let mut files = self.0.lock().unwrap();
-        files.push((name.to_string(), contents.to_string()));
-        Ok(format!("Backup exportado: {name}"))
+        // A PDF's bytes are not all text; what the tests look for in it is.
+        let contents = String::from_utf8_lossy(contents).into_owned();
+        files.push((name.to_string(), contents));
+        Ok(name.to_string())
     }
 }
 
@@ -507,4 +509,106 @@ fn the_backup_is_exported_from_saude_and_saved_as_a_file() {
         assert_eq!(files.len(), 1);
         assert!(files[0].1.contains("create table public.households"));
     }
+}
+
+/// Year 2027 in three cycles.
+fn year_of_three_cycles() -> String {
+    let mut year: Value = year(false).parse().unwrap();
+    let cycles = year[0]["cycles"].as_array_mut().unwrap();
+    for (id, start, end) in [
+        (3, "2027-01-28", "2027-02-27"),
+        (4, "2027-02-28", "2027-03-27"),
+    ] {
+        cycles.push(json!({
+            "id": format!("00000000-0000-0000-0000-00000000000{id}"),
+            "start_date": start, "end_date": end,
+        }));
+    }
+    year.to_string()
+}
+
+/// The ticks of the open dialog of Imprimir.
+fn ticks(app: &App) -> Vec<bool> {
+    app.harness
+        .query_all_by_role(Role::CheckBox)
+        .filter(|node| {
+            let label = node.accesskit_node().label().unwrap_or_default();
+            label.starts_with("Ciclo ")
+        })
+        .map(|node| node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True))
+        .collect()
+}
+
+/// The dialog's Imprimir, the last button with that name.
+fn confirm_print(app: &mut App) {
+    app.harness
+        .query_all_by_role_and_label(Role::Button, "Imprimir")
+        .last()
+        .unwrap()
+        .click();
+    app.settle();
+}
+
+#[test]
+fn imprimir_exports_only_the_ticked_cycles_as_a_pdf() {
+    for width in [1100.0, 360.0] {
+        let mut app = App::signed_in(width, &year_of_three_cycles());
+        app.click(Role::Button, Some("Ciclo"));
+        app.click(Role::Button, Some("Imprimir"));
+        assert_eq!(ticks(&app), [true; 3]);
+        if width < 600.0 {
+            crate::narrow::assert_nothing_past_the_edge(&app.harness);
+        }
+
+        // Cancelar only closes it, and it opens with every cycle ticked again.
+        app.click(Role::CheckBox, Some("Ciclo 2 · 28/Jan a 27/Fev"));
+        assert_eq!(ticks(&app), [true, false, true]);
+        app.click(Role::Button, Some("Cancelar"));
+        assert!(ticks(&app).is_empty());
+        assert!(app.files.0.lock().unwrap().is_empty());
+        app.click(Role::Button, Some("Imprimir"));
+        assert_eq!(ticks(&app), [true; 3]);
+
+        app.click(Role::CheckBox, Some("Ciclo 2 · 28/Jan a 27/Fev"));
+        confirm_print(&mut app);
+        assert!(ticks(&app).is_empty());
+        assert!(app.shows("PDF exportado: oeconomicae-2027-ciclos.pdf"));
+        let files = app.files.0.lock().unwrap();
+        assert_eq!(files.len(), 1);
+        let pdf = &files[0].1;
+        assert!(pdf.starts_with("%PDF-"));
+        assert!(pdf.contains("(Mercado)"));
+        // A text with accents or a middle dot is written in hexadecimal.
+        let has = |text: &str| {
+            let hex: String = text.bytes().map(|b| format!("{b:02X}")).collect();
+            pdf.contains(&hex)
+        };
+        assert!(has("de 2") && has("28/Fev") && !has("28/Jan"));
+    }
+}
+
+#[test]
+fn imprimir_needs_a_ticked_cycle() {
+    let mut app = App::on("Ciclo");
+    app.click(Role::Button, Some("Imprimir"));
+    app.click(Role::CheckBox, Some("Ciclo 1 · 24/Dez a 27/Jan"));
+    confirm_print(&mut app);
+    assert_eq!(ticks(&app), [false]);
+    assert!(app.files.0.lock().unwrap().is_empty());
+}
+
+#[test]
+fn imprimir_is_in_sight_when_the_top_does_not_fit_in_one_line() {
+    let app = App::signed_in(640.0, &year(false));
+    let button = app
+        .harness
+        .get_by_role_and_label(Role::Button, "Imprimir")
+        .rect();
+    assert!(button.right() <= app.harness.ctx.content_rect().right());
+    // Whole, on the next line: not squeezed at the end of the first.
+    let recurring = app
+        .harness
+        .get_by_role_and_label(Role::Button, "Gerar lançamentos recorrentes")
+        .rect();
+    assert!((button.height() - recurring.height()).abs() < 0.5);
 }

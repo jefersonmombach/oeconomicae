@@ -18,6 +18,7 @@ pub mod health;
 pub mod layout;
 pub mod paste;
 pub mod preferences;
+pub mod print;
 pub mod quick_entry;
 pub mod reports;
 pub mod settings;
@@ -59,7 +60,8 @@ pub struct AppLaunchConfig {
     pub site_url: Option<String>,
     /// Reads how the page does in the browser, for Saúde; `None` outside one.
     pub page_probe: Option<Arc<dyn PageProbe>>,
-    /// Saves the backup exported in Saúde as a file; `None` leaves the backup out.
+    /// Saves the backup exported in Saúde and the cycles printed in Ciclo as files; `None`
+    /// leaves both out.
     pub file_saver: Option<Arc<dyn FileSaver>>,
     /// Reads the clipboard for the menu that pastes into a pressed field; `None` leaves the
     /// menu out (the desktop build, which pastes with the keyboard).
@@ -278,7 +280,11 @@ impl OeconomicaeApp {
                 SessionEvent::BackupReady(backup) => {
                     let saved = self.file_saver.as_ref().map_or_else(
                         || Err("este aparelho não salva arquivos".to_string()),
-                        |saver| saver.save(&backup.file_name, &backup.sql),
+                        |saver| {
+                            saver
+                                .save(&backup.file_name, "application/sql", backup.sql.as_bytes())
+                                .map(|place| format!("Backup exportado: {place}"))
+                        },
                     );
                     self.ui_state.health.backup = Some(saved);
                 }
@@ -564,7 +570,13 @@ impl OeconomicaeApp {
             ui.add_space(8.0);
             match self.ui_state.active_screen {
                 Screen::Cycle => {
-                    cycle::show(ui, &mut self.session, &mut self.ui_state.cycle, tokens);
+                    cycle::show(
+                        ui,
+                        &mut self.session,
+                        &mut self.ui_state.cycle,
+                        self.file_saver.as_deref(),
+                        tokens,
+                    );
                 }
                 Screen::Card => {
                     card::show(ui, &mut self.session, &mut self.ui_state.card, tokens);

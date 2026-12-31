@@ -258,7 +258,7 @@ fn cycle_on_a_phone() -> Harness<'static, CycleState> {
         .with_size((360.0, 2400.0))
         .build_ui_state(
             move |ui, state: &mut CycleState| {
-                cycle::show(ui, &mut session, state, Tokens::light());
+                cycle::show(ui, &mut session, state, None, Tokens::light());
             },
             CycleState::default(),
         );

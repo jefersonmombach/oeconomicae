@@ -183,6 +183,11 @@ negativo. Toque na linha para ver o previsto, o realizado e quem lançou, e para
 **Remover**. As telas **Ciclo**, **Lançar** e **Cartão** ficam na barra de baixo; as outras, e o
 botão **Sair**, ficam em **Mais**.
 
+**Imprimir**, no topo, abre a lista dos ciclos do exercício, todos marcados. Desmarque os que não
+quer e clique em **Imprimir**: o app baixa um PDF com um ciclo por página (ou mais, se for
+comprido), com as mesmas linhas da tela, da conta escolhida, e os gastos de cada sub-planilha.
+**Cancelar** fecha a lista sem imprimir.
+
 ### 4.2 Principal
 
 1. No início do ciclo, clique em **Gerar lançamentos recorrentes**. Os itens fixos entram com o

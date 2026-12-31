@@ -305,6 +305,11 @@ structure and the household's rows, which rebuilds the database on an empty proj
 (`docs/supabase.md` › Backup). It is made by hand: a scheduled one would need a service outside the
 app.
 
+### G30. Printing the cycles — done 2026-12-31
+Asked by the owner on 2026-12-31. Imprimir, at the top of Ciclo, opens a dialog with the year's
+cycles, all ticked, and exports the ticked ones as one PDF (`ui-egui/src/print.rs`,
+`crates/exporters`), as the chosen account sees them.
+
 ## Later
 
 - G17. Dropped 2026-12-02: the app starts from zero; the spreadsheet is not imported.
@@ -312,6 +317,7 @@ app.
 
 ## Revision history
 
+- 2026-12-31: G30 (printing the cycles) added and done.
 - 2026-12-30: G29 (backup) added and done.
 - 2026-12-30: G14: the Android app dropped; quick entry remains.
 - 2026-12-30: G14: every screen and form fits a phone.

@@ -612,3 +612,21 @@ fn imprimir_is_in_sight_when_the_top_does_not_fit_in_one_line() {
         .rect();
     assert!((button.height() - recurring.height()).abs() < 0.5);
 }
+
+#[test]
+fn one_cycle_is_printed_by_unticking_all_and_ticking_it() {
+    let mut app = App::on_year("Ciclo", &year_of_three_cycles());
+    app.click(Role::Button, Some("Imprimir"));
+    app.click(Role::Button, Some("Desmarcar todos"));
+    assert_eq!(ticks(&app), [false; 3]);
+    app.click(Role::Button, Some("Marcar todos"));
+    assert_eq!(ticks(&app), [true; 3]);
+
+    app.click(Role::Button, Some("Desmarcar todos"));
+    app.click(Role::CheckBox, Some("Ciclo 2 · 28/Jan a 27/Fev"));
+    assert_eq!(ticks(&app), [false, true, false]);
+    // Not all are ticked, so the button ticks them.
+    assert_eq!(app.button("Marcar todos"), Some(true));
+    confirm_print(&mut app);
+    assert!(app.shows("PDF exportado: oeconomicae-2027-ciclo-2.pdf"));
+}

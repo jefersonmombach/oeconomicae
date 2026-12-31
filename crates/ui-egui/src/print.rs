@@ -39,6 +39,21 @@ pub(crate) fn dialog(
         ui.add_space(6.0);
         ui.label("Desmarque os que não devem ir para o PDF.");
         ui.add_space(6.0);
+        let count = book.calendar().cycles().len();
+        let all = chosen.len() == count;
+        let label = if all {
+            "Desmarcar todos"
+        } else {
+            "Marcar todos"
+        };
+        if ui.button(label).clicked() {
+            chosen = if all {
+                BTreeSet::new()
+            } else {
+                (0..count).collect()
+            };
+        }
+        ui.add_space(6.0);
         egui::ScrollArea::vertical()
             .max_height(ctx.content_rect().height() * LIST_SHARE)
             .show(ui, |ui| {
